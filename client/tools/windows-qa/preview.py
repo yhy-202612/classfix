@@ -210,22 +210,26 @@ def stock_windows(pid):
 def visible_goose(pid, before):
     screen = ImageGrab.grab(include_layered_windows=True).convert("RGB")
     for box in pet_bounds(pid):
-        # The preview starts in the bottom-right quadrant, above the status label.
-        width, height = box[2] - box[0], box[3] - box[1]
-        box = (box[0] + width // 2, box[1] + height // 3, box[2], box[1] + height * 9 // 10)
         crop = screen.crop(box)
-        changed = ImageChops.difference(before.crop(box), crop).getbbox()
-        if not changed:
+        red, green, blue = crop.split()
+        mask = ImageChops.multiply(red.point(lambda v: 255 if v == 255 else 0),
+                                   green.point(lambda v: 255 if v == 165 else 0))
+        mask = ImageChops.multiply(mask, blue.point(lambda v: 255 if v == 0 else 0))
+        changed = ImageChops.difference(before.crop(box), crop).convert("L").point(lambda v: 255 if v else 0)
+        orange = ImageChops.multiply(mask, changed)
+        beak_and_feet = orange.getbbox()
+        if not beak_and_feet:
             continue
-        pixels = list(crop.crop(changed).getdata())
-        beak = [(index % (changed[2] - changed[0]), index // (changed[2] - changed[0]))
-                for index, (r, g, b) in enumerate(pixels) if r > 200 and 75 < g < 200 and b < 90]
-        orange = len(beak)
+        left, top, right, bottom = beak_and_feet
+        if right - left > 110 or bottom - top > 110:
+            continue
+        pixels = list(crop.crop((max(0, left - 34), max(0, top - 12),
+                                 min(crop.width, right + 34), min(crop.height, bottom + 12))).getdata())
         white = sum(r > 229 and g > 229 and b > 229 for r, g, b in pixels)
-        if orange >= 8 and white >= 45 and changed[2] - changed[0] < 130 and changed[3] - changed[1] < 130:
-            left, top = box[0] + changed[0], box[1] + changed[1]
-            x, y = min(beak, key=lambda p: p[1])
-            return screen, (left, top, box[0] + changed[2], box[1] + changed[3]), (left + x, top + y + 2)
+        if white >= 45 and orange.histogram()[255] >= 8:
+            x = next(x for x in range(left, right) if orange.getpixel((x, top)))
+            return screen, (max(box[0], box[0] + left - 34), max(box[1], box[1] + top - 12),
+                            min(box[2], box[0] + right + 34), min(box[3], box[1] + bottom + 12)), (box[0] + x, box[1] + top + 2)
     return None
 
 
