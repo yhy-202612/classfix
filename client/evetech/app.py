@@ -178,19 +178,20 @@ def create_window(directory=None):
         run_job(operation, lambda payload: rule_state.update(payload=payload), lambda _name: None)
 
     def analyze_report(report, recovery):
-        """AI 辅助分析：云端（扣积分）或自己的 API 密钥，两条通道都不可用时引导去设置。"""
+        """Open the summary preview if there is a configured analysis provider."""
         config = preferences.config()
         try:
             validate_config(config)
-            key_ready = True
+            model_ready = True
         except AIError:
-            config, key_ready = AIConfig("", ""), False
-        if not account.signed_in and not key_ready:
+            config, model_ready = AIConfig("", ""), False
+        if not account.signed_in and not model_ready:
             answer = QMessageBox.question(
                 window, "AI 尚未配置",
-                "AI 辅助分析需要下面任意一条通道：\n\n"
+                "设置好任意一种 AI 服务即可分析。\n\n"
+                "· 选择本机 Ollama 和已下载的模型\n"
                 "· 登录 EveTech 账号，用积分调用云端诊断（每天赠送 5 积分，诊断每次 1~2 积分）\n"
-                "· 或者填写自己的 API 密钥直连，不消耗积分\n\n"
+                "· 填写自己的 API 配置直连，不消耗积分\n\n"
                 "现在去「设置」配置吗？",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes)
@@ -400,7 +401,7 @@ def main():
         window.raise_()
         window.activateWindow()
         window.navigate("settings")
-        settings_scroll.ensureWidgetVisible(preferences.url, 20, 80)
+        settings_scroll.ensureWidgetVisible(preferences.ai_provider, 20, 80)
 
     screenshot = ScreenshotTool(
         preferences.config, open_screenshot_ai_settings,

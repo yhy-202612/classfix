@@ -19,6 +19,7 @@ namespace ClassroomGoose
         private readonly ChatWindow chat;
         private readonly TouchKeyboard keyboard;
         private DeepSeek api;
+        private Ollama ollama;
         private readonly HotkeyWindow hotkey;
         private readonly Timer policy = new Timer { Interval = 180 };
         private readonly Stopwatch previewClock = new Stopwatch();
@@ -36,6 +37,9 @@ namespace ClassroomGoose
         private bool heldForChat;
         private bool captureAfterClose;
         private string apiKey;
+        private bool useOllama;
+        private string ollamaUrl;
+        private string ollamaModel;
         private CancellationTokenSource request;
         private Reply latest;
         private IntPtr returnFocus;
@@ -106,8 +110,13 @@ namespace ClassroomGoose
             weekends = value.Weekends;
             debugAlwaysShow = value.DebugAlwaysShow;
             string updatedKey = value.Token ?? "";
-            if (!enabled || apiKey != updatedKey) CancelQuestion();
+            if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama ||
+                ollamaUrl != value.OllamaUrl || ollamaModel != value.OllamaModel)
+                CancelQuestion();
             apiKey = updatedKey;
+            useOllama = value.UseOllama;
+            ollamaUrl = value.OllamaUrl;
+            ollamaModel = value.OllamaModel;
             keyboard.Enable(value.Keyboard);
             if (wasEnabled != enabled)
             {
@@ -353,9 +362,9 @@ namespace ClassroomGoose
         private async void Submit(string question)
         {
             if (request != null || closed) return;
-            if (String.IsNullOrWhiteSpace(apiKey))
+            if (useOllama ? String.IsNullOrWhiteSpace(ollamaModel) : String.IsNullOrWhiteSpace(apiKey))
             {
-                latest = new Reply("To get answers, configure a DeepSeek API key in EveTech Desktop Pet settings.", false);
+                latest = new Reply("Choose an Ollama model or configure a DeepSeek API key in EveTech AI settings.", false);
                 chat.SetState(false, latest);
                 return;
             }
@@ -370,7 +379,7 @@ namespace ClassroomGoose
             chat.SetState(true, null);
             try
             {
-                var response = await AskDeepSeek(question, current.Token);
+                var response = await (useOllama ? AskOllama(question, current.Token) : AskDeepSeek(question, current.Token));
                 if (closed || request != current || current.IsCancellationRequested) return;
                 latest = response;
                 pendingDelivery = response.CanDeliver && mayDeliver && InSchedule && goose != null &&
@@ -399,6 +408,13 @@ namespace ClassroomGoose
         {
             if (api == null) api = new DeepSeek();
             return api.Ask(question, apiKey, cancellation);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Task<Reply> AskOllama(string question, CancellationToken cancellation)
+        {
+            if (ollama == null) ollama = new Ollama();
+            return ollama.Ask(question, ollamaUrl, ollamaModel, cancellation);
         }
 
         private void CancelQuestion()
@@ -430,6 +446,7 @@ namespace ClassroomGoose
                 if (nest != null) nest.Dispose();
                 if (goose != null) goose.Dispose();
                 if (api != null) api.Dispose();
+                if (ollama != null) ollama.Dispose();
             }
             base.Dispose(disposing);
         }

@@ -10,6 +10,7 @@ from uuid import uuid4
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer
 
+from .ai import AIError, ollama_base, validate_config
 from .goose_install import GooseInstallError, original_goose_available, prepare_classroom_goose
 from .update import install_root
 
@@ -36,6 +37,8 @@ def helper_path():
 
 
 def deepseek_token(config):
+    if config.is_ollama:
+        return ""
     try:
         url = urlsplit(config.url)
         if (url.scheme == "https" and url.netloc.lower() in ("api.deepseek.com", "api.deepseek.com:443")
@@ -103,17 +106,30 @@ class DesktopGoose(QObject):
 
     def _configuration(self):
         goose = self.goose_enabled()
-        return {
+        packet = {
             "Action": "configure",
             "Folder": self.settings.get("desktop_goose_folder", ""),
             "Goose": goose,
             "Keyboard": self._enabled("touch_keyboard_enabled"),
             "Weekends": self._enabled("desktop_goose_weekends"),
             "DebugAlwaysShow": self._enabled("desktop_goose_debug_always_show"),
-            "Token": deepseek_token(self.ai_config()) if goose else "",
+            "Token": "",
             "Paused": self.paused,
             "Slideshow": self.slideshow,
         }
+        if goose:
+            config = self.ai_config()
+            if config.is_ollama:
+                packet["UseOllama"] = True
+                try:
+                    validate_config(config)
+                except AIError:
+                    pass
+                else:
+                    packet.update(OllamaUrl=ollama_base(config.url), OllamaModel=config.model)
+            else:
+                packet["Token"] = deepseek_token(config)
+        return packet
 
     def refresh(self):
         if self._closed or self._stopping:
