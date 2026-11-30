@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ..ai import AIError, SCREENSHOT_QUESTION_LIMIT, ask_screenshot, validate_config
+from ..ai import AIError, SCREENSHOT_QUESTION_LIMIT, ask_screenshot, ollama_base, validate_config
 from .jobs import run_job
 
 
@@ -321,19 +321,26 @@ class ScreenshotQuestion(QDialog):
         try:
             validate_config(config)
             url = urlsplit(config.url)
-            target = url.netloc
-            if url.hostname == "api.deepseek.com" and not config.token:
+            if config.is_ollama:
+                target = tr("本机 Ollama", "Ollama on this computer")
+            else:
+                target = url.netloc
+            if not config.is_ollama and url.hostname == "api.deepseek.com" and not config.token:
                 raise AIError("请在 AI 设置中填写 DeepSeek API 密钥并保存。")
         except AIError as error:
-            self.status.setText(tr(str(error), "Check your model, endpoint and API key in AI settings."))
+            self.status.setText(tr(str(error), error.english or "Check your AI service and model in AI settings."))
             return
         confirm = QMessageBox(self)
         confirm.setWindowTitle(tr("确认发送截图", "Confirm screenshot sharing"))
         confirm.setTextFormat(Qt.TextFormat.PlainText)
         confirm.setText(tr(f"将预览中的截图和问题发送给 {target}（模型 {config.model}）。",
                            f"Send the previewed screenshot and question to {target} ({config.model})?"))
-        confirm.setInformativeText(tr("请确认截图中没有你不想分享的内容。",
-                                      "Check the preview for anything you want to keep private."))
+        if config.is_ollama:
+            confirm.setInformativeText(tr(f"在这台电脑上处理 · {ollama_base(config.url)}",
+                                          f"Processed on this computer · {ollama_base(config.url)}"))
+        else:
+            confirm.setInformativeText(tr("请确认截图中没有你不想分享的内容。",
+                                          "Check the preview for anything you want to keep private."))
         send = confirm.addButton(tr("发送", "Send"), QMessageBox.ButtonRole.AcceptRole)
         cancel = confirm.addButton(tr("取消", "Cancel"), QMessageBox.ButtonRole.RejectRole)
         confirm.setDefaultButton(cancel)
@@ -346,7 +353,8 @@ class ScreenshotQuestion(QDialog):
         except AIError as error:
             self.status.setText(tr(str(error), "Could not encode the image. Retake the screenshot."))
             return
-        self.status.setText(tr("正在等待 AI 回答…", "Waiting for an answer…"))
+        self.status.setText(tr("Ollama 正在本机处理截图…", "Ollama is processing the screenshot locally…")
+                            if config.is_ollama else tr("正在等待 AI 回答…", "Waiting for an answer…"))
         self.answer.clear()
         self.send.setEnabled(False)
         self.retake.setEnabled(False)
@@ -359,7 +367,7 @@ class ScreenshotQuestion(QDialog):
             try:
                 return True, ask_screenshot(config, question, png)
             except AIError as error:
-                return False, tr(str(error), "The AI request failed. Check your settings or try again.")
+                return False, tr(str(error), error.english or "The AI request failed. Check your settings or try again.")
 
         run_job(operation, lambda result: self._completed(*result),
                 lambda _name: self._completed(False, tr("请求未完成，请重试。", "The request did not complete. Try again.")))

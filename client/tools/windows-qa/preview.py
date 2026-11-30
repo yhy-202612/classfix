@@ -16,6 +16,12 @@ import win32api
 import win32con
 import win32gui
 from pywinauto import Desktop, keyboard, mouse
+from pywinauto.uia_defines import NoPatternInterfaceError
+
+client_root = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(client_root), str(client_root / "tests")]
+from evetech.storage import Store, data_directory
+from test_ollama import IMAGE_REPLY, TEXT_REPLY, VISION, ollama_fixture
 
 
 user = ctypes.WinDLL("user32", use_last_error=True)
@@ -290,7 +296,7 @@ def check_text_delivery(window, preview, child_pid):
     assert abs(entering[0] - settled[0]) > 45, "The note did not move from its entry point"
     assert best_beak >= 4, "The orange beak was not visible across the edge of the note"
     reply = Desktop(backend="uia").window(handle=note).descendants(control_type="Edit")[0]
-    assert "Subtract 6 from both sides" in reply.get_value(), "The note did not contain the text answer"
+    assert reply.get_value() == TEXT_REPLY, "The note did not contain the local Ollama answer"
     frames[0].save(report / "preview-notepad-walk.gif", save_all=True, append_images=frames[1:],
                    duration=140, loop=0, optimize=True)
     print(f"Original Not-epad crossed the edge {entering} and landed {settled} with the text answer.", flush=True)
@@ -300,8 +306,32 @@ def check_text_delivery(window, preview, child_pid):
     assert wait_for(lambda: not win32gui.IsWindow(note), 5), "The delivered note could not be closed"
 
 
-def main():
-    exe = Path(sys.argv[1]).resolve()
+def check_screen_answer(question, child_pid):
+    editor = next(item for item in question.descendants(control_type="Edit")
+                  if item.element_info.name == "Question")
+    editor.click_input()
+    keyboard.send_keys("What is circled?", with_spaces=True)
+    control(question, "Send screenshot").click_input()
+    confirm = wait_for(lambda: next(
+        (item for item in Desktop(backend="uia").windows(process=child_pid)
+         if item.window_text() == "Confirm screenshot sharing"), None), 6)
+    assert confirm is not None, "Screenshot confirmation did not open"
+    assert any("Ollama on this computer" in item.window_text() for item in confirm.descendants())
+    control(confirm, "Send").click_input()
+    output = next(item for item in question.descendants(control_type="Edit")
+                  if item.element_info.name == "AI answer")
+
+    def read_answer():
+        try:
+            return output.iface_text.DocumentRange.GetText(-1)
+        except NoPatternInterfaceError:
+            return output.get_value()
+
+    assert wait_for(lambda: IMAGE_REPLY in read_answer(), 10), "Circle Screen did not display the local answer"
+    ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-circle-screen.png")
+
+
+def check_packaged_app(exe, server):
     child = subprocess.Popen([str(exe)], cwd=exe.parent)
     try:
         window = wait_for(lambda: current_app(child.pid), 30)
@@ -320,6 +350,18 @@ def main():
             print("Window controls:", [w.window_text() for w in window.descendants()], flush=True)
             raise RuntimeError("Settings navigation was missing from Windows UI Automation")
         settings.click_input()
+        for _ in range(12):
+            bounds = window.rectangle()
+            refresh = control(window, "刷新模型")
+            if refresh and refresh.is_visible() and bounds.top + 85 < refresh.rectangle().mid_point().y < bounds.bottom - 15:
+                refresh.click_input()
+                assert wait_for(lambda: control(window, "请选择模型并保存 AI 设置。"), 8)
+                ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-settings.png")
+                break
+            mouse.scroll(coords=(bounds.right - 95, bounds.bottom - 110), wheel_dist=-2)
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("Could not reach the Ollama model refresh control")
         preview = None
         for _ in range(20):
             bounds = window.rectangle()
@@ -390,6 +432,7 @@ def main():
         if question is None:
             raise RuntimeError("The screenshot annotation window did not open")
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-annotation.png")
+        check_screen_answer(question, child.pid)
         control(question, "Close").click_input() if control(question, "Close") else question.close()
         check_nest(window)
         window.set_focus()
@@ -403,7 +446,13 @@ def main():
         control(window, "Debug mode: ignore the school schedule").click_input()
         control(window, "Save Settings").click_input()
         check_text_delivery(window, preview, child.pid)
-        print("Native goose, chat and Circle Screen all passed.", flush=True)
+        chats = [body for path, _, body in server.requests if path == "/api/chat"]
+        assert len(chats) == 2 and all(body["model"] == VISION for body in chats)
+        assert all(key is None for _, key, _ in server.requests), "A credential reached the local server"
+        image_message, text_message = [body["messages"][-1] for body in chats]
+        assert image_message["images"] and "What is circled" in image_message["content"]
+        assert "images" not in text_message and "2x + 6" in text_message["content"]
+        print("Ollama model refresh, Circle Screen and the original Goose Not-epad passed on Windows.", flush=True)
     except Exception:
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-failure.png")
         raise
@@ -419,4 +468,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with ollama_fixture() as (url, server):
+        Store(data_directory()).update_settings({"ai_provider": "ollama", "ollama_url": url, "ollama_model": VISION})
+        check_packaged_app(Path(sys.argv[1]).resolve(), server)

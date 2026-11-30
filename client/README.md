@@ -1,4 +1,4 @@
-# EveTech 1.7.2
+# EveTech 1.8.0
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -70,10 +70,10 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 
 ### 配置 AI 辅助分析
 
-1. 在「设置」中输入服务商的完整 `https://…/v1/chat/completions` 地址与模型名并保存。仅回环地址支持明文 HTTP，可接入本机兼容服务。
-2. API 密钥可在设置里输入，存于本次运行的内存；也可在启动环境中设置 `EVETECH_AI_KEY`。密钥不落盘。
-3. 在诊断结果页点「分析复杂情况」。选择已执行的操作，检查预览，再点「确认发送并分析」。请求数据只包含列入允许清单的检测状态、编码枚举、数值、选择题回答和少数错误码。课件、视频、路径、设备名和原始日志留在本机。
-4. AI 回复以纯文本建议显示。按建议处理后可回到结果页复测。未配置服务时仍可完成本地诊断。
+1. 已经下载 Ollama 模型时，先运行 Ollama，再在「设置 → AI 服务」选择「本机 Ollama」。使用默认地址 `http://127.0.0.1:11434`，点击「刷新模型」，选中模型后点「保存 AI 设置」。本机模式可以直接调用已下载的模型，无需登录或填写 API 密钥。首次加载可能较慢。 [Ollama Windows 文档](https://docs.ollama.com/windows)
+2. 使用自己的网络 API 时，选择「自己的 API / DeepSeek」，填写服务商的完整 `https://…/v1/chat/completions` 地址与模型名。API 密钥只在本次运行中使用，也可由 `EVETECH_AI_KEY` 提供。
+3. 在诊断结果页点「分析复杂情况」。选择通道和已执行的操作，检查预览，再点「确认发送并分析」。请求包括列入允许清单的检测状态、编码枚举、数值、选择题回答和少数错误码。课件、视频、路径、设备名和原始日志留在本机。
+4. AI 回复以纯文本建议显示。按建议处理后可回到结果页复测。未配置 AI 时仍可完成本地诊断。
 
 EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置执行。
 
@@ -83,7 +83,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 2. 在指针所在的显示器上拖出范围。拖动选区内部可移动，拖动四角可调整大小。确认选区后再圈画，可撤销、清空圈画或重新截图。
 3. 输入问题，点「发送截图和问题」。确认预览、服务地址和模型后发送，回答会留在窗口里。
 
-在「设置 → AI 辅助分析」使用支持图片输入的 Chat Completions 模型。使用官方 DeepSeek 时，地址填 `https://api.deepseek.com/chat/completions`，模型填 `deepseek-flash`，再填 API 密钥并保存。截图留在内存中，确认前不会发送。 [DeepSeek 图片输入文档](https://api-docs.deepseek.com/guides/vision/)
+圈屏需要支持图片输入的模型。选择「本机 Ollama」时，选择已下载的视觉模型。使用官方 DeepSeek 时，地址填 `https://api.deepseek.com/chat/completions`，模型填 `deepseek-flash`，再填 API 密钥并保存。截图在确认前保留于内存中。 [Ollama 图片输入文档](https://docs.ollama.com/capabilities/vision) · [DeepSeek 图片输入文档](https://api-docs.deepseek.com/guides/vision/)
 
 ### Desktop Goose and touch keyboard
 
@@ -93,7 +93,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 - The goose roams quietly during school breaks, eye exercises, group exercises, and lunch break. It walks offscreen when the next class starts. The schedule applies on weekdays by default. **Debug mode: ignore the school schedule** lets the goose roam any time, including weekends.
 - Select **Preview Goose** in **Desktop Pet** to see it for 30 seconds on the display with the Settings window. The status below the button shows whether the helper answered and reports any pause, full-screen, or setup issue.
 - When a PowerPoint slideshow starts, the goose walks into a small straw nest on the slideshow display. Drag the nest to move it without taking keyboard focus from PowerPoint. The goose follows the new position while walking. **Pause Desktop Goose** hides the nest and the goose.
-- Select **Configure DeepSeek…** to enter a session-only API key for English chat. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Select **Type Question** to expand the text chat or **Circle Screen** to close the bubble and select a screen region. The goose can deliver a completed text-chat answer after it passes the classroom content checks. If the goose is hidden, the answer remains in the chat. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
+- Choose a downloaded Ollama model in EveTech AI settings, or use **Configure DeepSeek…** to enter a session-only key. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
 - **Show the touch keyboard when editing text** works independently. It follows editable focus and hides the Windows keyboard when focus leaves the editor. Use the Windows taskbar keyboard button for apps whose custom controls do not expose editable focus. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
 
 ## 构建 EXE
@@ -177,6 +177,10 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.0
+
+- 新增本机 Ollama 通道。可以刷新已下载的模型，并用于桌鹅文字提问、诊断分析和视觉模型的圈屏问答。
 
 ### 1.7.2
 

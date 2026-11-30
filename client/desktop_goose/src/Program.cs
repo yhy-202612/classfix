@@ -14,6 +14,9 @@ namespace ClassroomGoose
         public string Action { get; set; }
         public string Folder { get; set; }
         public string Token { get; set; }
+        public bool UseOllama { get; set; }
+        public string OllamaUrl { get; set; }
+        public string OllamaModel { get; set; }
         public bool Goose { get; set; }
         public bool Keyboard { get; set; }
         public bool Weekends { get; set; }

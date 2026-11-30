@@ -5,12 +5,12 @@ import sys
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
-                               QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout)
+                               QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
 from .. import delta
-from ..ai import AIConfig, AIError, FEEDBACK, analyze, evidence, validate_config
+from ..ai import AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, evidence, ollama_base, ollama_models, validate_config
 from ..desktop_goose import DEEPSEEK_MODEL, DEEPSEEK_URL, original_goose_available, resolve_goose_folder
 from ..goose_install import GOOSE_PAGE, GooseInstallError, install_goose
 from ..pptx import find_ffprobe
@@ -80,16 +80,55 @@ class SettingsPage(Page):
         content.addWidget(self.detected)
         self.body.addWidget(media)
 
-        online, content = panel()
-        content.addWidget(label("AI 辅助分析（可选）", "heading"))
-        content.addWidget(label("每次调用前可预览并确认发送内容。截图问 AI 需要支持图片输入的模型，例如 deepseek-flash。AI 密钥仅保留在本次运行内，也可由 EVETECH_AI_KEY 环境变量提供。", "muted"))
-        self.url = self.field(content, "Chat Completions 请求地址", settings.get("ai_url", ""),
+        self.ai_panel, content = panel()
+        content.addWidget(label("AI 服务", "heading"))
+        self.ai_provider = QComboBox()
+        self.ai_provider.setAccessibleName("AI 服务")
+        self.ai_provider.addItem("自己的 API / DeepSeek", "api")
+        self.ai_provider.addItem("本机 Ollama", "ollama")
+        self.ai_provider.setCurrentIndex(1 if settings.get("ai_provider") == "ollama" else 0)
+        content.addWidget(self.ai_provider)
+
+        self.api_fields = QWidget()
+        api = QVBoxLayout(self.api_fields)
+        api.setContentsMargins(0, 0, 0, 0)
+        self.url = self.field(api, "Chat Completions 请求地址", settings.get("ai_url", ""),
                               "https://服务地址/v1/chat/completions")
-        self.model = self.field(content, "模型名称", settings.get("ai_model", ""), "服务提供的模型标识")
-        self.secret = self.field(content, "API 密钥", "", "本次运行使用，可留空")
+        self.model = self.field(api, "模型名称", settings.get("ai_model", ""), "服务提供的模型标识")
+        self.secret = self.field(api, "API 密钥", "", "本次运行使用，也可由 EVETECH_AI_KEY 提供")
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
         self.token = ""
-        self.body.addWidget(online)
+        content.addWidget(self.api_fields)
+
+        self.ollama_fields = QWidget()
+        local = QVBoxLayout(self.ollama_fields)
+        local.setContentsMargins(0, 0, 0, 0)
+        self.ollama_url = self.field(local, "Ollama 本机地址", settings.get("ollama_url") or OLLAMA_URL, OLLAMA_URL)
+        local.addWidget(label("本机模型", "strong"))
+        row = horizontal()
+        self.ollama_model = QComboBox()
+        self.ollama_model.setAccessibleName("Ollama 本机模型")
+        self.ollama_model.setPlaceholderText("点击「刷新模型」读取本机列表")
+        self.ollama_model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        if settings.get("ollama_model"):
+            self.ollama_model.addItem(settings["ollama_model"], settings["ollama_model"])
+            self.ollama_model.setCurrentIndex(0)
+        self.ollama_refresh = button("刷新模型", self.refresh_ollama_models)
+        row.addWidget(self.ollama_model, 1)
+        row.addWidget(self.ollama_refresh)
+        local.addLayout(row)
+        self.ollama_status = label("请先打开 Ollama。圈屏问答需要支持图片输入的模型。", "muted")
+        local.addWidget(self.ollama_status)
+        content.addWidget(self.ollama_fields)
+        self.ai_provider.currentIndexChanged.connect(self.show_ai_provider)
+        self.show_ai_provider()
+
+        row = horizontal()
+        row.addWidget(button("保存 AI 设置", self.save_ai, "primary"))
+        self.ai_status = label("", "muted")
+        row.addWidget(self.ai_status, 1)
+        content.addLayout(row)
+        self.body.addWidget(self.ai_panel)
 
         self.goose_panel, content = panel()
         content.addWidget(label("Desktop Pet", "heading"))
@@ -128,7 +167,7 @@ class SettingsPage(Page):
         self.goose_preview = QPushButton("Preview Goose")
         self.goose_preview.setToolTip("Show the goose on this display for 30 seconds, even outside school hours.")
         content.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.goose_status = label("DeepSeek is optional. You can open Ask Goose from the system tray.", "muted")
+        self.goose_status = label("Ask Goose uses your Ollama selection or DeepSeek key from AI settings.", "muted")
         self.goose_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content.addWidget(self.goose_status)
         self.body.addWidget(self.goose_panel)
@@ -616,6 +655,7 @@ class SettingsPage(Page):
                                              QLineEdit.EchoMode.Password, self.secret.text())
         if not accepted:
             return
+        self.ai_provider.setCurrentIndex(0)
         self.url.setText(DEEPSEEK_URL)
         self.model.setText(DEEPSEEK_MODEL)
         self.secret.setText(key)
@@ -625,8 +665,80 @@ class SettingsPage(Page):
         self.save(from_desktop_pet=True)
 
     def config(self):
-        return AIConfig(self.values.get("ai_url", ""), self.values.get("ai_model", ""),
-                        self.token or os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", ""))
+        token = self.token or os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
+        return AIConfig.from_settings(self.values, token)
+
+    def show_ai_provider(self, _index=None):
+        local = self.ai_provider.currentData() == "ollama"
+        self.api_fields.setVisible(not local)
+        self.ollama_fields.setVisible(local)
+
+    def refresh_ollama_models(self):
+        address = self.ollama_url.text().strip() or OLLAMA_URL
+        try:
+            base = ollama_base(address)
+        except AIError as error:
+            self.ollama_status.setText(str(error))
+            return
+        self.ollama_refresh.setEnabled(False)
+        self.ollama_status.setText("正在读取 Ollama 本机模型…")
+
+        def operation():
+            try:
+                return True, ollama_models(base)
+            except AIError as error:
+                return False, str(error)
+
+        def finished(result):
+            self.ollama_refresh.setEnabled(True)
+            if (self.ollama_url.text().strip() or OLLAMA_URL) != address:
+                self.ollama_status.setText("地址已修改，请重新刷新模型。")
+                return
+            success, models = result
+            if not success:
+                self.ollama_status.setText(models)
+                return
+            previous = self.ollama_model.currentData()
+            self.ollama_model.clear()
+            for name, capabilities in models.items():
+                self.ollama_model.addItem(f"{name}（可读图）" if "vision" in capabilities else name, name)
+            self.ollama_model.setCurrentIndex(self.ollama_model.findData(previous) if previous
+                                              else 0 if len(models) == 1 else -1)
+            if models:
+                self.ollama_status.setText("请选择模型并保存 AI 设置。")
+            else:
+                self.ollama_status.setText("没有找到已下载的对话模型。请先在 Ollama 下载模型，再刷新。")
+
+        run_job(operation, finished, lambda _name: finished((False, "读取模型列表失败，请重试。")))
+
+    def ai_settings_values(self):
+        values = {"ai_provider": self.ai_provider.currentData(), "ai_url": self.url.text().strip(),
+                  "ai_model": self.model.text().strip(), "ollama_url": self.ollama_url.text().strip() or OLLAMA_URL,
+                  "ollama_model": self.ollama_model.currentData() or ""}
+        config = AIConfig.from_settings(values)
+        if config.is_ollama or config.url or config.model:
+            validate_config(config)
+        return values
+
+    def store_settings(self, values):
+        if not self.save_values(values):
+            return False
+        self.values.update(values)
+        self.token = self.secret.text().strip()
+        return True
+
+    def save_ai(self):
+        try:
+            values = self.ai_settings_values()
+        except AIError as error:
+            self.ai_status.setText(str(error))
+            return
+        if not self.store_settings(values):
+            self.ai_status.setText("无法保存 AI 设置，请检查数据目录的写入权限。")
+            return
+        if self.on_runtime_changed:
+            self.on_runtime_changed(values)
+        self.ai_status.setText("AI 设置已保存。")
 
     def refresh_on_open(self):
         detected = find_ffprobe(self.values.get("ffprobe", ""))
@@ -634,8 +746,7 @@ class SettingsPage(Page):
 
     def save(self, *, from_desktop_pet=False):
         message = self.goose_status if from_desktop_pet else self.message
-        values = {"ffprobe": self.path.text().strip(), "ai_url": self.url.text().strip(),
-                  "ai_model": self.model.text().strip(), "theme": self.theme.currentData(),
+        values = {"ffprobe": self.path.text().strip(), "theme": self.theme.currentData(),
                   "monitor_enabled": "1" if self.monitor.isChecked() else "0",
                   "media_etw": "1" if self.media_etw.isChecked() else "0",
                   "memory_alerts": "1" if self.memory_alerts.isChecked() else "0",
@@ -656,18 +767,15 @@ class SettingsPage(Page):
             message.setText(text)
             return
         try:
-            if values["ai_url"] or values["ai_model"]:
-                validate_config(AIConfig(values["ai_url"], values["ai_model"]))
+            values.update(self.ai_settings_values())
         except AIError as error:
-            message.setText("Check the AI request address and model name in Settings."
+            message.setText((error.english or "Check the AI service address and model in Settings.")
                             if from_desktop_pet else str(error))
             return
-        if not self.save_values(values):
+        if not self.store_settings(values):
             message.setText("Could not save settings. Check write access to the data folder."
                             if from_desktop_pet else "本地设置保存失败，请检查数据目录写入权限。")
             return
-        self.values.update(values)
-        self.token = self.secret.text().strip()
         apply_theme(self.app, values["theme"] == "dark")
         self.refresh_on_open()
         self.goose_status.setText("Desktop pet settings saved.")
@@ -683,7 +791,7 @@ class SettingsPage(Page):
 
 
 class AnalysisDialog(QDialog):
-    """AI 辅助分析：可选云端（扣积分）或自己的 API 密钥（免费）。"""
+    """Preview the diagnostic summary before sending it to the selected provider."""
 
     def __init__(self, parent, config, report, recovery, account=None, on_points=None):
         super().__init__(parent)
@@ -701,14 +809,16 @@ class AnalysisDialog(QDialog):
 
         layout.addWidget(label("分析通道", "strong"))
         self.channel = QComboBox()
+        if config.is_ollama and config.model:
+            self.channel.addItem(f"本机 Ollama · {config.model}", "ollama")
         if self.account.signed_in:
             cost = cloud.cost_of(self.account, self.kind)
             self.channel.addItem("EveTech 云端 · 本次 %d 积分（现有 %d 积分）"
                                  % (cost, self.account.points), "cloud")
-        if config.url and config.model:
+        if not config.is_ollama and config.url and config.model:
             self.channel.addItem("自己的 API · %s（不扣积分）" % config.model, "key")
         if self.channel.count() == 0:
-            self.channel.addItem("尚未登录，也没有填写自己的 API 密钥", "")
+            self.channel.addItem("尚未配置 AI 服务", "")
             self.channel.setEnabled(False)
         self.channel.currentIndexChanged.connect(self.paint_endpoint)
         layout.addWidget(self.channel)
@@ -747,8 +857,10 @@ class AnalysisDialog(QDialog):
                                   % self.account.base)
         elif kind == "key":
             self.endpoint.setText("发送至 %s" % self.config.url)
+        elif kind == "ollama":
+            self.endpoint.setText(f"由这台电脑上的 Ollama 分析 · {ollama_base(self.config.url)}")
         else:
-            self.endpoint.setText("请先到「设置 · 账号与积分」登录，或填写自己的 API 密钥。")
+            self.endpoint.setText("请先到「设置 → AI 服务」选择 Ollama 或填写 API 配置。")
 
     def update_preview(self, _index=None):
         self.data = evidence(self.report, self.recovery, self.action.currentData())
@@ -764,10 +876,10 @@ class AnalysisDialog(QDialog):
         channel = self.channel.currentData()
         if channel == "cloud":
             self.request_cloud()
-        elif channel == "key":
-            self.request_key()
+        elif channel in ("key", "ollama"):
+            self.request_model()
         else:
-            self.message.setText("请先到「设置 · 账号与积分」登录，或填写自己的 API 密钥。")
+            self.message.setText("请先到「设置 → AI 服务」配置分析模型。")
 
     def request_cloud(self):
         self.set_busy(True)
@@ -783,9 +895,10 @@ class AnalysisDialog(QDialog):
 
         run_job(operation, self.cloud_finished, self.failed)
 
-    def request_key(self):
+    def request_model(self):
         self.set_busy(True)
-        self.message.setText("正在请求辅助分析…")
+        self.message.setText("Ollama 正在本机分析，首次加载可能需要一些时间…" if self.config.is_ollama
+                             else "正在请求辅助分析…")
         self.output.clear()
         config, data = self.config, self.data
 
@@ -795,7 +908,7 @@ class AnalysisDialog(QDialog):
             except AIError as error:
                 return False, str(error)
 
-        run_job(operation, self.key_finished, self.failed)
+        run_job(operation, self.model_finished, self.failed)
 
     def cloud_finished(self, response):
         self.set_busy(False)
@@ -812,7 +925,7 @@ class AnalysisDialog(QDialog):
         self.channel.setItemText(0, "EveTech 云端 · 本次 %d 积分（现有 %d 积分）"
                                 % (cloud.cost_of(self.account, self.kind), self.account.points))
 
-    def key_finished(self, response):
+    def model_finished(self, response):
         self.set_busy(False)
         good, message = response
         self.message.setText("请返回诊断页面复测并记录恢复结果。" if good else message)
