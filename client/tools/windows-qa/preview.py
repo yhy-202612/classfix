@@ -60,6 +60,18 @@ def control(window, label):
     return next((w for w in window.descendants() if w.window_text() == label), None)
 
 
+def scroll_to_button(window, name):
+    bounds = window.rectangle()
+    middle = bounds.top + (bounds.bottom - bounds.top) * 3 // 4
+    for _ in range(20):
+        item = control(window, name)
+        if item and item.is_visible() and bounds.top + 100 < item.rectangle().mid_point().y < middle:
+            return item
+        mouse.scroll(coords=(bounds.right - 135, middle), wheel_dist=-2)
+        time.sleep(.2)
+    raise RuntimeError(f"Could not scroll to {name}")
+
+
 def desktop_pet_status(window):
     return [w.window_text() for w in window.descendants(control_type="Text") if any(
         text in w.window_text().lower() for text in ("preview", "goose", "pet helper"))]
@@ -350,29 +362,11 @@ def check_packaged_app(exe, server):
             print("Window controls:", [w.window_text() for w in window.descendants()], flush=True)
             raise RuntimeError("Settings navigation was missing from Windows UI Automation")
         settings.click_input()
-        for _ in range(12):
-            bounds = window.rectangle()
-            refresh = control(window, "刷新模型")
-            if refresh and refresh.is_visible() and bounds.top + 85 < refresh.rectangle().mid_point().y < bounds.bottom - 15:
-                refresh.click_input()
-                assert wait_for(lambda: control(window, "请选择模型并保存 AI 设置。"), 8)
-                ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-settings.png")
-                break
-            mouse.scroll(coords=(bounds.right - 95, bounds.bottom - 110), wheel_dist=-2)
-            time.sleep(0.2)
-        else:
-            raise RuntimeError("Could not reach the Ollama model refresh control")
-        preview = None
-        for _ in range(20):
-            bounds = window.rectangle()
-            preview = control(window, "Preview Goose")
-            if preview and preview.is_visible() and bounds.top + 50 < preview.rectangle().mid_point().y < bounds.bottom - 15:
-                break
-            mouse.scroll(coords=(bounds.right - 95, max(bounds.top + 140, bounds.bottom - 195)), wheel_dist=-2)
-            time.sleep(0.2)
-        else:
-            print("Window controls:", [w.window_text() for w in window.descendants()], flush=True)
-            raise RuntimeError("Could not scroll to the Preview Goose button")
+        scroll_to_button(window, "刷新模型").click_input()
+        assert wait_for(lambda: any(path == "/api/tags" for path, _, _ in server.requests), 8), "Model list was not requested"
+        assert wait_for(lambda: control(window, "请选择模型并保存 AI 设置。"), 8), "Model refresh did not complete"
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-settings.png")
+        preview = scroll_to_button(window, "Preview Goose")
         ready = wait_for(lambda: [text for text in desktop_pet_status(window)
                                    if "outside the school schedule" in text.casefold()], 35)
         if not ready:

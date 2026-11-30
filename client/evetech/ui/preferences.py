@@ -922,8 +922,9 @@ class AnalysisDialog(QDialog):
         self.message.setText("已扣除 %d 积分，剩余 %d 积分。请返回诊断页面复测并记录恢复结果。"
                              % (cost, self.account.points))
         self.output.setPlainText(cloud.advice_text(result))
-        self.channel.setItemText(0, "EveTech 云端 · 本次 %d 积分（现有 %d 积分）"
-                                % (cloud.cost_of(self.account, self.kind), self.account.points))
+        self.channel.setItemText(self.channel.findData("cloud"),
+                                 "EveTech 云端 · 本次 %d 积分（现有 %d 积分）"
+                                 % (cloud.cost_of(self.account, self.kind), self.account.points))
 
     def model_finished(self, response):
         self.set_busy(False)

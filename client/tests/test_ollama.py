@@ -12,10 +12,12 @@ from unittest.mock import patch
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from evetech import cloud
 from evetech.ai import AIConfig, AIError, analyze, ask_screenshot, ollama_models, validate_config
 from evetech.desktop_goose import DesktopGoose
+from evetech.model import Report
 from evetech.storage import Store
-from evetech.ui.preferences import SettingsPage
+from evetech.ui.preferences import AnalysisDialog, SettingsPage
 
 
 VISION = "vision-fixture:latest"
@@ -153,3 +155,15 @@ class OllamaSettingsTest(unittest.TestCase):
             packet = goose._configuration()
             self.assertEqual((packet["UseOllama"], packet["OllamaModel"], packet["Token"]), (True, VISION, ""))
             self.assertEqual([path for path, _, _ in server.requests], ["/api/tags"])
+
+    def test_diagnostic_defaults_to_ollama_even_with_an_account(self):
+        config = AIConfig("http://127.0.0.1:11434", TEXT, provider="ollama")
+        account = cloud.Account(token="fixture", points=4)
+        dialog = AnalysisDialog(None, config, Report("audio", "声音诊断", []), "pending", account=account)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.channel.currentData(), "ollama")
+        dialog.channel.setCurrentIndex(dialog.channel.findData("cloud"))
+        account.points = 3
+        dialog.cloud_finished((True, {"cost": 1, "advice": "检查音量"}))
+        self.assertIn("3 积分", dialog.channel.currentText())
+        self.assertIn(TEXT, dialog.channel.itemText(dialog.channel.findData("ollama")))
