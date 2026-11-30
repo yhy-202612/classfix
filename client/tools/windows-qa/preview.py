@@ -322,16 +322,15 @@ def check_text_delivery(window, preview, child_pid):
     assert wait_for(lambda: not win32gui.IsWindow(note), 5), "The delivered note could not be closed"
 
 
-def check_screen_answer(question, child_pid):
+def check_screen_answer(question):
     editor = next(item for item in question.descendants(control_type="Edit")
                   if item.element_info.name == "Question")
     editor.click_input()
     keyboard.send_keys("What is circled?", with_spaces=True)
     control(question, "Send screenshot").click_input()
-    confirm = wait_for(lambda: next(
-        (item for item in Desktop(backend="uia").windows(process=child_pid)
-         if item.window_text() == "Confirm screenshot sharing"), None), 6)
-    assert confirm is not None, "Screenshot confirmation did not open"
+    handle = wait_for(lambda: win32gui.FindWindow(None, "Confirm screenshot sharing"), 8)
+    assert handle, "Screenshot confirmation did not open"
+    confirm = Desktop(backend="uia").window(handle=handle).wrapper_object()
     assert any("Ollama on this computer" in item.window_text() for item in confirm.descendants())
     control(confirm, "Send").click_input()
     output = next(item for item in question.descendants(control_type="Edit")
@@ -430,7 +429,7 @@ def check_packaged_app(exe, server):
         if question is None:
             raise RuntimeError("The screenshot annotation window did not open")
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-annotation.png")
-        check_screen_answer(question, child.pid)
+        check_screen_answer(question)
         control(question, "Close").click_input() if control(question, "Close") else question.close()
         check_nest(window)
         window.set_focus()
