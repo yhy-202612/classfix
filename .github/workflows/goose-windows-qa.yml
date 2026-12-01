@@ -45,7 +45,7 @@ jobs:
       - name: Click Preview Goose in the packaged app and verify the screen pixels
         run: |
           Get-Process -Id $PID | Select-Object ProcessName,SessionId
-          python tools/windows-qa/preview.py dist/EveTech/EveTech.exe
+          python tools/windows-qa/preview.py dist/EveTech/EveTech.exe --nest
       - name: Export desktop screenshot for review
         if: always()
         run: |

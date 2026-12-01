@@ -249,7 +249,7 @@ def check_nest(window):
     hwnd = win32gui.CreateWindow(atom, "Test slideshow window", win32con.WS_POPUP, 0, 0, 1024, 768,
                                  0, 0, instance, None)
     try:
-        win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+        win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
                              win32con.SWP_NOMOVE | win32con.SWP_NOSIZE |
                              win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
         win32gui.UpdateWindow(hwnd)
@@ -297,12 +297,14 @@ def check_nest_activity(window, nest):
                     if art.getpixel((x, y)) == (255, 165, 0)]
     xs, ys = zip(*beak_or_feet)
     assert max(xs) - min(xs) < 15 and max(ys) - min(ys) < 15, "Feet were visible beside the beak"
+    print("The resting goose has leaves, straw and a visible beak with its feet tucked.", flush=True)
 
     drag_nest(start, -185, -58)
     _, _, moved, after = nest_frame(nest)
     assert moved[0] == start[0] - 185 and moved[1] == start[1] - 58, (start, moved)
     assert after == sleeper and status("resting in its"), "Dragging did not preserve the resting goose's pose"
     assert win32gui.GetForegroundWindow() != nest, "Dragging the nest took focus"
+    print("The resting goose stayed in the nest while it was dragged.", flush=True)
 
     screen, _, moved, _ = nest_frame(nest)
     screen.save(report / "preview-nest-dragged.png")
@@ -438,7 +440,7 @@ def check_screen_answer(question):
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-circle-screen.png")
 
 
-def check_packaged_app(exe, server):
+def check_packaged_app(exe, server, nest_only=False):
     child = subprocess.Popen([str(exe)], cwd=exe.parent)
     try:
         window = wait_for(lambda: current_app(child.pid), 30)
@@ -466,6 +468,16 @@ def check_packaged_app(exe, server):
                                    "outside the school schedule" in text.casefold() or "visible on the primary display" in text], 15)
         if not ready:
             raise RuntimeError(f"The helper did not start before the test: {desktop_pet_status(window)!r}")
+        if nest_only:
+            check_nest(window)
+            window.set_focus()
+            control(window, "Debug mode: ignore the school schedule").click_input()
+            control(window, "Save Settings").click_input()
+            check_text_delivery(window, preview, child.pid)
+            chats = [body for path, _, body in server.requests if path == "/api/chat"]
+            assert len(chats) == 1 and chats[0]["model"] == VISION
+            print("The original Goose Not-epad still opens with the text reply.", flush=True)
+            return
         check_stock_delivery()
         window.set_focus()
         time.sleep(2)
@@ -595,7 +607,7 @@ if __name__ == "__main__":
         assert user.SystemParametersInfoW(0x1042, 0, ctypes.byref(effects), 0) and effects.value
         with ollama_fixture() as (url, server):
             Store(data_directory()).update_settings({"ai_provider": "ollama", "ollama_url": url, "ollama_model": VISION})
-            check_packaged_app(Path(sys.argv[1]).resolve(), server)
+            check_packaged_app(Path(sys.argv[1]).resolve(), server, "--nest" in sys.argv[2:])
     finally:
         if not original_effects:
             user.SystemParametersInfoW(0x1043, 0, None, 0)
