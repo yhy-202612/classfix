@@ -11,7 +11,11 @@ namespace ClassroomGoose
 {
     internal sealed class GooseApplication : ApplicationContext
     {
-        private enum Motion { Hidden, Entering, Wandering, Departing, Delivering, WalkingToNest, RestingInNest }
+        private enum Motion
+        {
+            Hidden, Entering, Wandering, Departing, Delivering,
+            WalkingToNest, InNest, WalkingOutOfNest, AwakeNearNest
+        }
 
         private readonly int ownPid = Process.GetCurrentProcess().Id;
         private readonly IGoose goose;
@@ -23,6 +27,7 @@ namespace ClassroomGoose
         private readonly HotkeyWindow hotkey;
         private readonly Timer policy = new Timer { Interval = 180 };
         private readonly Stopwatch previewClock = new Stopwatch();
+        private readonly Stopwatch nestIdle = new Stopwatch();
         
         private Motion phase;
         private Point target;
@@ -56,9 +61,14 @@ namespace ClassroomGoose
                 goose = original;
                 goose.Frame += Advance;
                 nest = new NestWindow(goose);
+                nest.Interacted += RegisterNestActivity;
+                nest.WakeRequested += WakeFromNest;
+                nest.GuestStoodUp += WalkOutOfNest;
                 goose.Tapped += point =>
                 {
-                    if (CanAppear && phase != Motion.Delivering)
+                    if (nest.IsPresented)
+                        RegisterNestActivity();
+                    else if (CanAppear && phase != Motion.Delivering)
                         ShowChat(point, true);
                 };
             }
@@ -133,6 +143,7 @@ namespace ClassroomGoose
         internal void OpenFromHost()
         {
             if (!enabled) return;
+            RegisterNestActivity();
             bool nearGoose = CanAppear && goose.Visible && phase != Motion.Delivering;
             ShowChat(nearGoose ? goose.Beak : Cursor.Position, nearGoose);
         }
@@ -215,15 +226,16 @@ namespace ClassroomGoose
             if (presenting && enabled && !paused)
             {
                 var screen = slide != IntPtr.Zero ? Screen.FromHandle(slide) : Screen.PrimaryScreen;
-                goose.TargetScreen(screen.Bounds);
-                nest.ShowOn(screen.Bounds);
-                if (phase != Motion.WalkingToNest && phase != Motion.RestingInNest)
+                Rectangle bounds = screen.Bounds;
+                bool newNest = !nest.IsPresented;
+                goose.TargetScreen(bounds);
+                nest.ShowOn(bounds);
+                if (newNest)
                 {
                     StopDelivery(CanRetainDelivery());
-                    if (!goose.Visible)
+                    if (!goose.Visible || !bounds.Contains(goose.Position))
                     {
                         Point rest = nest.RestPoint;
-                        Rectangle bounds = screen.Bounds;
                         bool fromLeft = rest.X < bounds.Left + bounds.Width / 2;
                         goose.ResetPosition(new Point(fromLeft ? bounds.Left - 104 : bounds.Right + 104,
                                                       rest.Y), fromLeft);
@@ -231,13 +243,15 @@ namespace ClassroomGoose
                     StartMotion(Motion.WalkingToNest);
                     goose.Show();
                 }
-                UpdateVisibilityStatus(phase == Motion.RestingInNest
-                    ? "Desktop Goose is resting in its PowerPoint nest."
+                UpdateVisibilityStatus(nest.IsResting ? "Desktop Goose is resting in its PowerPoint nest."
+                    : nestIdle.IsRunning ? "Desktop Goose is awake by its PowerPoint nest."
+                    : phase == Motion.InNest ? "Desktop Goose is settling into its PowerPoint nest."
                     : "Desktop Goose is walking to its PowerPoint nest.");
                 return;
             }
             if (nest.IsPresented)
             {
+                nestIdle.Reset();
                 nest.Dismiss(enabled && !paused && !fullScreen);
                 HideGoose();
             }
@@ -282,9 +296,38 @@ namespace ClassroomGoose
 
         private bool CanRetainDelivery() { return InSchedule && phase == Motion.Delivering && goose.IsBringingNotepad; }
 
+        private void RegisterNestActivity()
+        {
+            if (nestIdle.IsRunning) nestIdle.Restart();
+        }
+
+        private void WakeFromNest()
+        {
+            if (phase != Motion.InNest || nestIdle.IsRunning) return;
+            nestIdle.Restart();
+            nest.Rise();
+        }
+
+        private void WalkOutOfNest(Point start)
+        {
+            goose.Relocate(start);
+            goose.Show();
+            target = nest.StandAsidePoint;
+            StartMotion(Motion.WalkingOutOfNest);
+        }
+
         private void Advance()
         {
-            if (phase == Motion.Hidden || phase == Motion.RestingInNest) return;
+            if (phase == Motion.Hidden || phase == Motion.InNest) return;
+            if (phase == Motion.AwakeNearNest)
+            {
+                if (!nest.IsInteracting && nestIdle.Elapsed.TotalSeconds >= 30)
+                {
+                    nestIdle.Reset();
+                    StartMotion(Motion.WalkingToNest);
+                }
+                return;
+            }
 
             if (heldForChat)
             {
@@ -316,8 +359,9 @@ namespace ClassroomGoose
                 case Motion.WalkingToNest:
                     nest.Settle();
                     goose.Hide();
-                    phase = Motion.RestingInNest;
+                    phase = Motion.InNest;
                     break;
+                case Motion.WalkingOutOfNest: phase = Motion.AwakeNearNest; break;
             }
         }
 

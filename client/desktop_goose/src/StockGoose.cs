@@ -69,11 +69,12 @@ namespace ClassroomGoose
         event Action Frame;
         void TargetScreen(Rectangle area);
         void ResetPosition(Point point, bool facesRight);
+        void Relocate(Point point);
         bool Move(Point target);
         void Wander();
         void Show();
         void Hide();
-        void Draw(Graphics graphics);
+        void DrawNestPose(Graphics graphics, bool hideFeet);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
         void FinishNotepad();
@@ -130,14 +131,19 @@ namespace ClassroomGoose
             Point last = Position;
             origin = area.Location;
             form.Bounds = area;
-            ResetPosition(last, goose.direction < 90 || goose.direction > 270);
+            Relocate(last);
         }
 
         public void ResetPosition(Point point, bool facesRight)
         {
+            goose.direction = facesRight ? 0 : 180;
+            Relocate(point);
+        }
+
+        public void Relocate(Point point)
+        {
             goose.position = LocalPoint(point);
             goose.velocity = Vector2.zero;
-            goose.direction = facesRight ? 0 : 180;
             // Clear a step that was in progress before moving between monitors or starting a preview.
             goose.rig.feets = new ProceduralFeets();
             goose.rig.feets.lFootPos = goose.position;
@@ -185,12 +191,35 @@ namespace ClassroomGoose
             if (shown && !clickThrough && e.Button == MouseButtons.Left && Tapped != null) Tapped(Beak);
         }
 
-        public void Draw(Graphics graphics)
+        public void DrawNestPose(Graphics graphics, bool hideFeet)
         {
             var saved = graphics.Save();
             graphics.TranslateTransform(origin.X, origin.Y);
-            draw(goose, graphics);
-            graphics.Restore(saved);
+            var left = goose.rig.feets.lFootPos;
+            var right = goose.rig.feets.rFootPos;
+            var groundShadow = goose.renderData.shadowBrush;
+            using (var pixel = new Bitmap(1, 1))
+            using (var transparent = new TextureBrush(pixel))
+            {
+                try
+                {
+                    goose.renderData.shadowBrush = transparent;
+                    if (hideFeet)
+                    {
+                        var offscreen = new Vector2(-100000, -100000);
+                        goose.rig.feets.lFootPos = offscreen;
+                        goose.rig.feets.rFootPos = offscreen;
+                    }
+                    draw(goose, graphics);
+                }
+                finally
+                {
+                    goose.renderData.shadowBrush = groundShadow;
+                    goose.rig.feets.lFootPos = left;
+                    goose.rig.feets.rFootPos = right;
+                    graphics.Restore(saved);
+                }
+            }
         }
 
         public void BringNotepad(string answer, Rectangle work)
