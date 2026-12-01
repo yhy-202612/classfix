@@ -256,6 +256,10 @@ def check_nest(window):
         nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 5)
         assert nest and win32gui.GetForegroundWindow() != nest, "The nest took focus from the slideshow"
         check_nest_activity(window, nest)
+    except Exception:
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-nest-failure.png")
+        print(f"Desktop Pet status during slideshow: {desktop_pet_status(window)}", flush=True)
+        raise
     finally:
         win32gui.DestroyWindow(hwnd)
         win32gui.UnregisterClass(name, instance)
@@ -329,10 +333,10 @@ def check_nest_activity(window, nest):
                    duration=75, loop=0, optimize=True)
 
     time.sleep(max(0, 4 - (time.monotonic() - wake_start)))
-    drag_nest(moved, -115, -30)
+    drag_nest(moved, -238, -82)
     reset = time.monotonic()
     new_home = win32gui.GetWindowRect(nest)
-    assert new_home[0] == moved[0] - 115, (moved, new_home)
+    assert new_home[0] == moved[0] - 238 and new_home[1] == moved[1] - 82, (moved, new_home)
     assert status("awake by its"), "Dragging the empty nest ended its awake period"
     while time.monotonic() - reset < 28:
         time.sleep(min(1, max(0, 28 - (time.monotonic() - reset))))
