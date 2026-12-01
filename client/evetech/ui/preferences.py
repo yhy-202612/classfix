@@ -19,7 +19,7 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
 from .jobs import run_job
-from .theme import apply_theme
+from .theme import apply_goose_theme, apply_theme
 from .widgets import button, horizontal, label, panel
 from .window import Page
 
@@ -131,6 +131,7 @@ class SettingsPage(Page):
         self.body.addWidget(self.ai_panel)
 
         self.goose_panel, content = panel()
+        apply_goose_theme(self.goose_panel)
         content.addWidget(label("Desktop Pet", "heading"))
         self.goose_enabled = QCheckBox("Enable Desktop Goose")
         self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")

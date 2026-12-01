@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from evetech.ai import AIConfig, AIError, ask_screenshot
-from evetech.ui.screenshot import RegionPicker, ScreenshotQuestion, crop_image
+from evetech.ui.screenshot import AnnotationCanvas, RegionPicker, ScreenshotQuestion, crop_image
 
 
 class VisionEndpoint(BaseHTTPRequestHandler):
@@ -43,6 +43,24 @@ class ScreenshotTest(unittest.TestCase):
         region = crop_image(source, QRect(100, 75, 100, 50), QSize(200, 125))
         self.assertEqual(region.size(), QSize(200, 100))
         self.assertEqual(region.pixelColor(199, 99), QColor("blue"))
+
+    def test_goose_annotation_keeps_an_orange_stroke_on_light_and_dark_image_pixels(self):
+        source = image(240, 180, "white")
+        for x in range(120, source.width()):
+            for y in range(source.height()):
+                source.setPixelColor(x, y, QColor("#161616"))
+        canvas = AnnotationCanvas(source, None, english=True)
+        self.addCleanup(canvas.close)
+        canvas.resize(source.size())
+        canvas.show()
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(40, 90))
+        QTest.mouseMove(canvas, QPoint(120, 90))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(200, 90))
+        marked = QImage.fromData(canvas.to_png())
+        for x in (65, 165):
+            self.assertEqual(marked.pixelColor(x, 90), QColor("#ffa500"))
+        canvas.undo()
+        self.assertEqual(QImage.fromData(canvas.to_png()).convertToFormat(source.format()), source)
 
     def test_drag_annotation_confirmation_and_image_request(self):
         screen = self.app.primaryScreen()

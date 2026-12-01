@@ -236,13 +236,14 @@ namespace ClassroomGoose
                     : "Desktop Goose is walking to its PowerPoint nest.");
                 return;
             }
-            if (nest.Visible)
+            if (nest.IsPresented)
             {
-                nest.Hide();
+                nest.Dismiss(enabled && !paused && !fullScreen);
                 HideGoose();
             }
             if (fullScreen || paused || !enabled)
             {
+                nest.Dismiss(false);
                 StopDelivery(CanRetainDelivery());
                 if (!enabled) pendingDelivery = false;
                 HideGoose();
