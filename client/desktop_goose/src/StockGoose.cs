@@ -74,7 +74,7 @@ namespace ClassroomGoose
         void Wander();
         void Show();
         void Hide();
-        void Draw(Graphics graphics, bool hideFeet);
+        void DrawNestPose(Graphics graphics, bool hideFeet);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
         void FinishNotepad();
@@ -191,24 +191,34 @@ namespace ClassroomGoose
             if (shown && !clickThrough && e.Button == MouseButtons.Left && Tapped != null) Tapped(Beak);
         }
 
-        public void Draw(Graphics graphics, bool hideFeet)
+        public void DrawNestPose(Graphics graphics, bool hideFeet)
         {
             var saved = graphics.Save();
             graphics.TranslateTransform(origin.X, origin.Y);
             var left = goose.rig.feets.lFootPos;
             var right = goose.rig.feets.rFootPos;
-            if (hideFeet)
+            var groundShadow = goose.renderData.shadowBrush;
+            using (var pixel = new Bitmap(1, 1))
+            using (var transparent = new TextureBrush(pixel))
             {
-                var offscreen = new Vector2(-100000, -100000);
-                goose.rig.feets.lFootPos = offscreen;
-                goose.rig.feets.rFootPos = offscreen;
-            }
-            try { draw(goose, graphics); }
-            finally
-            {
-                goose.rig.feets.lFootPos = left;
-                goose.rig.feets.rFootPos = right;
-                graphics.Restore(saved);
+                try
+                {
+                    goose.renderData.shadowBrush = transparent;
+                    if (hideFeet)
+                    {
+                        var offscreen = new Vector2(-100000, -100000);
+                        goose.rig.feets.lFootPos = offscreen;
+                        goose.rig.feets.rFootPos = offscreen;
+                    }
+                    draw(goose, graphics);
+                }
+                finally
+                {
+                    goose.renderData.shadowBrush = groundShadow;
+                    goose.rig.feets.lFootPos = left;
+                    goose.rig.feets.rFootPos = right;
+                    graphics.Restore(saved);
+                }
             }
         }
 

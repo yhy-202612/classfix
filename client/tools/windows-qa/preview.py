@@ -259,7 +259,6 @@ def check_nest(window):
     finally:
         win32gui.DestroyWindow(hwnd)
         win32gui.UnregisterClass(name, instance)
-        win32gui.DeleteObject(brush)
     assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5), "The nest did not hide after the slideshow"
 
 
@@ -294,7 +293,10 @@ def check_nest_activity(window, nest):
     grain = {(r, g, b) for count, (r, g, b) in colors
              if count >= 3 and r > g + 25 and 45 < b < 160 and g > b + 20}
     assert foliage > 35 and len(grain) > 20, "The nest did not show leaves and straw texture"
-    assert (255, 165, 0) not in art.crop((25, 74, art.width - 25, art.height - 12)).getdata(), "Feet were visible in the nest"
+    beak_or_feet = [(x, y) for y in range(8, 99) for x in range(25, art.width - 25)
+                    if art.getpixel((x, y)) == (255, 165, 0)]
+    xs, ys = zip(*beak_or_feet)
+    assert max(xs) - min(xs) < 15 and max(ys) - min(ys) < 15, "Feet were visible beside the beak"
 
     drag_nest(start, -185, -58)
     _, _, moved, after = nest_frame(nest)

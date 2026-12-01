@@ -126,7 +126,7 @@ namespace ClassroomGoose
             using (var graphics = Graphics.FromImage(pose))
             {
                 graphics.TranslateTransform(PoseOrigin.X - goose.Position.X, PoseOrigin.Y - goose.Position.Y);
-                goose.Draw(graphics, hideFeet);
+                goose.DrawNestPose(graphics, hideFeet);
             }
             return pose;
         }
