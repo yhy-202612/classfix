@@ -49,7 +49,8 @@ namespace ClassroomGoose
             Bounds = bounds;
             Cursor = Cursors.Hand;
             BackColor = GooseStyle.Paper;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -62,6 +63,7 @@ namespace ClassroomGoose
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            g.Clear(GooseStyle.Paper);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var fill = primary ? (pressed ? Color.DarkOrange : hovered ? GooseStyle.Gold : GooseStyle.Orange)
                 : dark ? (hovered ? Color.FromArgb(52, 52, 52) : GooseStyle.Ink)

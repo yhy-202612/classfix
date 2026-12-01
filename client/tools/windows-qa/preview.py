@@ -31,6 +31,7 @@ user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes
 user.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
 user.IsWindowVisible.argtypes = (wintypes.HWND,)
 user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+user.SystemParametersInfoW.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT)
 user.SetProcessDPIAware()
 dwm = ctypes.WinDLL("dwmapi")
 dwm.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD,
@@ -395,7 +396,6 @@ def check_packaged_app(exe, server):
         window.set_focus()
         time.sleep(2)
         before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
-        before.save(report / "before-preview.png")
         before.save(report / "preview-before.png")
         print("Before clicking:", desktop_pet_status(window), flush=True)
         preview.click_input()
@@ -445,9 +445,7 @@ def check_packaged_app(exe, server):
         _, top, _, bottom = win32gui.GetWindowRect(bubble.handle)
         compact_height = compact[3] - compact[1]
         assert bottom - top > compact_height + 100
-        effects = ctypes.c_int()
-        if user.SystemParametersInfoW(0x1042, 0, ctypes.byref(effects), 0) and effects.value:
-            assert any(compact_height < height < bottom - top for height in heights), "The chat skipped the expansion"
+        assert any(compact_height < height < bottom - top for height in heights), "The chat skipped the expansion"
         control(bubble, "Circle Screen").click_input()
         frames[0].save(report / "preview-bubble-expand.gif", save_all=True, append_images=frames[1:],
                        duration=35, loop=0, optimize=True)
@@ -514,6 +512,16 @@ def check_packaged_app(exe, server):
 
 
 if __name__ == "__main__":
-    with ollama_fixture() as (url, server):
-        Store(data_directory()).update_settings({"ai_provider": "ollama", "ollama_url": url, "ollama_model": VISION})
-        check_packaged_app(Path(sys.argv[1]).resolve(), server)
+    effects = ctypes.c_int()
+    assert user.SystemParametersInfoW(0x1042, 0, ctypes.byref(effects), 0)
+    original_effects = effects.value
+    try:
+        if not original_effects:
+            assert user.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 0)
+        assert user.SystemParametersInfoW(0x1042, 0, ctypes.byref(effects), 0) and effects.value
+        with ollama_fixture() as (url, server):
+            Store(data_directory()).update_settings({"ai_provider": "ollama", "ollama_url": url, "ollama_model": VISION})
+            check_packaged_app(Path(sys.argv[1]).resolve(), server)
+    finally:
+        if not original_effects:
+            user.SystemParametersInfoW(0x1043, 0, None, 0)
