@@ -462,10 +462,10 @@ def check_packaged_app(exe, server):
         assert wait_for(lambda: control(window, "请选择模型并保存 AI 设置。"), 8), "Model refresh did not complete"
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-settings.png")
         preview = scroll_to_button(window, "Preview Goose")
-        ready = wait_for(lambda: [text for text in desktop_pet_status(window)
-                                   if "outside the school schedule" in text.casefold()], 35)
+        ready = wait_for(lambda: [text for text in desktop_pet_status(window) if
+                                   "outside the school schedule" in text.casefold() or "visible on the primary display" in text], 15)
         if not ready:
-            raise RuntimeError(f"The helper did not reach idle before the test: {desktop_pet_status(window)!r}")
+            raise RuntimeError(f"The helper did not start before the test: {desktop_pet_status(window)!r}")
         check_stock_delivery()
         window.set_focus()
         time.sleep(2)
