@@ -60,7 +60,7 @@ class ScreenshotTest(unittest.TestCase):
         for x in (65, 165):
             self.assertEqual(marked.pixelColor(x, 90), QColor("#ffa500"))
         canvas.undo()
-        self.assertEqual(QImage.fromData(canvas.to_png()), source)
+        self.assertEqual(QImage.fromData(canvas.to_png()).convertToFormat(source.format()), source)
 
     def test_drag_annotation_confirmation_and_image_request(self):
         screen = self.app.primaryScreen()

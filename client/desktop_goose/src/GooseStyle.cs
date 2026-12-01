@@ -35,7 +35,7 @@ namespace ClassroomGoose
         internal enum Symbol { None, Frame, Message, Close }
         private readonly Symbol symbol;
         private readonly bool dark;
-        private bool highlighted;
+        private readonly bool primary;
         private bool hovered;
         private bool pressed;
 
@@ -43,19 +43,13 @@ namespace ClassroomGoose
         {
             this.symbol = symbol;
             this.dark = dark;
-            highlighted = primary;
+            this.primary = primary;
             Text = text;
             AccessibleName = text;
             Bounds = bounds;
             Cursor = Cursors.Hand;
+            BackColor = GooseStyle.Paper;
             SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        internal void Highlight(bool value)
-        {
-            if (highlighted == value) return;
-            highlighted = value;
-            Invalidate();
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -69,16 +63,16 @@ namespace ClassroomGoose
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var fill = highlighted ? (pressed ? Color.DarkOrange : hovered ? GooseStyle.Gold : GooseStyle.Orange)
+            var fill = primary ? (pressed ? Color.DarkOrange : hovered ? GooseStyle.Gold : GooseStyle.Orange)
                 : dark ? (hovered ? Color.FromArgb(52, 52, 52) : GooseStyle.Ink)
                 : (hovered ? GooseStyle.Rule : GooseStyle.Field);
-            var ink = dark && !highlighted ? GooseStyle.Paper : GooseStyle.Ink;
+            var ink = dark ? GooseStyle.Paper : GooseStyle.Ink;
             using (var shape = GooseStyle.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 10))
             using (var background = new SolidBrush(fill))
             using (var stroke = new Pen(GooseStyle.Rule))
             {
                 g.FillPath(background, shape);
-                if (!dark && !highlighted) g.DrawPath(stroke, shape);
+                if (!dark && !primary) g.DrawPath(stroke, shape);
                 if (Focused && ShowFocusCues)
                 {
                     stroke.Color = ink;

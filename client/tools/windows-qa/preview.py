@@ -212,24 +212,26 @@ def visible_goose(pid, before):
     for box in pet_bounds(pid):
         crop = screen.crop(box)
         red, green, blue = crop.split()
-        mask = ImageChops.multiply(red.point(lambda v: 255 if v == 255 else 0),
-                                   green.point(lambda v: 255 if v == 165 else 0))
-        mask = ImageChops.multiply(mask, blue.point(lambda v: 255 if v == 0 else 0))
         changed = ImageChops.difference(before.crop(box), crop).convert("L").point(lambda v: 255 if v else 0)
-        orange = ImageChops.multiply(mask, changed)
-        beak_and_feet = orange.getbbox()
-        if not beak_and_feet:
+        white = ImageChops.multiply(changed, ImageChops.darker(ImageChops.darker(red, green), blue).point(
+            lambda v: 255 if v == 255 else 0))
+        body = white.getbbox()
+        if not body:
             continue
-        left, top, right, bottom = beak_and_feet
-        if right - left > 110 or bottom - top > 110:
+        left, top, right, bottom = body
+        if right - left > 105 or bottom - top > 75 or white.histogram()[255] < 45:
             continue
-        pixels = list(crop.crop((max(0, left - 34), max(0, top - 12),
-                                 min(crop.width, right + 34), min(crop.height, bottom + 12))).getdata())
-        white = sum(r > 229 and g > 229 and b > 229 for r, g, b in pixels)
-        if white >= 45 and orange.histogram()[255] >= 8:
-            x = next(x for x in range(left, right) if orange.getpixel((x, top)))
-            return screen, (max(box[0], box[0] + left - 34), max(box[1], box[1] + top - 12),
-                            min(box[2], box[0] + right + 34), min(box[3], box[1] + bottom + 12)), (box[0] + x, box[1] + top + 2)
+        origin = (max(0, left - 12), max(0, top - 8))
+        orange_mask = ImageChops.multiply(red.point(lambda v: 255 if v == 255 else 0),
+                                          green.point(lambda v: 255 if v == 165 else 0))
+        orange_mask = ImageChops.multiply(orange_mask, blue.point(lambda v: 255 if v == 0 else 0))
+        padded = (*origin, min(crop.width, right + 12), min(crop.height, bottom + 16))
+        orange = ImageChops.multiply(orange_mask, changed).crop(padded)
+        beak = orange.getbbox()
+        if beak and orange.histogram()[255] >= 8:
+            x = next(x for x in range(beak[0], beak[2]) if orange.getpixel((x, beak[1])))
+            return screen, (box[0] + padded[0], box[1] + padded[1], box[0] + padded[2], box[1] + padded[3]), (
+                box[0] + origin[0] + x, box[1] + origin[1] + beak[1] + 2)
     return None
 
 
@@ -394,6 +396,7 @@ def check_packaged_app(exe, server):
         time.sleep(2)
         before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
         before.save(report / "before-preview.png")
+        before.save(report / "preview-before.png")
         print("Before clicking:", desktop_pet_status(window), flush=True)
         preview.click_input()
         result = wait_for(lambda: visible_goose(child.pid, before), 12)

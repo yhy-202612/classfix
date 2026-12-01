@@ -86,6 +86,9 @@ def apply_goose_theme(widget):
     widget.setStyleSheet(BASE.format(font=FONT, **GOOSE) + """
 QPushButton[role="primary"]:enabled { color: #171717; }
 QPushButton[role="primary"]:focus { border: 1px solid #ffffff; }
+QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #808080; border-radius: 3px; background: #171717; }
+QCheckBox::indicator:checked { border-color: #ffa500; background: #ffa500; }
+QCheckBox::indicator:hover { border-color: #ffffff; }
 QWidget#CaptureToolbar { background: #171717; border: 1px solid #666666; border-radius: 14px; }
 QWidget#CaptureToolbar QLabel { background: transparent; }
 """)

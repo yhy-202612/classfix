@@ -69,7 +69,7 @@ namespace ClassroomGoose
 
             var circle = new ChatButton("Circle Screen", new Rectangle(Inset, 14, 122, 44), Symbol.Frame, dark: true);
             circle.Click += delegate { if (!closing && CircleRequested != null) CircleRequested(); };
-            type = new ChatButton("Type Question", new Rectangle(154, 14, 132, 44), Symbol.Message);
+            type = new ChatButton("Type Question", new Rectangle(154, 14, 132, 44), Symbol.Message, primary: true);
             type.Click += delegate
             {
                 if (closing) return;
@@ -172,7 +172,6 @@ namespace ClassroomGoose
             var hasAnswer = typing && answer.TextLength != 0;
             answerTitle.Visible = hasAnswer;
             answerBox.Visible = hasAnswer;
-            type.Highlight(typing);
             int nextHeight = hasAnswer ? AnswerHeight : typing ? ComposeHeight : CompactHeight;
             if (!animate || !Native.AnimationsEnabled())
             {
