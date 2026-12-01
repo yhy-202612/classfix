@@ -246,13 +246,27 @@ def check_nest(window):
                                  0, 0, instance, None)
     try:
         win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 5)
+        assert nest and win32gui.GetForegroundWindow() != nest, "The nest took focus from the slideshow"
         if not wait_for(lambda: [text for text in desktop_pet_status(window) if "resting in its" in text], 12):
             raise RuntimeError(f"The native goose did not walk into the nest: {desktop_pet_status(window)!r}")
-        ImageGrab.grab(include_layered_windows=True).save(report / "preview-nest.png")
+        desktop = ImageGrab.grab(include_layered_windows=True)
+        desktop.save(report / "preview-nest.png")
+        bounds = win32gui.GetWindowRect(nest)
+        colors = desktop.convert("RGB").crop(bounds).getcolors(16384)
+        assert any(count > 80 and pixel == (255, 165, 0) for count, pixel in colors), "The nest did not render the orange rim"
+        x, y = bounds[0] + 54, bounds[1] + 79
+        mouse.move(coords=(x, y))
+        mouse.press(coords=(x, y))
+        mouse.move(coords=(x - 130, y - 40))
+        mouse.release(coords=(x - 130, y - 40))
+        assert win32gui.GetWindowRect(nest)[0] < bounds[0] - 100, "The nest did not follow the drag"
+        assert win32gui.GetForegroundWindow() != nest, "Dragging the nest took focus"
         print("Native goose reached the nest for a simulated slideshow window.", flush=True)
     finally:
         win32gui.DestroyWindow(hwnd)
         win32gui.UnregisterClass(name, instance)
+    assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5), "The nest did not hide after the slideshow"
 
 
 def check_text_delivery(window, preview, child_pid):
@@ -265,7 +279,7 @@ def check_text_delivery(window, preview, child_pid):
     assert bubble is not None, "Text chat did not open"
     control(bubble, "Type Question").click_input()
     time.sleep(0.4)
-    editor = bubble.descendants(control_type="Edit")[0]
+    editor = next(item for item in bubble.descendants(control_type="Edit") if item.element_info.name == "Question")
     editor.set_edit_text("Why does 2x + 6 = 14 become 2x = 8?")
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-text-question.png")
     note_title = notepad_title + " · Answer"
@@ -343,6 +357,7 @@ def check_screen_answer(question):
             return output.get_value()
 
     assert wait_for(lambda: IMAGE_REPLY in read_answer(), 10), "Circle Screen did not display the local answer"
+    time.sleep(.22)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-ollama-circle-screen.png")
 
 
@@ -406,11 +421,34 @@ def check_packaged_app(exe, server):
         if bubble is None:
             raise RuntimeError("Clicking the native goose did not open the chat bubble")
         time.sleep(.3)
-        ImageGrab.grab(include_layered_windows=True).save(report / "preview-bubble.png")
-        control(bubble, "Type Question").click_input()
+        desktop = ImageGrab.grab(include_layered_windows=True)
+        desktop.save(report / "preview-bubble.png")
+        compact = win32gui.GetWindowRect(bubble.handle)
+        choice = control(bubble, "Type Question").rectangle().mid_point()
+        win32api.SetCursorPos((choice.x, choice.y))
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        frames = [desktop.resize((768, 576))]
+        heights = set()
+        for _ in range(12):
+            left, top, right, bottom = win32gui.GetWindowRect(bubble.handle)
+            heights.add(bottom - top)
+            frames.append(ImageGrab.grab(include_layered_windows=True).resize((768, 576)))
+            time.sleep(.012)
         time.sleep(.35)
-        ImageGrab.grab(include_layered_windows=True).save(report / "preview-question.png")
+        expanded = ImageGrab.grab(include_layered_windows=True)
+        expanded.save(report / "preview-question.png")
+        frames.extend([expanded.resize((768, 576))] * 10)
+        _, top, _, bottom = win32gui.GetWindowRect(bubble.handle)
+        compact_height = compact[3] - compact[1]
+        assert bottom - top > compact_height + 100
+        effects = ctypes.c_int()
+        if user.SystemParametersInfoW(0x1042, 0, ctypes.byref(effects), 0) and effects.value:
+            assert any(compact_height < height < bottom - top for height in heights), "The chat skipped the expansion"
         control(bubble, "Circle Screen").click_input()
+        frames[0].save(report / "preview-bubble-expand.gif", save_all=True, append_images=frames[1:],
+                       duration=35, loop=0, optimize=True)
+        print(f"Goose chat expanded through window heights {sorted(heights)}.", flush=True)
         picker = wait_for(lambda: next((w for w in Desktop(backend="uia").windows(process=child.pid)
                                        if control(w, "Use selection")), None), 8)
         if picker is None:
@@ -428,6 +466,14 @@ def check_packaged_app(exe, server):
                                          if w.window_text() == "EveTech · Circle Screen"), None), 8)
         if question is None:
             raise RuntimeError("The screenshot annotation window did not open")
+        time.sleep(.2)
+        canvas = control(question, "Screenshot annotation")
+        area = canvas.rectangle()
+        middle = area.mid_point()
+        mouse.press(coords=(middle.x - 52, middle.y - 20))
+        for dx, dy in [(-40, -35), (0, -39), (36, -28), (46, 7), (28, 30), (-13, 37), (-48, 22), (-52, -20)]:
+            mouse.move(coords=(middle.x + dx, middle.y + dy))
+        mouse.release(coords=(middle.x - 52, middle.y - 20))
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-annotation.png")
         check_screen_answer(question)
         control(question, "Close").click_input() if control(question, "Close") else question.close()

@@ -43,6 +43,8 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         internal static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")]
+        private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
+        [DllImport("user32.dll")]
         internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
         internal static extern IntPtr GetDesktopWindow();
@@ -82,6 +84,13 @@ namespace ClassroomGoose
         internal static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
         [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
         internal static extern int mciSendString(string command, StringBuilder response, int length, IntPtr callback);
+
+        internal static bool AnimationsEnabled()
+        {
+            int enabled;
+            const uint clientAreaAnimation = 0x1042;
+            return !SystemParametersInfo(clientAreaAnimation, 0, out enabled, 0) || enabled != 0;
+        }
 
         internal static string ClassName(IntPtr window)
         {

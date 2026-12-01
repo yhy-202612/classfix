@@ -1,16 +1,23 @@
 """Select and annotate a screen region, then ask a configured vision model."""
 
+import ctypes
 import math
+import sys
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QPoint, QPointF, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import (
+    QByteArray, QBuffer, QEasingCurve, QIODevice, QPoint, QPointF, QPropertyAnimation, QRect, Qt, QTimer,
+    QVariantAnimation, Signal,
+)
+from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QDialog, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..ai import AIError, SCREENSHOT_QUESTION_LIMIT, ask_screenshot, ollama_base, validate_config
 from .jobs import run_job
+from .theme import GOOSE, apply_goose_theme
 
 
 TITLE = "截图问 AI"
@@ -18,6 +25,14 @@ TOP_WINDOW = Qt.WindowType.WindowStaysOnTopHint
 SMOOTH = Qt.TransformationMode.SmoothTransformation
 ASPECT = Qt.AspectRatioMode.KeepAspectRatio
 MAX_IMAGE_EDGE = 1600
+
+
+def motion_enabled():
+    if sys.platform != "win32":
+        return True
+    enabled = ctypes.c_int()
+    return (not ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0)
+            or enabled.value != 0)
 
 
 def crop_image(image, selection, display_size):
@@ -42,6 +57,17 @@ class RegionPicker(QDialog):
         self.setGeometry(screen.geometry())
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.image = image
+        self.backdrop = QPixmap.fromImage(image)
+        self.shade = 145
+        self.shade_animation = None
+        if english and motion_enabled():
+            self.shade = 45
+            self.shade_animation = QVariantAnimation(self)
+            self.shade_animation.setStartValue(45)
+            self.shade_animation.setEndValue(145)
+            self.shade_animation.setDuration(140)
+            self.shade_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self.shade_animation.valueChanged.connect(self.set_shade)
         self.origin = None
         self.region = QRect()
         self.move_from = QRect()
@@ -60,10 +86,13 @@ class RegionPicker(QDialog):
         self.confirm.setMinimumHeight(40)
         toolbar = QWidget(self)
         toolbar.setObjectName("CaptureToolbar")
-        toolbar.setStyleSheet(
-            "QWidget#CaptureToolbar { background: #172433; border: 1px solid #43566d; border-radius: 14px; }"
-            "QWidget#CaptureToolbar QLabel { color: #f3f7fc; background: transparent; }"
-        )
+        if english:
+            apply_goose_theme(toolbar)
+        else:
+            toolbar.setStyleSheet(
+                "QWidget#CaptureToolbar { background: #172433; border: 1px solid #43566d; border-radius: 14px; }"
+                "QWidget#CaptureToolbar QLabel { color: #f3f7fc; background: transparent; }"
+            )
         header = QHBoxLayout(toolbar)
         header.setContentsMargins(16, 8, 8, 8)
         header.addWidget(self.instructions)
@@ -75,22 +104,36 @@ class RegionPicker(QDialog):
         layout.addWidget(toolbar, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.shade_animation is not None:
+            self.shade_animation.start()
+
+    def set_shade(self, shade):
+        self.shade = shade
+        self.update()
+
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.drawImage(self.rect(), self.image)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 145))
+        painter.drawPixmap(self.rect(), self.backdrop, self.backdrop.rect())
+        painter.fillRect(self.rect(), QColor(0, 0, 0, self.shade))
         if not self.region.isEmpty():
             painter.save()
             painter.setClipRect(self.region)
-            painter.drawImage(self.rect(), self.image)
+            painter.drawPixmap(self.rect(), self.backdrop, self.backdrop.rect())
             painter.restore()
-            painter.setPen(QPen(QColor("#8accff"), 2))
-            painter.drawRect(self.region.adjusted(0, 0, -1, -1))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#d9f1ff"))
+            outline = self.region.adjusted(0, 0, -1, -1)
+            if self.english:
+                painter.setPen(QPen(QColor(GOOSE["bg"]), 4))
+                painter.drawRect(outline)
+            painter.setPen(QPen(QColor(GOOSE["accent"] if self.english else "#8accff"), 2))
+            painter.drawRect(outline)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(GOOSE["bg"])) if self.english else Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(GOOSE["ink"] if self.english else "#d9f1ff"))
             for corner in (self.region.topLeft(), self.region.topRight(),
                            self.region.bottomLeft(), self.region.bottomRight()):
-                painter.drawEllipse(corner, 3, 3)
+                painter.drawEllipse(corner, 4 if self.english else 3, 4 if self.english else 3)
         painter.end()
 
     def mousePressEvent(self, event):
@@ -158,11 +201,20 @@ class AnnotationCanvas(QWidget):
         self.image = image.convertToFormat(QImage.Format.Format_RGB888)
         self.strokes = []
         self.drawing = False
+        self.last_point = QPointF()
+        self.background = QColor(GOOSE["rail"] if english else "#222a36")
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMinimumSize(220, 160)
         self.setAccessibleName("Screenshot annotation" if english else "截图标注区")
-        self.pen = QPen(QColor("#e72a3f"), max(3, min(image.width(), image.height()) / 100),
+        self.pen = QPen(QColor(GOOSE["accent"] if english else "#e72a3f"),
+                        max(3, min(image.width(), image.height()) / 100),
                         Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        self.pens = (self.pen,)
+        if english:
+            edge = QPen(self.pen)
+            edge.setColor(QColor(GOOSE["bg"]))
+            edge.setWidthF(self.pen.widthF() + 2)
+            self.pens = (edge, self.pen)
 
     def image_rect(self):
         size = self.image.size().scaled(self.size(), ASPECT)
@@ -176,7 +228,7 @@ class AnnotationCanvas(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#222a36"))
+        painter.fillRect(self.rect(), self.background)
         self.paint_image(painter, self.image_rect())
         painter.end()
 
@@ -187,29 +239,40 @@ class AnnotationCanvas(QWidget):
         painter.translate(target.x(), target.y())
         painter.scale(target.width() / self.image.width(), target.height() / self.image.height())
         painter.setClipRect(self.image.rect())
-        painter.setPen(self.pen)
         for stroke in self.strokes:
-            if stroke.elementCount() == 1:
-                painter.drawPoint(stroke.currentPosition())
-            else:
-                painter.drawPath(stroke)
+            for pen in self.pens:
+                painter.setPen(pen)
+                if stroke.elementCount() == 1:
+                    painter.drawPoint(stroke.currentPosition())
+                else:
+                    painter.drawPath(stroke)
+                if self.drawing and stroke is self.strokes[-1] and stroke.currentPosition() != self.last_point:
+                    painter.drawLine(stroke.currentPosition(), self.last_point)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.image_rect().contains(event.position().toPoint()):
             self.drawing = True
-            self.strokes.append(QPainterPath(self.image_point(event.position())))
+            self.last_point = self.image_point(event.position())
+            self.strokes.append(QPainterPath(self.last_point))
             self.history_changed.emit(True)
             self.update()
 
     def mouseMoveEvent(self, event):
         if self.drawing:
-            self.strokes[-1].lineTo(self.image_point(event.position()))
+            current = self.image_point(event.position())
+            if current == self.last_point:
+                return
+            self.strokes[-1].quadTo(self.last_point, (self.last_point + current) / 2)
+            self.last_point = current
             self.update()
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.mouseMoveEvent(event)
+        if self.drawing and event.button() == Qt.MouseButton.LeftButton:
+            current = self.image_point(event.position())
+            if current != self.strokes[-1].currentPosition():
+                self.strokes[-1].lineTo(current)
             self.drawing = False
+            self.update()
 
     def undo(self):
         if self.strokes:
@@ -248,9 +311,18 @@ class ScreenshotQuestion(QDialog):
         self.finished.connect(self._mark_closed)
         tr = self._text
         self.setWindowTitle("EveTech · " + tr(TITLE, "Circle Screen"))
+        self.fade = english and motion_enabled()
+        if english:
+            apply_goose_theme(self)
         layout = QVBoxLayout(self)
+        if english:
+            layout.setContentsMargins(16, 14, 16, 16)
+            layout.setSpacing(12)
         toolbar = QHBoxLayout()
-        toolbar.addWidget(QLabel(tr("圈出要提问的地方", "Mark the part you want to ask about")), 1)
+        heading = QLabel(tr("圈出要提问的地方", "Mark the area you want to ask about"))
+        if english:
+            heading.setProperty("role", "strong")
+        toolbar.addWidget(heading, 1)
         self.undo = QPushButton(tr("撤销", "Undo"))
         self.undo.setEnabled(False)
         toolbar.addWidget(self.undo)
@@ -299,6 +371,16 @@ class ScreenshotQuestion(QDialog):
         self.answer.setPlaceholderText(tr("AI 回答会显示在这里", "The answer will appear here."))
         self.answer.setReadOnly(True)
         details.addWidget(self.answer, 1)
+        self.answer_fade = None
+        if self.fade:
+            effect = QGraphicsOpacityEffect(self.answer)
+            effect.setOpacity(1)
+            self.answer.setGraphicsEffect(effect)
+            self.answer_fade = QPropertyAnimation(effect, b"opacity", self)
+            self.answer_fade.setStartValue(0.5)
+            self.answer_fade.setEndValue(1.0)
+            self.answer_fade.setDuration(155)
+            self.answer_fade.setEasingCurve(QEasingCurve.Type.OutCubic)
         row.addLayout(details, 3)
         layout.addLayout(row, 1)
         for button in self.findChildren(QPushButton):
@@ -306,6 +388,17 @@ class ScreenshotQuestion(QDialog):
 
     def _mark_closed(self):
         self.closed = True
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.fade:
+            self.setWindowOpacity(0.4)
+            appearance = QPropertyAnimation(self, b"windowOpacity", self)
+            appearance.setStartValue(0.4)
+            appearance.setEndValue(1.0)
+            appearance.setDuration(160)
+            appearance.setEasingCurve(QEasingCurve.Type.OutCubic)
+            appearance.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def _text(self, chinese, english):
         return english if self.english else chinese
@@ -342,6 +435,8 @@ class ScreenshotQuestion(QDialog):
             confirm.setInformativeText(tr("请确认截图中没有你不想分享的内容。",
                                           "Check the preview for anything you want to keep private."))
         send = confirm.addButton(tr("发送", "Send"), QMessageBox.ButtonRole.AcceptRole)
+        if self.english:
+            send.setProperty("role", "primary")
         cancel = confirm.addButton(tr("取消", "Cancel"), QMessageBox.ButtonRole.RejectRole)
         confirm.setDefaultButton(cancel)
         confirm.exec()
@@ -384,6 +479,8 @@ class ScreenshotQuestion(QDialog):
         self.status.setText(self._text("已收到回答。", "Answer received.") if success else text)
         if success:
             self.answer.setPlainText(text)
+            if self.answer_fade is not None:
+                self.answer_fade.start()
 
 
 class ScreenshotTool:

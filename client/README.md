@@ -1,4 +1,4 @@
-# EveTech 1.8.0
+# EveTech 1.8.1
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.1
+
+- 桌宠设置、聊天气泡、便签和鹅窝改用黑、白和鹅嘴的橙黄色。气泡贴着鹅嘴展开，鹅窝在放映开始和结束时淡入淡出。
+- 从桌鹅打开的圈屏采用橙色选区和可在明暗背景上辨认的双色画笔。短动画跟随 Windows 的「动画效果」设置。
 
 ### 1.8.0
 

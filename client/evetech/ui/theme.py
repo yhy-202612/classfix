@@ -75,15 +75,30 @@ DARK = dict(ink="#e5eefc", bg="#111a28", rail="#161f30", line="#31415a", panel="
             good="#78d9aa", warn="#ffd18b", bad="#ffa5a5", hover="#223650", edge="#4d6688",
             selected="#213c5f", nav="#ccd9ec")
 
+GOOSE = dict(ink="#ffffff", bg="#171717", rail="#212121", line="#424242", panel="#242424",
+             muted="#bfbfbf", accent="#ffa500", solid="#ffa500", solid_hover="#ffbf3d",
+             good="#ffffff", warn="#ffbf3d", bad="#ffbf3d", hover="#333333", edge="#777777",
+             selected="#523b18", nav="#eeeeee")
 
-def palette_for(dark=False):
+
+def apply_goose_theme(widget):
+    widget.setPalette(palette_for(colors=GOOSE))
+    widget.setStyleSheet(BASE.format(font=FONT, **GOOSE) + """
+QPushButton[role="primary"]:enabled { color: #171717; }
+QPushButton[role="primary"]:focus { border: 1px solid #ffffff; }
+QWidget#CaptureToolbar { background: #171717; border: 1px solid #666666; border-radius: 14px; }
+QWidget#CaptureToolbar QLabel { background: transparent; }
+""")
+
+
+def palette_for(dark=False, *, colors=None):
     """和样式表同源的调色板。
 
     Windows 11 跟随系统深色时，Fusion 会自己换一套暗色调色板；只要有一处控件没被样式表覆盖，
     就会出现「深色窗口里冒出一个白底弹窗」。把调色板也一起设掉，原生绘制的部分（对话框窗口底、
     菜单、工具提示、状态栏）就始终跟主题一致。
     """
-    colors = DARK if dark else LIGHT
+    colors = colors if colors is not None else DARK if dark else LIGHT
     role = QPalette.ColorRole
     palette = QPalette()
     palette.setColor(role.Window, QColor(colors["bg"]))

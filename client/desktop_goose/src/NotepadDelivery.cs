@@ -31,11 +31,21 @@ namespace ClassroomGoose
 
             window.Text = "Goose \"Not-epad\" · Answer";
             window.ShowInTaskbar = false;
+            window.BackColor = GooseStyle.Paper;
+            window.Padding = new Padding(12, 12, 12, 10);
+            window.Paint += (sender, e) =>
+            {
+                using (var accent = new SolidBrush(GooseStyle.Orange))
+                    e.Graphics.FillRectangle(accent, 0, 0, window.ClientSize.Width, 4);
+            };
             // The original task centers its destination using margins based on the window width.
             window.Size = new Size(Math.Min(420, (work.Width - 110) / 2), Math.Min(300, work.Height - 100));
             var text = (TextBox)window.Controls[0];
             text.Text = answer.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
             text.ReadOnly = true;
+            text.ForeColor = GooseStyle.Ink;
+            text.BackColor = GooseStyle.Paper;
+            text.BorderStyle = BorderStyle.None;
             text.ScrollBars = ScrollBars.Vertical;
             text.Dock = DockStyle.Fill;
             text.Select(0, 0);
