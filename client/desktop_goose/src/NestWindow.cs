@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace ClassroomGoose
@@ -9,18 +9,32 @@ namespace ClassroomGoose
     internal sealed class NestWindow : Form
     {
         private readonly IGoose goose;
+        private readonly NestArt art = new NestArt();
         private readonly Timer transition = new Timer { Interval = 16 };
         private readonly Stopwatch motion = new Stopwatch();
+        private readonly Stopwatch posture = new Stopwatch();
+        private static readonly Point PoseOrigin = new Point(52, 52);
         private Rectangle area;
         private Point placement;
         private Point? draggedOffset;
         private Point dragStart;
         private Point windowStart;
-        private Point? occupiedOrigin;
+        private Point guestOffset;
+        private Bitmap standing;
+        private Bitmap tucked;
+        private double crouch;
+        private double initialCrouch;
+        private double targetCrouch;
+        private bool pressing;
         private bool dragging;
         private double initialOpacity;
         private int initialOffset;
         internal bool IsPresented { get; private set; }
+        internal bool IsResting { get { return tucked != null && crouch == 1 && !posture.IsRunning; } }
+        internal bool IsInteracting { get { return pressing; } }
+        internal event Action Interacted;
+        internal event Action WakeRequested;
+        internal event Action<Point> GuestStoodUp;
 
         internal NestWindow(IGoose goose)
         {
@@ -32,7 +46,7 @@ namespace ClassroomGoose
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            ClientSize = new Size(124, 94);
+            ClientSize = NestArt.Size;
             BackColor = Color.FromArgb(1, 1, 1);
             TransparencyKey = BackColor;
             Cursor = Cursors.SizeAll;
@@ -64,7 +78,7 @@ namespace ClassroomGoose
                 : new Point(area.Right - Width - 24, area.Bottom - Height - 32));
             if (opening)
             {
-                occupiedOrigin = null;
+                ClearGuest();
                 Invalidate();
                 if (appearing)
                 {
@@ -78,19 +92,87 @@ namespace ClassroomGoose
             else Location = placement;
         }
 
-        internal Point RestPoint { get { return new Point(placement.X + 59, placement.Y + 68); } }
+        internal Point RestPoint { get { return new Point(placement.X + NestArt.Seat.X, placement.Y + NestArt.Seat.Y); } }
+
+        internal Point StandAsidePoint
+        {
+            get
+            {
+                Point seat = RestPoint;
+                bool towardRight = seat.X < area.Left + area.Width / 2;
+                return new Point(Math.Max(area.Left + 45, Math.Min(area.Right - 45, seat.X + (towardRight ? 115 : -115))),
+                                 Math.Max(area.Top + 52, seat.Y - 30));
+            }
+        }
 
         internal void Settle()
         {
-            occupiedOrigin = placement;
+            ClearGuest();
+            guestOffset = new Point(goose.Position.X - placement.X, goose.Position.Y - placement.Y);
+            standing = CaptureGoose(false);
+            tucked = CaptureGoose(true);
+            ChangePosture(1);
+        }
+
+        internal void Rise()
+        {
+            if (tucked != null && targetCrouch != 0) ChangePosture(0);
+        }
+
+        private Bitmap CaptureGoose(bool hideFeet)
+        {
+            // Capture the original renderer once at the end of the walk. The pose then moves with the nest.
+            var pose = new Bitmap(104, 67, PixelFormat.Format32bppPArgb);
+            using (var graphics = Graphics.FromImage(pose))
+            {
+                graphics.TranslateTransform(PoseOrigin.X - goose.Position.X, PoseOrigin.Y - goose.Position.Y);
+                goose.Draw(graphics, hideFeet);
+            }
+            return pose;
+        }
+
+        private void ChangePosture(double target)
+        {
+            initialCrouch = crouch;
+            targetCrouch = target;
+            if (!Native.AnimationsEnabled()) FinishPosture();
+            else
+            {
+                posture.Restart();
+                transition.Start();
+                Invalidate();
+            }
+        }
+
+        private void FinishPosture()
+        {
+            posture.Reset();
+            crouch = targetCrouch;
+            if (crouch == 0)
+            {
+                var start = new Point(placement.X + guestOffset.X, placement.Y + guestOffset.Y);
+                ClearGuest();
+                if (GuestStoodUp != null) GuestStoodUp(start);
+            }
             Invalidate();
+        }
+
+        private void ClearGuest()
+        {
+            posture.Reset();
+            crouch = 0;
+            targetCrouch = 0;
+            if (standing != null) standing.Dispose();
+            if (tucked != null) tucked.Dispose();
+            standing = tucked = null;
         }
 
         internal void Dismiss(bool animate)
         {
             if (!Visible || (!IsPresented && animate)) return;
             IsPresented = false;
-            dragging = false;
+            pressing = dragging = false;
+            posture.Reset();
             if (Capture) Capture = false;
             if (animate) StartTransition();
             else FinishTransition();
@@ -122,25 +204,40 @@ namespace ClassroomGoose
 
         private void Animate()
         {
-            double t = Math.Min(1, motion.Elapsed.TotalMilliseconds / (IsPresented ? 180 : 135));
-            double progress = IsPresented ? GooseStyle.EaseOut(t) : t * t;
-            int offset = (int)Math.Round(initialOffset + ((IsPresented ? 0 : 8) - initialOffset) * progress);
-            Opacity = initialOpacity + ((IsPresented ? 1 : 0) - initialOpacity) * progress;
-            var position = Offset(offset);
-            if (position != Location) Location = position;
-            if (t >= 1) FinishTransition();
+            if (motion.IsRunning)
+            {
+                double t = Math.Min(1, motion.Elapsed.TotalMilliseconds / (IsPresented ? 180 : 135));
+                double progress = IsPresented ? GooseStyle.EaseOut(t) : t * t;
+                int offset = (int)Math.Round(initialOffset + ((IsPresented ? 0 : 8) - initialOffset) * progress);
+                Opacity = initialOpacity + ((IsPresented ? 1 : 0) - initialOpacity) * progress;
+                var position = Offset(offset);
+                if (position != Location) Location = position;
+                if (t >= 1) FinishTransition();
+            }
+            if (posture.IsRunning)
+            {
+                double t = Math.Min(1, posture.Elapsed.TotalMilliseconds / (targetCrouch == 0 ? 220 : 280));
+                crouch = initialCrouch + (targetCrouch - initialCrouch) * (t * t * (3 - 2 * t));
+                if (t >= 1) FinishPosture();
+                else Invalidate();
+            }
+            if (!motion.IsRunning && !posture.IsRunning) transition.Stop();
         }
 
         private void FinishTransition()
         {
-            transition.Stop();
             motion.Reset();
             if (IsPresented)
             {
                 Location = placement;
                 Opacity = 1;
             }
-            else Hide();
+            else
+            {
+                Hide();
+                ClearGuest();
+            }
+            if (!posture.IsRunning) transition.Stop();
         }
 
         protected override void WndProc(ref Message message)
@@ -157,23 +254,30 @@ namespace ClassroomGoose
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left || !IsPresented) return;
-            if (transition.Enabled)
-            {
-                placement = Location;
-                FinishTransition();
-            }
+            if (motion.IsRunning) FinishTransition();
             dragStart = Cursor.Position;
             windowStart = Location;
-            dragging = true;
+            pressing = true;
             Capture = true;
+            if (Interacted != null) Interacted();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (!dragging) return;
+            if (pressing) MoveWithPointer();
+        }
+
+        private void MoveWithPointer()
+        {
             Point pointer = Cursor.Position;
-            placement = Clamp(new Point(windowStart.X + pointer.X - dragStart.X, windowStart.Y + pointer.Y - dragStart.Y));
+            int x = pointer.X - dragStart.X;
+            int y = pointer.Y - dragStart.Y;
+            Size threshold = SystemInformation.DragSize;
+            if (!dragging && Math.Abs(x) < Math.Max(2, threshold.Width / 2) &&
+                Math.Abs(y) < Math.Max(2, threshold.Height / 2)) return;
+            dragging = true;
+            placement = Clamp(new Point(windowStart.X + x, windowStart.Y + y));
             Location = placement;
             draggedOffset = new Point(Left - area.Left, Top - area.Top);
         }
@@ -181,58 +285,43 @@ namespace ClassroomGoose
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left) return;
-            dragging = false;
+            if (e.Button != MouseButtons.Left || !pressing) return;
+            MoveWithPointer();
+            bool wake = !dragging && tucked != null;
+            pressing = dragging = false;
             Capture = false;
+            if (Interacted != null) Interacted();
+            if (wake && WakeRequested != null) WakeRequested();
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
-            dragging = false;
+            if (pressing && Interacted != null) Interacted();
+            pressing = dragging = false;
             base.OnMouseCaptureChanged(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var graphics = e.Graphics;
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var edge = new Pen(GooseStyle.Ink, 2.4f) { LineJoin = LineJoin.Round })
-            using (var rim = new SolidBrush(GooseStyle.Gold))
-            using (var inside = new SolidBrush(Color.FromArgb(43, 43, 43)))
-            using (var frontFill = new SolidBrush(GooseStyle.Orange))
-            using (var straw = new Pen(Color.FromArgb(255, 224, 147), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            graphics.DrawImageUnscaled(art.Back, 0, 0);
+            if (standing != null)
             {
-                var opening = new Rectangle(6, 51, 112, 34);
-                graphics.FillEllipse(rim, opening);
-                graphics.DrawEllipse(edge, opening);
-                graphics.FillEllipse(inside, 14, 57, 96, 22);
-                graphics.DrawArc(straw, 9, 54, 106, 28, 202, 136);
-                if (occupiedOrigin.HasValue)
-                {
-                    var state = graphics.Save();
-                    graphics.TranslateTransform(-occupiedOrigin.Value.X, -occupiedOrigin.Value.Y);
-                    goose.Draw(graphics);
-                    graphics.Restore(state);
-                }
-
-                using (var front = new GraphicsPath())
-                {
-                    front.AddBezier(6, 66, 23, 81, 99, 81, 118, 66);
-                    front.AddBezier(118, 66, 114, 88, 90, 91, 62, 91);
-                    front.AddBezier(62, 91, 34, 91, 11, 88, 6, 66);
-                    front.CloseFigure();
-                    graphics.FillPath(frontFill, front);
-                    graphics.DrawPath(edge, front);
-                }
-                graphics.DrawBezier(straw, 21, 77, 41, 88, 51, 81, 68, 84);
-                graphics.DrawBezier(straw, 60, 87, 80, 83, 89, 87, 106, 75);
-                graphics.DrawBezier(straw, 37, 85, 44, 83, 58, 82, 73, 80);
+                int offset = (int)Math.Round(crouch * 9);
+                graphics.DrawImageUnscaled(crouch >= 0.5 ? tucked : standing,
+                    guestOffset.X - PoseOrigin.X, guestOffset.Y - PoseOrigin.Y + offset);
             }
+            graphics.DrawImageUnscaled(art.Front, 0, 0);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) transition.Dispose();
+            if (disposing)
+            {
+                transition.Dispose();
+                ClearGuest();
+                art.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

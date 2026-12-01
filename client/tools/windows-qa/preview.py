@@ -239,37 +239,109 @@ def visible_goose(pid, before):
 def check_nest(window):
     name = "screenClass"
     instance = win32api.GetModuleHandle(None)
+    brush = win32gui.CreateSolidBrush(win32api.RGB(28, 28, 28))
     klass = win32gui.WNDCLASS()
     klass.hInstance = instance
     klass.lpszClassName = name
     klass.lpfnWndProc = win32gui.DefWindowProc
-    klass.hbrBackground = win32con.COLOR_WINDOW + 1
+    klass.hbrBackground = brush
     atom = win32gui.RegisterClass(klass)
     hwnd = win32gui.CreateWindow(atom, "Test slideshow window", win32con.WS_POPUP, 0, 0, 1024, 768,
                                  0, 0, instance, None)
     try:
-        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+                             win32con.SWP_NOMOVE | win32con.SWP_NOSIZE |
+                             win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
+        win32gui.UpdateWindow(hwnd)
         nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 5)
         assert nest and win32gui.GetForegroundWindow() != nest, "The nest took focus from the slideshow"
-        if not wait_for(lambda: [text for text in desktop_pet_status(window) if "resting in its" in text], 12):
-            raise RuntimeError(f"The native goose did not walk into the nest: {desktop_pet_status(window)!r}")
-        desktop = ImageGrab.grab(include_layered_windows=True)
-        desktop.save(report / "preview-nest.png")
-        bounds = win32gui.GetWindowRect(nest)
-        colors = desktop.convert("RGB").crop(bounds).getcolors(16384)
-        assert any(count > 80 and pixel == (255, 165, 0) for count, pixel in colors), "The nest did not render the orange rim"
-        x, y = bounds[0] + 54, bounds[1] + 79
-        mouse.move(coords=(x, y))
-        mouse.press(coords=(x, y))
-        mouse.move(coords=(x - 130, y - 40))
-        mouse.release(coords=(x - 130, y - 40))
-        assert win32gui.GetWindowRect(nest)[0] < bounds[0] - 100, "The nest did not follow the drag"
-        assert win32gui.GetForegroundWindow() != nest, "Dragging the nest took focus"
-        print("Native goose reached the nest for a simulated slideshow window.", flush=True)
+        check_nest_activity(window, nest)
     finally:
         win32gui.DestroyWindow(hwnd)
         win32gui.UnregisterClass(name, instance)
+        win32gui.DeleteObject(brush)
     assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5), "The nest did not hide after the slideshow"
+
+
+def nest_frame(nest):
+    screen = ImageGrab.grab(include_layered_windows=True).convert("RGB")
+    bounds = win32gui.GetWindowRect(nest)
+    art = screen.crop(bounds)
+    upper = art.crop((24, 8, art.width - 24, 74)).convert("L")
+    glow = upper.point(lambda value: 255 if value == 255 else 0)
+    goose = glow.getbbox() if 110 <= glow.histogram()[255] < 1800 else None
+    return screen, art, bounds, goose
+
+
+def drag_nest(bounds, dx, dy):
+    x, y = bounds[0] + 86, bounds[1] + 99
+    mouse.press(coords=(x, y))
+    mouse.move(coords=(x + dx, y + dy))
+    mouse.release(coords=(x + dx, y + dy))
+
+
+def check_nest_activity(window, nest):
+    def status(phrase):
+        return any(phrase in text for text in desktop_pet_status(window))
+
+    assert wait_for(lambda: status("resting in its"), 14), "The goose did not settle into its nest"
+    screen, art, start, sleeper = nest_frame(nest)
+    assert sleeper, "The resting goose was not visible"
+    screen.save(report / "preview-nest.png")
+    art.save(report / "preview-nest-detail.png")
+    colors = art.getcolors(24000)
+    foliage = sum(count for count, (r, g, b) in colors if g > r + 8 and g > b + 20)
+    grain = {(r, g, b) for count, (r, g, b) in colors
+             if count >= 3 and r > g + 25 and 45 < b < 160 and g > b + 20}
+    assert foliage > 35 and len(grain) > 20, "The nest did not show leaves and straw texture"
+    assert (255, 165, 0) not in art.crop((25, 74, art.width - 25, art.height - 12)).getdata(), "Feet were visible in the nest"
+
+    drag_nest(start, -185, -58)
+    _, _, moved, after = nest_frame(nest)
+    assert moved[0] == start[0] - 185 and moved[1] == start[1] - 58, (start, moved)
+    assert after == sleeper and status("resting in its"), "Dragging did not preserve the resting goose's pose"
+    assert win32gui.GetForegroundWindow() != nest, "Dragging the nest took focus"
+
+    screen, _, moved, _ = nest_frame(nest)
+    screen.save(report / "preview-nest-dragged.png")
+    x = moved[0] + 24 + (sleeper[0] + sleeper[2]) // 2
+    y = moved[1] + 8 + (sleeper[1] + sleeper[3]) // 2
+    win32api.SetCursorPos((x, y))
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    frames = [screen.resize((768, 576))]
+    observed = set()
+    wake_start = time.monotonic()
+    while time.monotonic() - wake_start < 1.25:
+        screen, _, _, guest = nest_frame(nest)
+        if guest:
+            observed.add(guest[1])
+        frames.append(screen.resize((768, 576)))
+        time.sleep(.023)
+    assert wait_for(lambda: status("awake by its"), 3), "Clicking the resting goose did not wake it"
+    assert observed and min(observed) <= sleeper[1] - 5, (sleeper, observed)
+    assert win32gui.GetForegroundWindow() != nest, "Waking the goose took focus"
+    frames[0].save(report / "preview-nest-wake.gif", save_all=True, append_images=frames[1:],
+                   duration=75, loop=0, optimize=True)
+
+    time.sleep(max(0, 4 - (time.monotonic() - wake_start)))
+    drag_nest(moved, -115, -30)
+    reset = time.monotonic()
+    new_home = win32gui.GetWindowRect(nest)
+    assert new_home[0] == moved[0] - 115, (moved, new_home)
+    assert status("awake by its"), "Dragging the empty nest ended its awake period"
+    while time.monotonic() - reset < 28:
+        time.sleep(min(1, max(0, 28 - (time.monotonic() - reset))))
+        assert status("awake by its"), "The goose returned before the idle period finished"
+    assert wait_for(lambda: status("walking to its"), 7), "The goose did not look for its nest after 30 seconds"
+    wake_seconds = time.monotonic() - reset
+    assert 29.25 <= wake_seconds <= 34, f"The goose waited {wake_seconds:.2f} seconds"
+    assert wait_for(lambda: status("resting in its"), 14), "The goose did not return to the relocated nest"
+    screen, _, home, returned = nest_frame(nest)
+    assert home == new_home and returned, (home, new_home)
+    screen.save(report / "preview-nest-returned.png")
+    print(f"Goose tucked its feet, moved with the nest, rose by {sleeper[1] - min(observed)} px, "
+          f"and walked back to the relocated nest after {wake_seconds:.2f} idle seconds.", flush=True)
 
 
 def check_text_delivery(window, preview, child_pid):
