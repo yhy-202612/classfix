@@ -34,8 +34,8 @@ def body_of(src, signature, last=False):
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
     src = open(path, encoding="utf-8").read()
-    ctrl = body_of(src, "private void ControlPane()")
-    show = body_of(src, "internal bool ShowScreenKeyboard")
+    ctrl = body_of(src, "internal Rectangle Update()")
+    show = body_of(src, "private void StartOnScreenKeyboard")
     dispose = body_of(src, "public void Dispose()", last=True)
     enable = body_of(src, "internal void Enable(bool value)")
     checks = []
@@ -43,17 +43,18 @@ def main():
     def check(name, ok, detail=""):
         checks.append((name, ok, detail))
 
-    check("ControlPane 记录待复核的显示请求", "awaiting" in ctrl and "waitForKeyboard" in ctrl)
-    check("兜底延迟按触摸能力分档", "TouchCapable()" in ctrl and "fallbackDelay" in ctrl)
+    check("根据可见窗口复核显示请求", "if (!Pending)" in ctrl and "transition.ElapsedMilliseconds" in ctrl)
+    check("兜底延迟按触摸能力分档", "fallbackDelay = TouchCapable()" in src and ">= fallbackDelay" in ctrl)
     # 三个条件缺一不可：否则有触摸屏的机器会多弹一个 osk，或 osk 已开时重复启动
-    triple = all(x in ctrl for x in ("LegacyVisible()", "pane.Bounds().IsEmpty", "ScreenKeyboardBounds().IsEmpty"))
+    triple = all(x in ctrl for x in ("TouchBounds(legacy)", "WindowBounds(osk)", "!touchBounds.IsEmpty || !oskBounds.IsEmpty"))
     check("切换 osk 前同时排除「触摸键盘可见 / 已显示 / osk 已在」", triple,
           "缺 LegacyVisible 会在触摸键盘正常时多弹一个 osk")
-    check("启动 osk 后把焦点还给输入框", "SetForegroundWindow(owner)" in show,
+    check("启动 osk 后把焦点还给输入框", "GetForegroundWindow() == osk" in ctrl and "SetForegroundWindow(oskEditor)" in ctrl,
           "不还焦点时按键会打到 osk 自己身上")
-    check("InputPane 释放时收起 osk", "HideScreenKeyboard()" in dispose)
+    check("InputPane 释放时收起 osk", "CloseOwnedOnScreenKeyboard(" in dispose)
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
-          "new PaneRequest(IntPtr.Zero, false)" in enable)
+          "if (!value)" in enable and "Request(lastEditor, false)" in enable)
+    check("32 位宿主通过 Sysnative 启动系统键盘", all(part in show for part in ("Is64BitProcess", "Sysnative", "osk.exe")))
     banned = [(r"\?\.", "空条件运算符 ?."), (r"\bnameof\s*\(", "nameof"),
               (r'\$"', "字符串插值"), (r"\bout\s+var\b", "out var")]
     viol = [desc + " @L%d" % (src[:re.search(p, src).start()].count("\n") + 1)

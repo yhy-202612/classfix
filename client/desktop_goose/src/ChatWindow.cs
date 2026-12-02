@@ -47,8 +47,6 @@ namespace ClassroomGoose
         internal event Action<string> Submitted;
         internal event Action CancellationRequested;
         internal event Action CircleRequested;
-        internal event Action TypingRequested;
-        internal event Action ClosingBubble;
         internal event Action BubbleHidden;
 
         internal ChatWindow()
@@ -76,7 +74,6 @@ namespace ClassroomGoose
                 typing = true;
                 UpdateContent(true);
                 editor.Focus();
-                if (TypingRequested != null) TypingRequested();
             };
             var close = new ChatButton("Close", new Rectangle(294, 14, 42, 44), Symbol.Close);
             close.Click += delegate { Dismiss(true); };
@@ -222,7 +219,6 @@ namespace ClassroomGoose
         internal void Dismiss(bool animate, bool immediate = false)
         {
             if (!Visible || (closing && animate && !immediate)) return;
-            if (!closing && ClosingBubble != null) ClosingBubble();
             if (!animate || immediate)
             {
                 FinishClosing();

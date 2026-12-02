@@ -50,6 +50,7 @@ namespace System.Windows.Automation
             public int ProcessId;
             public bool IsEnabled;
             public bool HasKeyboardFocus;
+            public bool IsKeyboardFocusable;
             public ControlType ControlType;
             public string Name;
         }
