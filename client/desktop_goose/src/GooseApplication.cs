@@ -78,13 +78,11 @@ namespace ClassroomGoose
             chat = new ChatWindow();
             chat.Submitted += Submit;
             chat.CancellationRequested += CancelQuestion;
-            chat.TypingRequested += () => keyboard.BeginOwnInput(chat.Handle);
             chat.CircleRequested += () =>
             {
                 captureAfterClose = true;
                 chat.Dismiss(true);
             };
-            chat.ClosingBubble += () => keyboard.EndOwnInput(chat.Handle);
             chat.BubbleHidden += () =>
             {
                 if (heldForChat && phase == Motion.Wandering) goose.Wander();

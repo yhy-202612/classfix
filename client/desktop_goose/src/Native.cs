@@ -69,7 +69,9 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
         [DllImport("user32.dll")]
-        private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        internal static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")]
+        private static extern bool IsChild(IntPtr parent, IntPtr window);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
         [DllImport("dwmapi.dll")]
@@ -99,28 +101,35 @@ namespace ClassroomGoose
             return buffer.ToString();
         }
 
-        internal static IntPtr FocusWindow()
+        internal static bool TryReadFocus(IntPtr foreground, out IntPtr focus, out bool hasCaret, out bool inMenu)
         {
-            var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
-            return GetGUIThreadInfo(0, ref info) ? info.Focus : IntPtr.Zero;
-        }
-
-        internal static bool HasEditableCaret(IntPtr foreground)
-        {
+            focus = IntPtr.Zero;
+            hasCaret = inMenu = false;
             var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
             int pid;
             uint thread = GetWindowThreadProcessId(foreground, out pid);
-            if (thread == 0 || !GetGUIThreadInfo(thread, ref info) || info.Focus == IntPtr.Zero ||
-                info.Caret == IntPtr.Zero || !IsWindowEnabled(info.Focus))
-                return false;
+            if (thread == 0 || !GetGUIThreadInfo(thread, ref info)) return false;
+            focus = info.Focus;
+            const int menuOrMove = 0x1E;
+            inMenu = (info.Flags & menuOrMove) != 0;
+            hasCaret = !inMenu && focus != IntPtr.Zero && IsWindowEnabled(focus) && IsWindowVisible(focus) &&
+                (info.Caret == focus || (info.Caret != IntPtr.Zero && IsChild(focus, info.Caret)));
+            return true;
+        }
 
-            string type = ClassName(info.Focus);
+        internal static bool IsNativeEditor(IntPtr focus, out bool readOnly)
+        {
+            readOnly = false;
+            if (focus == IntPtr.Zero || !IsWindowEnabled(focus)) return false;
+            string type = ClassName(focus);
+            if (!type.Equals("Edit", StringComparison.OrdinalIgnoreCase) &&
+                !type.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) &&
+                !type.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase) &&
+                !type.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase)) return false;
             const int windowStyle = -16;
             const int readOnlyEdit = 0x0800;
-            return (type.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
-                    type.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
-                    type.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase)) &&
-                   (GetWindowLong(info.Focus, windowStyle) & readOnlyEdit) == 0;
+            readOnly = (GetWindowLong(focus, windowStyle) & readOnlyEdit) != 0;
+            return true;
         }
 
         internal static void RaiseWithoutFocus(IntPtr window)
