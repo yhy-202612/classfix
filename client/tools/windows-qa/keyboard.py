@@ -8,7 +8,7 @@ import time
 
 from PIL import ImageGrab
 import win32gui
-from pywinauto import Desktop
+from pywinauto import Desktop, mouse
 
 from preview import control, scroll_to_button, wait_for
 
@@ -82,16 +82,19 @@ def run(executable):
         plain.click_input()
         keyboard_class, handle = expect_open("external single-line Edit")
         assert win32gui.GetForegroundWindow() == window.handle, "The keyboard stole focus from the editor"
-        ImageGrab.grab(include_layered_windows=True).save(report / "preview-keyboard-native.png")
-
         if keyboard_class == "OSKMainClass":
             key = next((item for item in desktop.window(handle=handle).descendants(control_type="Button")
                         if item.window_text().casefold() == "a"), None)
             assert key is not None, "The on-screen keyboard did not expose its A key"
             key.click_input()
-            assert wait_for(lambda: plain.get_value().casefold() == "a", 4), "The on-screen key did not type"
-            assert visible_keyboard(), "Using the keyboard closed it"
-            print("The Windows on-screen A key typed into the original editor.", flush=True)
+        else:
+            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            # The runner uses the default US docked layout. Tap the visible A key.
+            mouse.click(coords=(left + (right - left) // 8, top + (bottom - top) // 2))
+        assert wait_for(lambda: plain.get_value().casefold() == "a", 4), "The on-screen key did not type"
+        assert visible_keyboard(), "Using the keyboard closed it"
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-keyboard-native.png")
+        print("The Windows on-screen A key typed into the original editor.", flush=True)
 
         rich.click_input()
         expect_open("switching directly to a multiline RichEdit field")
@@ -103,6 +106,12 @@ def run(executable):
         expect_open("returning to the same multiline field")
         blur.click_input()
         expect_closed("clicking away within the same window")
+        caret = control(window, "Custom caret")
+        assert caret is not None
+        caret.click_input()
+        expect_open("custom Win32 caret with no editable automation pattern")
+        blur.click_input()
+        expect_closed("leaving the custom caret")
         win32gui.PostMessage(window.handle, 0x0010, 0, 0)
         fixture.wait(timeout=5)
     except Exception:
