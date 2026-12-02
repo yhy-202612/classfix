@@ -29,7 +29,7 @@ def visible_keyboard():
 
 
 def expect_open(name):
-    keyboard = wait_for(visible_keyboard, 10)
+    keyboard = wait_for(visible_keyboard, 16)
     if not keyboard:
         windows = []
 
@@ -59,6 +59,7 @@ def run(executable):
         eve_window.wait("visible", timeout=35)
         eve_window.maximize()
         control(eve_window, "设置").click_input()
+        assert wait_for(lambda: control(eve_window, "Touch keyboard helper is ready."), 18), "Keyboard helper did not initialize"
         scroll_to_button(eve_window, "刷新模型")
         editors = eve_window.descendants(control_type="Edit")
         editor = next(item for item in editors if item.is_visible() and "11434" in item.get_value())

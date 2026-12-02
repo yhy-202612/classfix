@@ -19,15 +19,33 @@ namespace ClassroomGoose
 
         internal GooseTaskData Task { get; private set; }
 
+        private static FieldInfo Require(Type type, string name)
+        {
+            FieldInfo found = type.GetField(name)
+                ?? type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (found == null)
+                throw new InvalidOperationException("原版桌鹅缺少字段 " + name + "，无法投递回答。");
+            return found;
+        }
+
         internal NotepadDelivery(GooseTaskData task, string answer, Rectangle work, Point origin, IntPtr gooseWindow)
         {
             Task = task;
             this.work = work;
             // CollectNotepad creates and moves this form in the hash-verified v0.31 host.
+            // 这些字段是原版私有实现，取不到时给出可读的错误，而不是 NullReferenceException。
             Type type = task.GetType();
-            window = (Form)type.GetField("mainForm").GetValue(task);
-            stage = type.GetField("stage");
-            var direction = (ScreenDirection)type.GetField("screenDirection").GetValue(task);
+            FieldInfo mainForm = Require(type, "mainForm");
+            FieldInfo stageField = Require(type, "stage");
+            FieldInfo directionField = Require(type, "screenDirection");
+            FieldInfo offsetField = Require(type, "windowOffsetToBeak");
+            window = mainForm.GetValue(task) as Form;
+            if (window == null || window.Controls.Count == 0 || !(window.Controls[0] is TextBox))
+            {
+                throw new InvalidOperationException("原版桌鹅的便签窗口结构与预期不同，无法投递回答。");
+            }
+            stage = stageField;
+            var direction = (ScreenDirection)directionField.GetValue(task);
 
             window.Text = "Goose \"Not-epad\" · Answer";
             window.ShowInTaskbar = false;
@@ -41,7 +59,7 @@ namespace ClassroomGoose
             text.Select(0, 0);
 
             bool fromRight = direction == ScreenDirection.Right;
-            type.GetField("windowOffsetToBeak").SetValue(task, new Vector2(
+            offsetField.SetValue(task, new Vector2(
                 (fromRight ? 0 : window.Width) - origin.X, window.Height / 2 - origin.Y));
             window.StartPosition = FormStartPosition.Manual;
             window.Location = new Point(fromRight ? work.Right + 50 : work.Left - window.Width - 50, work.Top);

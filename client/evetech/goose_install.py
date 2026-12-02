@@ -32,9 +32,10 @@ class GooseInstallError(Exception):
 
 def prepare_classroom_goose(original, mod):
     """Install just the verified runtime and EveTech's Mod into a private copy."""
+    original = Path(original)
+    mod = Path(mod)
     if not original_goose_available(original):
         raise GooseInstallError("Choose the extracted official Desktop Goose v0.31 folder.")
-    original = Path(original)
     base = data_directory() / "desktop-goose"
     runtime = None
     try:
@@ -73,7 +74,9 @@ def original_goose_available(folder):
     try:
         for name, expected in _STOCK_FILES.items():
             with (root / name).open("rb") as stream:
-                content = stream.read(256 * 1024 + 1)
+                # 期望值是整文件的 sha256，必须读完整个文件；过去只读 256KiB+1
+                # 会让任何大于该阈值的官方版本恒定校验失败。
+                content = stream.read()
             if hashlib.sha256(content).hexdigest() != expected:
                 return False
         return (root / "Assets" / "Sound" / "NotEmbedded" / "Honk1.mp3").is_file()

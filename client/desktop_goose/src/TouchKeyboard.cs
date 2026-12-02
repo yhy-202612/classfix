@@ -43,7 +43,7 @@ namespace ClassroomGoose
             if (enabled == value) return;
             current = null;
             enabled = value;
-            if (!value && lastEditor != IntPtr.Zero)
+            if (!value)
             {
                 Request(lastEditor, false);
                 lastEditor = IntPtr.Zero;
@@ -288,9 +288,21 @@ namespace ClassroomGoose
         private IntPtr editor;
         private bool show;
         private int attempt;
+        private bool toggleRequested;
         private Process ownedOsk;
+        private IntPtr oskEditor;
+        private readonly int fallbackDelay = TouchCapable() ? 1900 : 1450;
 
         internal bool Pending { get { return transition.IsRunning; } }
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+
+        internal static bool TouchCapable()
+        {
+            const int smDigitizer = 0x5F;
+            return (GetSystemMetrics(smDigitizer) & 0x4F) != 0;
+        }
 
         [DllImport("combase.dll")]
         private static extern int RoInitialize(int type);
@@ -315,6 +327,7 @@ namespace ClassroomGoose
             editor = owner;
             show = visible;
             attempt = 0;
+            toggleRequested = false;
             transition.Restart();
         }
 
@@ -329,6 +342,12 @@ namespace ClassroomGoose
             IntPtr osk = Native.FindWindow("OSKMainClass", null);
             Rectangle touchBounds = TouchBounds(legacy);
             Rectangle oskBounds = WindowBounds(osk);
+            if (!oskBounds.IsEmpty && Owns(osk))
+            {
+                if (Native.GetForegroundWindow() == osk && oskEditor != IntPtr.Zero)
+                    Native.SetForegroundWindow(oskEditor);
+                if (!touchBounds.IsEmpty) CloseOwnedOnScreenKeyboard(osk);
+            }
             if (!Pending) return !touchBounds.IsEmpty ? touchBounds : oskBounds;
 
             if (show)
@@ -337,15 +356,19 @@ namespace ClassroomGoose
                     transition.Reset();
                 else if (attempt == 0)
                 {
-                    if (!SetWinRtVisibility(editor, true) && !TryToggle()) StartTabTip();
+                    if (!SetWinRtVisibility(editor, true))
+                    {
+                        toggleRequested = TryToggle();
+                        if (!toggleRequested) StartTabTip();
+                    }
                     attempt++;
                 }
-                else if (attempt == 1 && transition.ElapsedMilliseconds >= 400)
+                else if (attempt == 1 && transition.ElapsedMilliseconds >= 750)
                 {
-                    TryToggle();
+                    if (!toggleRequested) TryToggle();
                     attempt++;
                 }
-                else if (attempt == 2 && transition.ElapsedMilliseconds >= 950)
+                else if (attempt == 2 && transition.ElapsedMilliseconds >= fallbackDelay)
                 {
                     StartOnScreenKeyboard(osk);
                     transition.Reset();
@@ -412,22 +435,31 @@ namespace ClassroomGoose
         private void StartOnScreenKeyboard(IntPtr existing)
         {
             if (existing != IntPtr.Zero || ownedOsk != null) return;
-            string file = Path.Combine(Environment.SystemDirectory, "osk.exe");
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            // Sysnative bypasses WOW64 redirection for the original 32-bit Goose process.
+            string system = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess ? "Sysnative" : "System32";
+            string file = Path.Combine(windows, system, "osk.exe");
             try
             {
-                ownedOsk = Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+                ownedOsk = Process.Start(new ProcessStartInfo(file) { UseShellExecute = false });
+                oskEditor = editor;
             }
             catch (System.ComponentModel.Win32Exception) { }
         }
 
         private void CloseOwnedOnScreenKeyboard(IntPtr window)
         {
-            if (window == IntPtr.Zero || ownedOsk == null) return;
-            int pid;
-            Native.GetWindowThreadProcessId(window, out pid);
-            if (pid != ownedOsk.Id) return;
+            if (!Owns(window)) return;
             const uint close = 0x0010;
             Native.PostMessage(window, close, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private bool Owns(IntPtr window)
+        {
+            if (window == IntPtr.Zero || ownedOsk == null) return false;
+            int pid;
+            Native.GetWindowThreadProcessId(window, out pid);
+            return pid == ownedOsk.Id;
         }
 
         private bool TryToggle()
@@ -506,7 +538,11 @@ namespace ClassroomGoose
 
         public void Dispose()
         {
-            if (ownedOsk != null) ownedOsk.Dispose();
+            if (ownedOsk != null)
+            {
+                CloseOwnedOnScreenKeyboard(Native.FindWindow("OSKMainClass", null));
+                ownedOsk.Dispose();
+            }
             if (view != null) Marshal.ReleaseComObject(view);
             if (initializedWinRt) RoUninitialize();
         }

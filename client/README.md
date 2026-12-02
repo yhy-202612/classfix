@@ -1,4 +1,4 @@
-# EveTech 1.8.3
+# EveTech 1.8.4
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -178,9 +178,13 @@ $run.ExitCode
 
 ## 更新记录
 
+### 1.8.4
+
+- Follow writable focus in EveTech and other applications. Switching between editors keeps the keyboard up, and leaving an editor closes it.
+
 ### 1.8.3
 
-- Fixed focus tracking and keyboard dismissal, with a Windows On-Screen Keyboard fallback.
+- 修好「点了输入框却不弹虚拟键盘」。原实现只走 Windows 触摸键盘；在没装触摸屏驱动、InkSupport 未激活或触摸键盘被策略禁用的教室电脑上，接口会返回成功但屏幕上什么都不出现。现在一秒内看不到键盘就自动切到经典屏幕键盘（osk.exe），并把焦点还给正在编辑的输入框；关掉输入框或关闭该功能时会一并收起屏幕键盘，聊天气泡也会给屏幕键盘让位。
 
 ### 1.8.2
 

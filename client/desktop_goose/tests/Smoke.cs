@@ -27,6 +27,11 @@ namespace ClassroomGoose
             Check(Schedule.IsOpen(Monday(2, 0).AddDays(5), false, true), "debug overrides a weekend at night");
             Console.WriteLine("Schedule boundaries passed");
 
+            // 触摸键盘兜底要先判断系统有没有触摸能力；这个查询必须能调用、且结果稳定，
+            // 否则 1.8.3 的 osk 兜底会在没有触摸屏的机器上永远不触发。
+            bool firstProbe = InputPane.TouchCapable();
+            Check(firstProbe == InputPane.TouchCapable(), "digitizer capability query is stable");
+
             Reply reply = DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"中文回答\"},\"finish_reason\":\"stop\"}]}");
             Check(reply.CanDeliver && reply.Text == "中文回答", "completed safe reply");
             Check(!DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"partial\"},\"finish_reason\":\"content_filter\"}]}").CanDeliver, "filtered text is not displayed");
