@@ -326,9 +326,24 @@ function spend(user, amount, reason, meta) {
   return true;
 }
 
+// 进行中的云端诊断（await 模型期间尚未落库）也计入当日次数，否则并发请求会
+// 同时通过上限检查，把 maxDiagnosesPerDay 突破成近乎无限次。
+const diagnoseInflight = new Map();
+
 function diagnosisCountToday(user) {
   const today = todayBJ();
-  return db.diagnoses.filter((item) => item.uid === user.id && item.at.slice(0, 10) === today).length;
+  const stored = db.diagnoses.filter((item) => item.uid === user.id && item.at.slice(0, 10) === today).length;
+  return stored + (diagnoseInflight.get(user.id) || 0);
+}
+
+function beginDiagnosis(user) {
+  diagnoseInflight.set(user.id, (diagnoseInflight.get(user.id) || 0) + 1);
+}
+
+function endDiagnosis(user) {
+  const left = (diagnoseInflight.get(user.id) || 1) - 1;
+  if (left > 0) diagnoseInflight.set(user.id, left);
+  else diagnoseInflight.delete(user.id);
 }
 
 /* ---------------------------------------------------------------- 问题库 / 方案库 */
@@ -532,7 +547,9 @@ async function route(req, res) {
         masked: result.phone || maskPhone(phone),
         expiresIn: result.expiresIn || 300,
         retryAfter: result.retryAfter || 60,
-        debugCode: result.debug_code || ''
+        // 生产环境绝不把短信验证码下发给调用方：只有显式开启 config.debugOtp
+        // 的联调环境才透出，避免上游开 debug 模式时任何人都能登录任意手机号。
+        debugCode: config.debugOtp === true ? (result.debug_code || '') : ''
       });
     } catch (error) {
       return fail(res, 502, '验证码发送失败：' + error.message);
@@ -617,6 +634,7 @@ async function route(req, res) {
       });
     }
     let result;
+    beginDiagnosis(user);
     try {
       result = await askModel(diagnosePrompt(), JSON.stringify({ kind, evidence }), 1600);
     } catch (error) {
@@ -624,6 +642,8 @@ async function route(req, res) {
       db.ledger.push({ uid: user.id, delta: cost, reason: 'refund', at: now() });
       persist();
       return fail(res, 502, error.message + '（已退回 ' + cost + ' 积分）');
+    } finally {
+      endDiagnosis(user);
     }
     const reply = result.parsed || {};
     const issues = Array.isArray(reply.issues) ? reply.issues.slice(0, 8) : [];

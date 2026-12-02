@@ -336,6 +336,11 @@ class VideoPage(Page):
 
     def start_questions(self):
         self.index = 0
+        # 「打开测试」没有问答步骤，questions() 返回空表；直接进入诊断，
+        # 避免 render_question() 取 steps[0] 抛 IndexError。
+        if not questions(self.case, self.answers, self.media is not None):
+            self.run_diagnosis()
+            return
         self.set_stage(3)
 
     def render_question(self):

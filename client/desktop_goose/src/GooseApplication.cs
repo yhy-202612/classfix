@@ -395,7 +395,8 @@ namespace ClassroomGoose
         {
             if (keep) pendingDelivery = latest != null && latest.CanDeliver;
             if (!InSchedule) pendingDelivery = false;
-            goose.CloseNotepad();
+            // Program 在拿不到原版桌鹅时会用 null 构造本类，这里不能无条件解引用。
+            if (goose != null) goose.CloseNotepad();
         }
 
         private void HideGoose()
