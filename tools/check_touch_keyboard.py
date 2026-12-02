@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""触摸键盘兜底的静态不变量检查（沙箱里无法跑 C#，用它守住这 6 条语义）。
+
+背景：1.8.2 及以前，InputPane.SetVisible 返回 S_OK 而屏幕上什么都不出现——
+接口"成功"不等于用户看见。这组断言把那次事故的教训固化成机器检查。
+
+用法：python3 tools/check_touch_keyboard.py [TouchKeyboard.cs 路径]
+"""
+import re
+import sys
+
+DEFAULT = "client/desktop_goose/src/TouchKeyboard.cs"
+
+
+def body_of(src, signature, last=False):
+    """取某个方法/块的函数体（按大括号配平）。last=True 取最后一处（同名方法有多个重载时）。"""
+    i = src.rfind(signature) if last else src.find(signature)
+    if i < 0:
+        return ""
+    j = src.find("{", i)
+    if j < 0:
+        return ""
+    depth = 0
+    for k in range(j, len(src)):
+        if src[k] == "{":
+            depth += 1
+        elif src[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[j:k + 1]
+    return src[j:]
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
+    src = open(path, encoding="utf-8").read()
+    ctrl = body_of(src, "private void ControlPane()")
+    show = body_of(src, "internal bool ShowScreenKeyboard")
+    dispose = body_of(src, "public void Dispose()", last=True)
+    enable = body_of(src, "internal void Enable(bool value)")
+    checks = []
+
+    def check(name, ok, detail=""):
+        checks.append((name, ok, detail))
+
+    check("ControlPane 记录待复核的显示请求", "awaiting" in ctrl and "waitForKeyboard" in ctrl)
+    check("兜底延迟按触摸能力分档", "TouchCapable()" in ctrl and "fallbackDelay" in ctrl)
+    # 三个条件缺一不可：否则有触摸屏的机器会多弹一个 osk，或 osk 已开时重复启动
+    triple = all(x in ctrl for x in ("LegacyVisible()", "pane.Bounds().IsEmpty", "ScreenKeyboardBounds().IsEmpty"))
+    check("切换 osk 前同时排除「触摸键盘可见 / 已显示 / osk 已在」", triple,
+          "缺 LegacyVisible 会在触摸键盘正常时多弹一个 osk")
+    check("启动 osk 后把焦点还给输入框", "SetForegroundWindow(owner)" in show,
+          "不还焦点时按键会打到 osk 自己身上")
+    check("InputPane 释放时收起 osk", "HideScreenKeyboard()" in dispose)
+    check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
+          "new PaneRequest(IntPtr.Zero, false)" in enable)
+    banned = [(r"\?\.", "空条件运算符 ?."), (r"\bnameof\s*\(", "nameof"),
+              (r'\$"', "字符串插值"), (r"\bout\s+var\b", "out var")]
+    viol = [desc + " @L%d" % (src[:re.search(p, src).start()].count("\n") + 1)
+            for p, desc in banned if re.search(p, src)]
+    check("按 C# 5 语法编译（/langversion:5）", not viol, "；".join(viol))
+
+    bad = [c for c in checks if not c[1]]
+    for name, ok, detail in checks:
+        print(("PASS  " if ok else "FAIL  ") + name + (("  -> " + detail) if (detail and not ok) else ""))
+    print("\n%d 通过 / %d 失败" % (len(checks) - len(bad), len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
