@@ -36,6 +36,7 @@ def main():
     src = open(path, encoding="utf-8").read()
     ctrl = body_of(src, "internal Rectangle Update()")
     show = body_of(src, "private bool StartOnScreenKeyboard")
+    close = body_of(src, "private void CloseOwnedOnScreenKeyboard")
     dispose = body_of(src, "public void Dispose()", last=True)
     enable = body_of(src, "internal void Enable(bool value)")
     checks = []
@@ -51,7 +52,8 @@ def main():
           "缺 LegacyVisible 会在触摸键盘正常时多弹一个 osk")
     check("启动 osk 后把焦点还给输入框", "GetForegroundWindow() == osk" in ctrl and "SetForegroundWindow(oskEditor)" in ctrl,
           "不还焦点时按键会打到 osk 自己身上")
-    check("InputPane 释放时收起 osk", "CloseOwnedOnScreenKeyboard(" in dispose)
+    check("InputPane 释放时收起 osk",
+          "KillOwnedOsk(" in dispose or "CloseOwnedOnScreenKeyboard(" in dispose)
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
           "if (!value)" in enable and "Request(lastEditor, false)" in enable)
     check("32 位宿主绕过 WOW64 重定向启动系统键盘",
@@ -61,6 +63,9 @@ def main():
           "UseShellExecute = true" in show,
           "CreateProcess（UseShellExecute=false）会抛 Win32Exception 740")
     check("osk 启动失败保留请求重试", "oskAttempts" in ctrl, "一次失败不应永久没有键盘")
+    check("关闭 osk 不只依赖 WM_CLOSE（UIPI 会拒）",
+          "KillOwnedOsk(" in close and ".Kill()" in src,
+          "osk 经 ShellExecute 静默提权，普通权限 PostMessage(WM_CLOSE) 会被拒（lastError=5）")
     banned = [(r"\?\.", "空条件运算符 ?."), (r"\bnameof\s*\(", "nameof"),
               (r'\$"', "字符串插值"), (r"\bout\s+var\b", "out var")]
     viol = [desc + " @L%d" % (src[:re.search(p, src).start()].count("\n") + 1)

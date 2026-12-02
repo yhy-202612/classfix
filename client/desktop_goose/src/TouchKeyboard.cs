@@ -485,9 +485,32 @@ namespace ClassroomGoose
 
         private void CloseOwnedOnScreenKeyboard(IntPtr window)
         {
-            if (!Owns(window)) return;
             const uint close = 0x0010;
-            Native.PostMessage(window, close, IntPtr.Zero, IntPtr.Zero);
+            // 先试优雅关闭；osk 经 ShellExecute 静默提权运行，普通权限的 WM_CLOSE 会被 UIPI 拒绝
+            //（实测 PostMessage=False / lastError=5）。所以随后一定用自己持有的 Process 句柄 Kill 兜底，
+            // 窗口还没画出来（window=0）时也要杀，否则进程会残留。
+            if (window != IntPtr.Zero && Owns(window))
+                Native.PostMessage(window, close, IntPtr.Zero, IntPtr.Zero);
+            KillOwnedOsk();
+        }
+
+        private void KillOwnedOsk()
+        {
+            Process process = ownedOsk;
+            ownedOsk = null;
+            oskEditor = IntPtr.Zero;
+            if (process == null) return;
+            try
+            {
+                if (!process.HasExited) process.Kill();
+            }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+            finally
+            {
+                try { process.Dispose(); }
+                catch (InvalidOperationException) { }
+            }
         }
 
         private bool Owns(IntPtr window)
@@ -574,11 +597,8 @@ namespace ClassroomGoose
 
         public void Dispose()
         {
-            if (ownedOsk != null)
-            {
-                CloseOwnedOnScreenKeyboard(Native.FindWindow("OSKMainClass", null));
-                ownedOsk.Dispose();
-            }
+            // 不依赖窗口是否存在：osk 是静默提权进程，WM_CLOSE 会被拒，必须按句柄 Kill。
+            KillOwnedOsk();
             if (view != null) Marshal.ReleaseComObject(view);
             if (initializedWinRt) RoUninitialize();
         }
