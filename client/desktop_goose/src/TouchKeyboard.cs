@@ -45,7 +45,12 @@ namespace ClassroomGoose
         internal void Enable(bool value)
         {
             if (enabled == value) return;
-            if (!value && hadEditor) ChangeVisibility(lastEditor, false);
+            if (!value)
+            {
+                if (hadEditor) ChangeVisibility(lastEditor, false);
+                // 即使没有记录到输入框，也要投一次隐藏请求，确保兜底的屏幕键盘被关掉。
+                else lock (paneLock) paneRequest = new PaneRequest(IntPtr.Zero, false);
+            }
             enabled = value;
             previous = null;
             hadEditor = false;
@@ -109,7 +114,12 @@ namespace ClassroomGoose
             using (var pane = new InputPane())
             {
                 PaneRequest retry = null;
+                PaneRequest awaiting = null;
                 var waitForTabTip = new Stopwatch();
+                var waitForKeyboard = new Stopwatch();
+                // 无触摸设备时触摸键盘必然起不来，给 300ms 死等即可；有触摸设备则留 1.5 秒冷启动时间，
+                // 避免触摸键盘慢一拍时又被 osk 顶出来、两个键盘同时出现。
+                int fallbackDelay = InputPane.TouchCapable() ? 1500 : 300;
                 while (true)
                 {
                     PaneRequest current;
@@ -124,18 +134,40 @@ namespace ClassroomGoose
                         {
                             retry = pane.SetVisible(current.Owner, current.Show) ? current : null;
                             waitForTabTip.Restart();
+                            if (current.Show)
+                            {
+                                awaiting = current;
+                                waitForKeyboard.Restart();
+                            }
+                            else
+                            {
+                                awaiting = null;
+                                pane.HideScreenKeyboard();
+                            }
                         }
                         if (stopping) return;
                         if (retry != null && waitForTabTip.ElapsedMilliseconds >= 500)
                         {
-                            PaneRequest pending = retry;
+                            PaneRequest again = retry;
                             retry = null;
-                            if (enabled && Native.GetForegroundWindow() == pending.Owner)
-                                pane.SetVisible(pending.Owner, true, false);
+                            if (enabled && Native.GetForegroundWindow() == again.Owner)
+                                pane.SetVisible(again.Owner, true, false);
+                        }
+                        // 触摸键盘起不来（没有触摸设备、InkSupport 未激活、TabTip 被策略禁用）时，
+                        // 一秒内仍看不到键盘就兜底切到经典屏幕键盘 osk.exe——它在任何机器上都能显示。
+                        if (awaiting != null && waitForKeyboard.ElapsedMilliseconds >= fallbackDelay)
+                        {
+                            PaneRequest request = awaiting;
+                            awaiting = null;
+                            if (enabled && Native.GetForegroundWindow() == request.Owner
+                                && !pane.LegacyVisible()
+                                && pane.Bounds().IsEmpty && pane.ScreenKeyboardBounds().IsEmpty)
+                                pane.ShowScreenKeyboard(request.Owner);
                         }
                         if (enabled)
                         {
                             Rectangle area = pane.Bounds();
+                            if (area.IsEmpty) area = pane.ScreenKeyboardBounds();
                             lock (paneLock) paneBounds = area;
                         }
                     }
@@ -373,7 +405,7 @@ namespace ClassroomGoose
             Rectangle extent;
             bool boundsKnown = TryGetBounds(out extent);
             IntPtr legacy = Native.FindWindow("IPTip_Main_Window", null);
-            bool legacyVisible = Native.Visible(legacy) && Native.IsWindowEnabled(legacy);
+            bool legacyVisible = LegacyVisible(legacy);
             bool visible = !extent.IsEmpty || legacyVisible;
             if ((show && visible) || SetWinRtVisibility(owner, show) || (!show && !visible)) return false;
             if (!show && legacyVisible &&
@@ -397,6 +429,83 @@ namespace ClassroomGoose
             catch (COMException) { }
             catch (InvalidCastException) { }
             return false;
+        }
+
+        private Process screenKeyboard;
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr window, out Native.Rect rect);
+
+        // 经典屏幕键盘的窗口类名；osk.exe 与触摸键盘（IPTip_Main_Window）是两套东西。
+        private const string ScreenKeyboardClass = "OSKMainClass";
+
+        private const int SmDigitizer = 0x5F;
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+
+        // 系统是否具备触摸/笔输入能力（SM_DIGITIZER 的 touch/pen 位）。
+        // 为假时触摸键盘永远不可能出现，可直接兜底到 osk，不必空等。
+        internal static bool TouchCapable()
+        {
+            return (GetSystemMetrics(SmDigitizer) & 0x4F) != 0;
+        }
+
+        // 触摸键盘的经典窗口是否真的画出来了（WinRT 报成功但系统不画时这里为假）。
+        internal static bool LegacyVisible(IntPtr legacy)
+        {
+            return legacy != IntPtr.Zero && Native.Visible(legacy) && Native.IsWindowEnabled(legacy);
+        }
+
+        internal bool LegacyVisible()
+        {
+            return LegacyVisible(Native.FindWindow("IPTip_Main_Window", null));
+        }
+
+        internal Rectangle ScreenKeyboardBounds()
+        {
+            IntPtr window = Native.FindWindow(ScreenKeyboardClass, null);
+            if (window == IntPtr.Zero || !Native.Visible(window)) return Rectangle.Empty;
+            Native.Rect rect;
+            if (GetWindowRect(window, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top)
+                return rect.Bounds;
+            return Rectangle.Empty;
+        }
+
+        // 兜底：没有触摸设备、InkSupport 未激活或 TabTip 被禁用时，启动经典屏幕键盘。
+        // 它抢到前台后立刻把焦点还给输入框，按键才会落到用户正在编辑的窗口。
+        internal bool ShowScreenKeyboard(IntPtr owner)
+        {
+            if (ScreenKeyboardBounds() != Rectangle.Empty) return true;
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "osk.exe");
+            if (!File.Exists(file)) return false;
+            try
+            {
+                if (screenKeyboard == null || screenKeyboard.HasExited)
+                    screenKeyboard = Process.Start(file);
+                if (owner != IntPtr.Zero)
+                {
+                    Thread.Sleep(180);
+                    Native.SetForegroundWindow(owner);
+                }
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
+            return false;
+        }
+
+        internal void HideScreenKeyboard()
+        {
+            Process process = screenKeyboard;
+            screenKeyboard = null;
+            if (process == null) return;
+            try
+            {
+                if (!process.HasExited) process.Kill();
+            }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
         }
 
         private static bool StartTabTip()
@@ -463,6 +572,7 @@ namespace ClassroomGoose
 
         public void Dispose()
         {
+            HideScreenKeyboard();
             if (view != null) Marshal.ReleaseComObject(view);
             if (initializedWinRt) RoUninitialize();
         }
