@@ -120,6 +120,7 @@ namespace ClassroomGoose
                 // 无触摸设备时触摸键盘必然起不来，给 300ms 死等即可；有触摸设备则留 1.5 秒冷启动时间，
                 // 避免触摸键盘慢一拍时又被 osk 顶出来、两个键盘同时出现。
                 int fallbackDelay = InputPane.TouchCapable() ? 1500 : 300;
+                int fallbackTries = 0;
                 while (true)
                 {
                     PaneRequest current;
@@ -137,6 +138,7 @@ namespace ClassroomGoose
                             if (current.Show)
                             {
                                 awaiting = current;
+                                fallbackTries = 0;
                                 waitForKeyboard.Restart();
                             }
                             else
@@ -158,11 +160,20 @@ namespace ClassroomGoose
                         if (awaiting != null && waitForKeyboard.ElapsedMilliseconds >= fallbackDelay)
                         {
                             PaneRequest request = awaiting;
-                            awaiting = null;
                             if (enabled && Native.GetForegroundWindow() == request.Owner
                                 && !pane.LegacyVisible()
                                 && pane.Bounds().IsEmpty && pane.ScreenKeyboardBounds().IsEmpty)
-                                pane.ShowScreenKeyboard(request.Owner);
+                            {
+                                // 启动失败（权限、杀毒拦截等）时保留请求重试，最多三次，避免一次失败就永久没有键盘。
+                                if (pane.ShowScreenKeyboard(request.Owner) || ++fallbackTries >= 3)
+                                    awaiting = null;
+                                else
+                                    waitForKeyboard.Restart();
+                            }
+                            else
+                            {
+                                awaiting = null;
+                            }
                         }
                         if (enabled)
                         {
@@ -436,6 +447,14 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr window, out Native.Rect rect);
 
+        // 官方 Desktop Goose 是 32 位程序，访问 System32 会被 WOW64 重定向到 SysWOW64，
+        // 而 osk.exe 只存在于 64 位 System32 —— 不关掉重定向，File.Exists 与启动都必然失败。
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool Wow64DisableWow64FsRedirection(out IntPtr oldValue);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool Wow64RevertWow64FsRedirection(IntPtr oldValue);
+
         // 经典屏幕键盘的窗口类名；osk.exe 与触摸键盘（IPTip_Main_Window）是两套东西。
         private const string ScreenKeyboardClass = "OSKMainClass";
 
@@ -472,27 +491,61 @@ namespace ClassroomGoose
             return Rectangle.Empty;
         }
 
+        // 必须在「已禁用 WOW64 重定向」的区间内调用，否则 32 位宿主看不到 64 位的 osk.exe。
+        private static string ScreenKeyboardFile()
+        {
+            string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string file = Path.Combine(system, "osk.exe");
+            if (File.Exists(file)) return file;
+            // 少数机器上重定向仍生效（例如策略锁定），用 Sysnative 做纯存在性判断，启动仍用 System32 路径。
+            string native = Path.Combine(Path.GetDirectoryName(system), "Sysnative");
+            if (Directory.Exists(native) && File.Exists(Path.Combine(native, "osk.exe"))) return file;
+            return null;
+        }
+
         // 兜底：没有触摸设备、InkSupport 未激活或 TabTip 被禁用时，启动经典屏幕键盘。
         // 它抢到前台后立刻把焦点还给输入框，按键才会落到用户正在编辑的窗口。
         internal bool ShowScreenKeyboard(IntPtr owner)
         {
             if (ScreenKeyboardBounds() != Rectangle.Empty) return true;
-            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "osk.exe");
-            if (!File.Exists(file)) return false;
+
+            IntPtr old;
+            bool redirected = false;
+            try { redirected = Wow64DisableWow64FsRedirection(out old); }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
             try
             {
+                string file = ScreenKeyboardFile();
+                if (file == null) return false;
                 if (screenKeyboard == null || screenKeyboard.HasExited)
-                    screenKeyboard = Process.Start(file);
-                if (owner != IntPtr.Zero)
                 {
-                    Thread.Sleep(180);
-                    Native.SetForegroundWindow(owner);
+                    var info = new ProcessStartInfo(file);
+                    info.UseShellExecute = false; // 走 CreateProcess，避免 shell 再解析一次路径
+                    screenKeyboard = Process.Start(info);
                 }
-                return true;
             }
-            catch (System.ComponentModel.Win32Exception) { }
-            catch (InvalidOperationException) { }
-            return false;
+            catch (System.ComponentModel.Win32Exception) { return false; }
+            catch (InvalidOperationException) { return false; }
+            finally
+            {
+                if (redirected)
+                {
+                    try { Wow64RevertWow64FsRedirection(old); }
+                    catch (EntryPointNotFoundException) { }
+                    catch (DllNotFoundException) { }
+                }
+            }
+
+            // osk 冷启动慢（实测进程 0.8 秒、窗口可见从数秒到更久不等），先等窗口画出来，
+            // 避免这一轮就返回、调用方再无机会确认。
+            for (int i = 0; i < 40 && !stopping; i++)
+            {
+                if (ScreenKeyboardBounds() != Rectangle.Empty) break;
+                Thread.Sleep(100);
+            }
+            if (owner != IntPtr.Zero) Native.SetForegroundWindow(owner);
+            return screenKeyboard != null && !screenKeyboard.HasExited;
         }
 
         internal void HideScreenKeyboard()
