@@ -35,7 +35,7 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
     src = open(path, encoding="utf-8").read()
     ctrl = body_of(src, "internal Rectangle Update()")
-    show = body_of(src, "private void StartOnScreenKeyboard")
+    show = body_of(src, "private bool StartOnScreenKeyboard")
     dispose = body_of(src, "public void Dispose()", last=True)
     enable = body_of(src, "internal void Enable(bool value)")
     checks = []
@@ -54,7 +54,13 @@ def main():
     check("InputPane 释放时收起 osk", "CloseOwnedOnScreenKeyboard(" in dispose)
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
           "if (!value)" in enable and "Request(lastEditor, false)" in enable)
-    check("32 位宿主通过 Sysnative 启动系统键盘", all(part in show for part in ("Is64BitProcess", "Sysnative", "osk.exe")))
+    check("32 位宿主绕过 WOW64 重定向启动系统键盘",
+          all(part in show for part in ("Wow64DisableWow64FsRedirection", "System32", "osk.exe", "File.Exists")),
+          "32 位进程访问 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
+    check("osk.exe 用 ShellExecute 启动（需要提权）",
+          "UseShellExecute = true" in show,
+          "CreateProcess（UseShellExecute=false）会抛 Win32Exception 740")
+    check("osk 启动失败保留请求重试", "oskAttempts" in ctrl, "一次失败不应永久没有键盘")
     banned = [(r"\?\.", "空条件运算符 ?."), (r"\bnameof\s*\(", "nameof"),
               (r'\$"', "字符串插值"), (r"\bout\s+var\b", "out var")]
     viol = [desc + " @L%d" % (src[:re.search(p, src).start()].count("\n") + 1)
