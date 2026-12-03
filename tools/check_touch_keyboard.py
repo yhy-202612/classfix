@@ -58,12 +58,15 @@ def main():
           "KillOwnedOsk(" in dispose or "CloseOwnedOnScreenKeyboard(" in dispose)
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
           "if (!value)" in enable and "Request(lastEditor, false)" in enable)
-    check("32 位宿主绕过 WOW64 重定向启动系统键盘",
-          all(part in launch for part in ("Wow64DisableWow64FsRedirection", "System32", "osk.exe", "File.Exists")),
-          "32 位进程访问 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
-    check("osk.exe 用 ShellExecute 启动（需要提权）",
-          "UseShellExecute = true" in launch,
-          "CreateProcess（UseShellExecute=false）会抛 Win32Exception 740")
+    check("osk 经 cmd start 启动（32 位 ShellExecuteEx 路径解析失败）",
+          "cmd.exe" in launch and "start" in launch and "osk.exe" in launch,
+          "Process.Start(UseShellExecute=true) 在 32 位宿主抛 Win32Exception 2、CreateProcess 抛 740，实测只有 cmd start 可行")
+    check("osk.exe 存在性判断在禁用 WOW64 重定向区间内",
+          "Wow64DisableWow64FsRedirection" in launch and "File.Exists" in launch,
+          "32 位宿主里 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
+    check("osk 真实 pid 按 OSKMainClass 窗口认领",
+          "GetWindowThreadProcessId(osk" in ctrl or "oskPid = windowPid" in ctrl,
+          "cmd start 返回的是 cmd 的 pid，直接拿来 Kill 会杀错进程")
     check("osk 启动失败保留请求重试", "oskAttempts" in ctrl, "一次失败不应永久没有键盘")
     check("osk 启动有重启抑制（时间 + 本周期一次）",
           "lastOskStart" in show and "2000" in show and "oskStarted" in show,

@@ -361,6 +361,13 @@ namespace ClassroomGoose
                 oskPid = 0;
                 oskStarted = false;
             }
+            // cmd 的 pid 不是 osk 的：窗口出现后按窗口 pid 认领（只认我们自己启动的，避免误杀用户手动开的）。
+            if (oskPid == 0 && oskStarted && !oskBounds.IsEmpty)
+            {
+                int windowPid;
+                if (Native.GetWindowThreadProcessId(osk, out windowPid) != 0 && windowPid != 0)
+                    oskPid = windowPid;
+            }
             if (!oskBounds.IsEmpty && Owns(osk))
             {
                 if (Native.GetForegroundWindow() == osk && oskEditor != IntPtr.Zero)
@@ -480,10 +487,14 @@ namespace ClassroomGoose
             return true;
         }
 
-        // 在后台线程启动 osk：WOW64 重定向是线程级状态，必须在真正 Process.Start 的线程里关闭；
-        // 同时也避开 ShellExecute 在 UI 线程泵消息、重入 90ms Timer tick 导致的进程风暴与栈溢出。
+        // 32 位宿主里 Process.Start(UseShellExecute=true) 解析 System32\osk.exe 会抛 Win32Exception 2
+        //「系统找不到指定的文件」，CreateProcess 又会 740（osk 需要提权）。实测只有 cmd 的 start 能拉起来。
+        // cmd 的 pid 不是 osk 的，真实 pid 由 Update 在 OSKMainClass 出现时按窗口 pid 认领。
+        // 放到线程池执行：避免 ShellExecute 在 UI 线程泵消息、重入 90ms 的 Timer tick（曾致进程风暴与栈溢出）。
         private void LaunchOsk()
         {
+            // 32 位宿主必须临时关闭 WOW64 重定向才看得到 64 位 System32 里的 osk.exe（否则 File.Exists 恒为假）。
+            string file = null;
             IntPtr old = IntPtr.Zero;
             bool redirected = false;
             try { redirected = Wow64DisableWow64FsRedirection(out old); }
@@ -492,19 +503,9 @@ namespace ClassroomGoose
             try
             {
                 string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                string file = Path.Combine(windows, "System32", "osk.exe");
-                if (!File.Exists(file)) return;
-                // 必须走 ShellExecute：osk.exe 的清单要求提升，CreateProcess（UseShellExecute=false）
-                // 会抛 Win32Exception 740「请求的操作需要提升」。
-                Process process = Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
-                if (process == null) return;
-                int pid = process.Id;
-                process.Dispose();
-                if (oskCancelled) { KillByPid(pid); return; }
-                oskPid = pid;
+                string candidate = Path.Combine(windows, "System32", "osk.exe");
+                if (File.Exists(candidate)) file = candidate;
             }
-            catch (System.ComponentModel.Win32Exception) { }
-            catch (InvalidOperationException) { }
             finally
             {
                 if (redirected)
@@ -513,8 +514,36 @@ namespace ClassroomGoose
                     catch (EntryPointNotFoundException) { }
                     catch (DllNotFoundException) { }
                 }
-                oskStarting = false;
             }
+            if (file == null) { oskStarting = false; return; }
+            try
+            {
+                var info = new ProcessStartInfo("cmd.exe", "/c start \"\" \"" + file + "\"");
+                info.UseShellExecute = false;   // 不需要提权，只是为了拉起 osk
+                info.CreateNoWindow = true;
+                info.WindowStyle = ProcessWindowStyle.Hidden;
+                using (Process launcher = Process.Start(info)) { }
+
+                // osk 冷启动慢（实测窗口可达 4.7s）：在这里等窗口出现并顺手认领真实 pid，
+                // 这样即使 UI 线程还没来得及 Update，关闭时也能按 pid 精确 Kill。
+                for (int i = 0; i < 80 && !oskCancelled; i++)
+                {
+                    IntPtr window = Native.FindWindow("OSKMainClass", null);
+                    if (window != IntPtr.Zero)
+                    {
+                        int pid;
+                        if (Native.GetWindowThreadProcessId(window, out pid) != 0 && pid != 0)
+                        {
+                            if (!oskCancelled) oskPid = pid;
+                            break;
+                        }
+                    }
+                    Thread.Sleep(100);
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
+            finally { oskStarting = false; }
         }
 
         private void CloseOwnedOnScreenKeyboard(IntPtr window)
@@ -532,17 +561,37 @@ namespace ClassroomGoose
         {
             oskCancelled = true;
             int pid = oskPid;
+            bool started = oskStarted;
             oskPid = 0;
             oskStarted = false;
             oskEditor = IntPtr.Zero;
-            if (pid == 0 && oskStarting)
+            if (pid == 0 && started)
             {
-                // 后台线程刚 Process.Start、pid 还没写回：等它一下，避免漏杀。
-                for (int i = 0; i < 15 && oskStarting; i++) Thread.Sleep(100);
-                pid = oskPid;
-                oskPid = 0;
+                // 窗口还没出现时 pid 尚未认领：等后台 cmd 起来，再按窗口 pid 补一次。
+                for (int i = 0; i < 10 && oskStarting; i++) Thread.Sleep(100);
+                IntPtr window = Native.FindWindow("OSKMainClass", null);
+                if (window != IntPtr.Zero)
+                {
+                    int windowPid;
+                    if (Native.GetWindowThreadProcessId(window, out windowPid) != 0) pid = windowPid;
+                }
             }
-            if (pid != 0) KillByPid(pid);
+            if (pid != 0) { KillByPid(pid); return; }
+            if (started) KillOskByName();
+        }
+
+        // 认领不到 pid 时的兜底：只在「本次确实启动过、且刚关掉」的窗口期调用。
+        private static void KillOskByName()
+        {
+            try
+            {
+                var info = new ProcessStartInfo("cmd.exe", "/c taskkill /f /im osk.exe >nul 2>&1");
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                using (Process process = Process.Start(info)) { if (process != null) process.WaitForExit(1500); }
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
         }
 
         private static void KillByPid(int pid)
