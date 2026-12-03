@@ -38,6 +38,7 @@ def main():
     show = body_of(src, "private bool StartOnScreenKeyboard")
     close = body_of(src, "private void CloseOwnedOnScreenKeyboard")
     touch = body_of(src, "private Rectangle TouchBounds")
+    launch = body_of(src, "private void LaunchOsk")
     dispose = body_of(src, "public void Dispose()", last=True)
     enable = body_of(src, "internal void Enable(bool value)")
     checks = []
@@ -58,12 +59,18 @@ def main():
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
           "if (!value)" in enable and "Request(lastEditor, false)" in enable)
     check("32 位宿主绕过 WOW64 重定向启动系统键盘",
-          all(part in show for part in ("Wow64DisableWow64FsRedirection", "System32", "osk.exe", "File.Exists")),
+          all(part in launch for part in ("Wow64DisableWow64FsRedirection", "System32", "osk.exe", "File.Exists")),
           "32 位进程访问 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
     check("osk.exe 用 ShellExecute 启动（需要提权）",
-          "UseShellExecute = true" in show,
+          "UseShellExecute = true" in launch,
           "CreateProcess（UseShellExecute=false）会抛 Win32Exception 740")
     check("osk 启动失败保留请求重试", "oskAttempts" in ctrl, "一次失败不应永久没有键盘")
+    check("osk 启动有重启抑制（时间 + 本周期一次）",
+          "lastOskStart" in show and "2000" in show and "oskStarted" in show,
+          "每 tick 重复启动会形成进程风暴（实测 1.3 个/秒、40 秒 52 个）")
+    check("osk 在线程池启动（不重入 UI Timer tick）",
+          "ThreadPool.QueueUserWorkItem" in src and "private void LaunchOsk" in src,
+          "ShellExecute 在 UI 线程泵消息会重入 90ms tick，曾触发 0xc00000fd 栈溢出")
     check("关闭 osk 不只依赖 WM_CLOSE（UIPI 会拒）",
           "KillOwnedOsk(" in close and ".Kill()" in src,
           "osk 经 ShellExecute 静默提权，普通权限 PostMessage(WM_CLOSE) 会被拒（lastError=5）")
