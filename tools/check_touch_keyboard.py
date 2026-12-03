@@ -37,6 +37,7 @@ def main():
     ctrl = body_of(src, "internal Rectangle Update()")
     show = body_of(src, "private bool StartOnScreenKeyboard")
     close = body_of(src, "private void CloseOwnedOnScreenKeyboard")
+    touch = body_of(src, "private Rectangle TouchBounds")
     dispose = body_of(src, "public void Dispose()", last=True)
     enable = body_of(src, "internal void Enable(bool value)")
     checks = []
@@ -66,6 +67,9 @@ def main():
     check("关闭 osk 不只依赖 WM_CLOSE（UIPI 会拒）",
           "KillOwnedOsk(" in close and ".Kill()" in src,
           "osk 经 ShellExecute 静默提权，普通权限 PostMessage(WM_CLOSE) 会被拒（lastError=5）")
+    check("触摸键盘可见性需同时满足「有触摸硬件 + 窗口真实可见」",
+          "TouchCapable()" in touch and "WindowBounds(legacy)" in touch and "IsEmpty" in touch,
+          "无触摸设备时 Location() 会误报区域，直接采信会把刚拉起的 osk 关掉")
     banned = [(r"\?\.", "空条件运算符 ?."), (r"\bnameof\s*\(", "nameof"),
               (r'\$"', "字符串插值"), (r"\bout\s+var\b", "out var")]
     viol = [desc + " @L%d" % (src[:re.search(p, src).start()].count("\n") + 1)

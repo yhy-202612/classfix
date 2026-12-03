@@ -419,6 +419,13 @@ namespace ClassroomGoose
 
         private Rectangle TouchBounds(IntPtr legacy)
         {
+            // 没有触摸/笔硬件时触摸键盘不可能出现；但 IFrameworkInputPane.Location() 在无触摸设备的
+            // 机器上仍会误报一块区域（实测 X=-1,Y=796,1921x285），若直接采信会被当成「触摸键盘已出现」，
+            // 进而在 Update 里把刚拉起的 osk 关掉（重开键盘 ~878ms 自杀）。
+            if (!TouchCapable()) return Rectangle.Empty;
+            // 同理：WinRT 可能先返回区域、IP 触摸键盘窗口后到。窗口没真画出来就不算出现。
+            Rectangle window = WindowBounds(legacy);
+            if (window.IsEmpty) return Rectangle.Empty;
             if (!triedView)
             {
                 triedView = true;
@@ -432,7 +439,7 @@ namespace ClassroomGoose
                     area.Right > area.Left && area.Bottom > area.Top) return area.Bounds;
             }
             catch (COMException) { }
-            return WindowBounds(legacy);
+            return window;
         }
 
         private static Rectangle WindowBounds(IntPtr window)
