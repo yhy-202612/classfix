@@ -90,7 +90,6 @@ namespace ClassroomGoose
                             var command = json.Deserialize<KeyboardCommand>(line);
                             if (command == null || command.action == "stop") break;
                             if (command.action == "enable") keyboard.Enable(command.value);
-                            else if (command.action == "editor") keyboard.EditorFocused(new IntPtr(command.window));
                         }
                     }
                 }

@@ -48,7 +48,7 @@ namespace ClassroomGoose
         internal event Action CancellationRequested;
         internal event Action CircleRequested;
         internal event Action BubbleHidden;
-        internal event Action<IntPtr> EditorFocused;
+        internal event Action EditorFocusChanged;
 
         internal ChatWindow()
         {
@@ -91,8 +91,10 @@ namespace ClassroomGoose
             editorBox.Controls.Add(editor);
             editor.Enter += delegate { editorBox.Invalidate(); };
             editor.Leave += delegate { editorBox.Invalidate(); };
-            editor.GotFocus += delegate { NotifyEditorFocus(editor.Handle); };
-            editor.LostFocus += delegate { NotifyEditorFocus(IntPtr.Zero); };
+            editor.GotFocus += delegate { NotifyEditorFocus(); };
+            editor.LostFocus += delegate { NotifyEditorFocus(); };
+            Activated += delegate { NotifyEditorFocus(); };
+            Deactivate += delegate { NotifyEditorFocus(); };
             editorBox.Paint += (sender, e) => PaintField(e.Graphics, editorBox, editor.Focused);
 
             status = new Label { Bounds = new Rectangle(Inset, 190, 198, 45), ForeColor = GooseStyle.Muted, AutoEllipsis = true };
@@ -128,6 +130,10 @@ namespace ClassroomGoose
         }
 
         internal bool IsAttached { get { return attached; } }
+        internal bool IsEditing
+        {
+            get { return Visible && !closing && editor.Focused && Native.GetForegroundWindow() == Handle; }
+        }
 
         private void FocusEditor()
         {
@@ -135,12 +141,12 @@ namespace ClassroomGoose
             Native.SetForegroundWindow(Handle);
             ActiveControl = editor;
             editor.Focus();
-            if (editor.Focused) NotifyEditorFocus(editor.Handle);
+            NotifyEditorFocus();
         }
 
-        private void NotifyEditorFocus(IntPtr target)
+        private void NotifyEditorFocus()
         {
-            if (EditorFocused != null) EditorFocused(target);
+            if (EditorFocusChanged != null) EditorFocusChanged();
         }
 
         internal void Present(Point source, bool nearGoose, Rectangle keyboard)
@@ -295,7 +301,7 @@ namespace ClassroomGoose
             revealClock.Reset();
             sizeClock.Reset();
             Hide();
-            NotifyEditorFocus(IntPtr.Zero);
+            NotifyEditorFocus();
             closing = false;
             if (BubbleHidden != null) BubbleHidden();
         }
