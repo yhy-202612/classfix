@@ -158,7 +158,7 @@ namespace ClassroomGoose
         internal string Preview(IntPtr window)
         {
             if (!enabled || goose == null || paused || IsPresenting(Native.SlideshowWindow()) ||
-                Native.IsFullScreen(ownPid, window))
+                Native.FullScreenWindow(ownPid, window) != IntPtr.Zero)
             {
                 ApplyPolicy();
                 return VisibilityStatus;
@@ -208,13 +208,14 @@ namespace ClassroomGoose
             if (slide != IntPtr.Zero) hasNativeSlideshow = true;
             else if (!slideshow) hasNativeSlideshow = false;
             bool presenting = IsPresenting(slide);
-            fullScreen = presenting || Native.IsFullScreen(ownPid, Previewing ? previewHost : IntPtr.Zero);
-            if (presenting) previewClock.Reset();
+            IntPtr fullScreenWindow = presenting ? slide : Native.FullScreenWindow(ownPid, Previewing ? previewHost : IntPtr.Zero);
+            fullScreen = presenting || fullScreenWindow != IntPtr.Zero;
+            if (fullScreen) previewClock.Reset();
             // After a preview on another display, resume the normal primary-screen route.
             if (!Previewing && previewClock.IsRunning)
             {
                 previewClock.Reset();
-                if (previewWork != Work && !presenting)
+                if (previewWork != Work && !fullScreen)
                 {
                     StopDelivery(CanRetainDelivery());
                     HideGoose();
@@ -233,9 +234,9 @@ namespace ClassroomGoose
                     : "Desktop Goose is off.");
                 return;
             }
-            if (presenting && enabled && !paused)
+            if (fullScreen && enabled && !paused)
             {
-                var screen = slide != IntPtr.Zero ? Screen.FromHandle(slide) : Screen.PrimaryScreen;
+                var screen = fullScreenWindow != IntPtr.Zero ? Screen.FromHandle(fullScreenWindow) : Screen.PrimaryScreen;
                 Rectangle bounds = screen.Bounds;
                 bool newNest = !nest.IsPresented;
                 goose.TargetScreen(bounds);
@@ -253,10 +254,11 @@ namespace ClassroomGoose
                     StartMotion(Motion.WalkingToNest);
                     goose.Show();
                 }
-                UpdateVisibilityStatus(nest.IsResting ? "Desktop Goose is resting in its PowerPoint nest."
-                    : nestIdle.IsRunning ? "Desktop Goose is awake by its PowerPoint nest."
-                    : phase == Motion.InNest ? "Desktop Goose is settling into its PowerPoint nest."
-                    : "Desktop Goose is walking to its PowerPoint nest.");
+                string nestType = presenting ? "PowerPoint nest." : "full-screen nest.";
+                UpdateVisibilityStatus((nest.IsResting ? "Desktop Goose is resting in its "
+                    : nestIdle.IsRunning ? "Desktop Goose is awake by its "
+                    : phase == Motion.InNest ? "Desktop Goose is settling into its "
+                    : "Desktop Goose is walking to its ") + nestType);
                 return;
             }
             if (nest.IsPresented)

@@ -75,6 +75,8 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         internal static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")]
+        private static extern bool IsZoomed(IntPtr window);
+        [DllImport("user32.dll")]
         internal static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")]
         internal static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
@@ -88,6 +90,8 @@ namespace ClassroomGoose
         private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr window, int property, out int value, int size);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr window, int property, out Rect value, int size);
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll")]
@@ -186,25 +190,36 @@ namespace ClassroomGoose
             return IntPtr.Zero;
         }
 
-        internal static bool IsFullScreen(int ownPid, IntPtr previewHost)
+        internal static IntPtr FullScreenWindow(int ownPid, IntPtr previewHost)
         {
             IntPtr window = GetForegroundWindow();
-            if (window == previewHost || !Visible(window)) return false;
+            if (window == previewHost || !Visible(window)) return IntPtr.Zero;
             int pid;
             GetWindowThreadProcessId(window, out pid);
-            if (pid == ownPid) return false;
+            if (pid == ownPid) return IntPtr.Zero;
             string type = ClassName(window);
             if (type == "Progman" || type == "WorkerW" || type == "Shell_TrayWnd" || type == "Shell_SecondaryTrayWnd")
-                return false;
+                return IntPtr.Zero;
             const int windowStyle = -16;
             const int caption = 0x00C00000;
-            if ((GetWindowLong(window, windowStyle) & caption) == caption)
-                return false;
+            if (IsZoomed(window) && (GetWindowLong(window, windowStyle) & caption) == caption)
+                return IntPtr.Zero;
             Rect windowRect;
-            if (!GetWindowRect(window, out windowRect)) return false;
-            Rectangle screen = Screen.FromRectangle(windowRect.Bounds).Bounds;
-            return windowRect.Left <= screen.Left + 1 && windowRect.Top <= screen.Top + 1 &&
-                   windowRect.Right >= screen.Right - 1 && windowRect.Bottom >= screen.Bottom - 1;
+            if (!GetWindowRect(window, out windowRect)) return IntPtr.Zero;
+            Rectangle screen = Screen.FromHandle(window).Bounds;
+            Rect frame;
+            const int extendedFrameBounds = 9;
+            if (FitsDisplay(windowRect, screen) ||
+                (DwmGetWindowAttribute(window, extendedFrameBounds, out frame, Marshal.SizeOf(typeof(Rect))) == 0 &&
+                 FitsDisplay(frame, screen))) return window;
+            return IntPtr.Zero;
+        }
+
+        private static bool FitsDisplay(Rect window, Rectangle screen)
+        {
+            const int tolerance = 2;
+            return Math.Abs(window.Left - screen.Left) <= tolerance && Math.Abs(window.Top - screen.Top) <= tolerance &&
+                   Math.Abs(window.Right - screen.Right) <= tolerance && Math.Abs(window.Bottom - screen.Bottom) <= tolerance;
         }
 
         internal static bool Visible(IntPtr window)

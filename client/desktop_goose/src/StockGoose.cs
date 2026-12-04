@@ -94,6 +94,8 @@ namespace ClassroomGoose
         private readonly DesktopWindow desktopWindow;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
+        private readonly int stockWander;
+        private readonly FieldInfo stockPauseDuration;
         private readonly string honkPath;
         private NotepadDelivery notepad;
         private bool audioOpen;
@@ -113,6 +115,10 @@ namespace ClassroomGoose
             honkPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
                 @"Assets\Sound\NotEmbedded\Honk1.mp3");
             classroomWalk = API.TaskDatabase.getTaskIndexByID(ClassroomWalk.Id);
+            stockWander = API.TaskDatabase.getTaskIndexByID("Wander");
+            stockPauseDuration = Assembly.GetEntryAssembly()
+                .GetType("GooseDesktop.Refactor.GooseTasks.Tasks.Wander+WanderTaskData", true)
+                .GetField("pauseDuration");
             draw = goose.render;
             goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
             // A walking goose can move off the pressed pixel before the button is released.
@@ -208,6 +214,13 @@ namespace ClassroomGoose
         private void RenderFrame(GooseEntity entity)
         {
             if (Frame != null) Frame();
+            if (shown && entity.currentTask == stockWander && entity.currentTaskData != null)
+            {
+                // The stock task draws a fresh 1–2 s pause when it reaches a waypoint.
+                // Only replace that fresh value, leaving the original pose and walk untouched.
+                float pause = (float)stockPauseDuration.GetValue(entity.currentTaskData);
+                if (pause >= 1f && pause <= 2f) stockPauseDuration.SetValue(entity.currentTaskData, 1f + 3f * pause);
+            }
             Point center = ScreenPoint(entity.rig.bodyCenter);
             Point beak = Beak;
             var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
