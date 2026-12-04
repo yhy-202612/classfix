@@ -161,6 +161,7 @@ namespace ClassroomGoose
                 typing = false;
                 UpdateContent(false);
                 reveal = Native.AnimationsEnabled() ? 0.08 : 1;
+                Opacity = reveal;
             }
             Place(keyboard);
             if (opening)
@@ -264,7 +265,7 @@ namespace ClassroomGoose
             else if (closing) FinishClosing();
             else
             {
-                reveal = 1;
+                reveal = Opacity = 1;
                 Place(keyboardBounds);
             }
         }
@@ -276,6 +277,7 @@ namespace ClassroomGoose
                 double duration = closing ? 140 : 185;
                 double t = Math.Min(1, revealClock.Elapsed.TotalMilliseconds / duration);
                 reveal = closing ? startReveal * (1 - t * t) : startReveal + (1 - startReveal) * GooseStyle.EaseOut(t);
+                Opacity = reveal;
                 if (t >= 1)
                 {
                     revealClock.Reset();

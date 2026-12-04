@@ -22,7 +22,8 @@ namespace ClassroomGoose
         private readonly NestWindow nest;
         private readonly ChatWindow chat;
         private readonly IKeyboardPane keyboard;
-        private FallbackKeyboard chatKeyboard;
+        private ChatKeyboard chatKeyboard;
+        private Rectangle chatKeyboardBounds;
         private bool keyboardEnabled;
         private bool chatKeyboardPending;
         private DeepSeek api;
@@ -221,17 +222,21 @@ namespace ClassroomGoose
             keyboard.Enable(keyboardEnabled && !editing);
             if (editing)
             {
-                if (chatKeyboard == null) chatKeyboard = new FallbackKeyboard("EveTech · 桌鹅键盘");
-                chatKeyboard.Present(chat.Handle, chat);
-                chat.Place(chatKeyboard.Bounds);
+                if (chatKeyboard == null) chatKeyboard = new ChatKeyboard();
+                chatKeyboardBounds = FallbackKeyboard.BoundsFor(chat.Handle);
+                chatKeyboard.Update(chatKeyboardBounds);
+                chat.Place(chatKeyboardBounds);
             }
-            else if (chatKeyboard != null && chatKeyboard.Visible)
-                chatKeyboard.ResetAndHide();
+            else if (chatKeyboard != null && !chatKeyboardBounds.IsEmpty)
+            {
+                chatKeyboardBounds = Rectangle.Empty;
+                chatKeyboard.Update(chatKeyboardBounds);
+            }
         }
 
         private Rectangle KeyboardBounds
         {
-            get { return chatKeyboard != null && chatKeyboard.Visible ? chatKeyboard.Bounds : keyboard.Bounds; }
+            get { return chatKeyboardBounds.IsEmpty ? keyboard.Bounds : chatKeyboardBounds; }
         }
 
         private void ApplyPolicy()

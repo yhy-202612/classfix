@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace ClassroomGoose
@@ -68,17 +69,20 @@ namespace ClassroomGoose
             }
         }
 
-        internal void Present(IntPtr editor, Form owner = null)
+        internal static Rectangle BoundsFor(IntPtr editor)
         {
             Rectangle area = Screen.FromHandle(editor).WorkingArea;
             int width = Math.Min(area.Width, 960);
             int height = Math.Min(248, area.Height / 3);
-            Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - height, width, height);
-            if (!Visible)
-            {
-                if (owner == null) Show();
-                else Show(owner);
-            }
+            return new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - height, width, height);
+        }
+
+        internal void Present(IntPtr editor) { Present(BoundsFor(editor)); }
+
+        internal void Present(Rectangle bounds)
+        {
+            Bounds = bounds;
+            if (!Visible) Show();
         }
 
         internal void ResetAndHide()
@@ -158,6 +162,69 @@ namespace ClassroomGoose
             uint flags = key == Keys.Left ? 1u : 0u;
             if (up) flags |= 2u;
             keybd_event((byte)key, 0, flags, UIntPtr.Zero);
+        }
+    }
+
+    // WinForms can set focus within its own thread even when a window is non-activating.
+    // Keeping the keyboard on a different UI thread preserves focus in the Goose editor.
+    internal sealed class ChatKeyboard : IDisposable
+    {
+        private readonly object gate = new object();
+        private Rectangle requested;
+        private Control dispatcher;
+        private MethodInvoker updateWindow;
+        private bool closed;
+
+        internal ChatKeyboard()
+        {
+            var worker = new Thread(Run) { IsBackground = true, Name = "EveTech Goose keyboard" };
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
+        }
+
+        internal void Update(Rectangle bounds)
+        {
+            lock (gate)
+            {
+                if (closed || requested == bounds) return;
+                requested = bounds;
+                if (dispatcher != null) dispatcher.BeginInvoke(updateWindow);
+            }
+        }
+
+        private void Run()
+        {
+            using (var keyboard = new FallbackKeyboard("EveTech · 桌鹅键盘"))
+            using (var queue = new Control())
+            {
+                MethodInvoker apply = delegate
+                {
+                    Rectangle bounds;
+                    lock (gate) bounds = requested;
+                    if (bounds.IsEmpty) keyboard.ResetAndHide();
+                    else keyboard.Present(bounds);
+                };
+                lock (gate)
+                {
+                    if (closed) return;
+                    dispatcher = queue;
+                    updateWindow = apply;
+                    var handle = queue.Handle;
+                    queue.BeginInvoke(apply);
+                }
+                Application.Run();
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                closed = true;
+                if (dispatcher == null) return;
+                dispatcher.BeginInvoke(new MethodInvoker(Application.ExitThread));
+                dispatcher = null;
+            }
         }
     }
 }
