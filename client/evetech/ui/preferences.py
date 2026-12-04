@@ -132,15 +132,15 @@ class SettingsPage(Page):
 
         self.goose_panel, content = panel()
         apply_goose_theme(self.goose_panel)
-        content.addWidget(label("Desktop Pet", "heading"))
-        self.goose_enabled = QCheckBox("Enable Desktop Goose")
+        content.addWidget(label("桌宠", "heading"))
+        self.goose_enabled = QCheckBox("启用桌鹅")
         self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")
-        self.goose_weekends = QCheckBox("Use the school schedule on weekends")
+        self.goose_weekends = QCheckBox("周末也按课程表外出")
         self.goose_weekends.setChecked(settings.get("desktop_goose_weekends") == "1")
-        self.goose_debug = QCheckBox("Debug mode: ignore the school schedule")
+        self.goose_debug = QCheckBox("调试模式：忽略课程表")
         self.goose_debug.setChecked(settings.get("desktop_goose_debug_always_show") == "1")
-        self.goose_debug.setToolTip("Lets the goose roam at any time. During PowerPoint slideshows it rests in its nest.")
-        self.touch_keyboard = QCheckBox("Show the touch keyboard when editing text")
+        self.goose_debug.setToolTip("让桌鹅随时走动；PowerPoint 放映时会回窝休息。")
+        self.touch_keyboard = QCheckBox("编辑文字时弹出触摸键盘")
         self.touch_keyboard.setChecked(settings.get("touch_keyboard_enabled") == "1")
         content.addWidget(self.goose_enabled)
         content.addWidget(self.goose_weekends)
@@ -149,26 +149,26 @@ class SettingsPage(Page):
         row = horizontal()
         self.goose_folder = QLineEdit(settings.get("desktop_goose_folder", ""))
         self.goose_folder.setReadOnly(True)
-        self.goose_folder.setPlaceholderText("Extracted Desktop Goose v0.31 folder")
+        self.goose_folder.setPlaceholderText("解压后的 Desktop Goose v0.31 文件夹")
         row.addWidget(self.goose_folder, 1)
-        row.addWidget(button("Choose folder…", self.choose_goose))
+        row.addWidget(button("选择文件夹…", self.choose_goose))
         content.addLayout(row)
         actions = horizontal()
-        self.goose_download = button("Download && Set Up", self.download_goose, "primary")
-        self.goose_import = button("Import Goose ZIP…", self.import_goose, "link")
+        self.goose_download = button("下载并配置", self.download_goose, "primary")
+        self.goose_import = button("导入桌鹅 ZIP…", self.import_goose, "link")
         actions.addWidget(self.goose_download)
         actions.addWidget(self.goose_import)
         content.addLayout(actions)
         actions = horizontal()
-        actions.addWidget(button("Official itch.io page", lambda: QDesktopServices.openUrl(QUrl(GOOSE_PAGE)), "link"))
-        actions.addWidget(button("Configure DeepSeek…", self.use_deepseek, "link"))
+        actions.addWidget(button("官方 itch.io 页面", lambda: QDesktopServices.openUrl(QUrl(GOOSE_PAGE)), "link"))
+        actions.addWidget(button("配置 DeepSeek…", self.use_deepseek, "link"))
         actions.addStretch()
-        actions.addWidget(button("Save Settings", self.save_goose))
+        actions.addWidget(button("保存设置", self.save_goose))
         content.addLayout(actions)
-        self.goose_preview = QPushButton("Preview Goose")
-        self.goose_preview.setToolTip("Show the goose on this display for 30 seconds, even outside school hours.")
+        self.goose_preview = QPushButton("预览桌鹅")
+        self.goose_preview.setToolTip("在当前显示器上显示桌鹅 30 秒，不受课程表限制。")
         content.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.goose_status = label("Ask Goose uses your Ollama selection or DeepSeek key from AI settings.", "muted")
+        self.goose_status = label("问桌鹅会使用「AI 设置」里的 Ollama 模型或 DeepSeek 密钥。", "muted")
         self.goose_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content.addWidget(self.goose_status)
         self.body.addWidget(self.goose_panel)
@@ -597,32 +597,32 @@ class SettingsPage(Page):
             self.path.setText(file)
 
     def choose_goose(self):
-        folder = QFileDialog.getExistingDirectory(self, "Choose the extracted Desktop Goose v0.31 folder",
+        folder = QFileDialog.getExistingDirectory(self, "选择解压后的 Desktop Goose v0.31 文件夹",
                                                    self.goose_folder.text(),
                                                    QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog)
         if not folder:
             return
         folder = resolve_goose_folder(folder)
         if not folder:
-            self.goose_status.setText("Choose the fully extracted, official Windows Desktop Goose v0.31 folder.")
+            self.goose_status.setText("请选择完整解压的官方 Windows Desktop Goose v0.31 文件夹。")
             return
         self.goose_folder.setText(folder)
         self.goose_enabled.setChecked(True)
-        self.goose_status.setText("Desktop Goose v0.31 was found. Click Save Settings to enable it.")
+        self.goose_status.setText("已找到 Desktop Goose v0.31，点「保存设置」启用。")
 
     def download_goose(self):
         self.setup_goose()
 
     def import_goose(self):
-        archive, _ = QFileDialog.getOpenFileName(self, "Choose the official Desktop Goose Windows ZIP",
-                                                  "", "ZIP archives (*.zip)")
+        archive, _ = QFileDialog.getOpenFileName(self, "选择官方 Desktop Goose Windows ZIP",
+                                                  "", "ZIP 压缩包 (*.zip)")
         if archive:
             self.setup_goose(archive)
 
     def setup_goose(self, archive=None):
         self.goose_download.setEnabled(False)
         self.goose_import.setEnabled(False)
-        self.goose_status.setText("Checking the original ZIP…" if archive else "Downloading Desktop Goose from itch.io…")
+        self.goose_status.setText("正在校验原始 ZIP…" if archive else "正在从 itch.io 下载桌鹅…")
 
         def operation():
             try:
@@ -639,20 +639,20 @@ class SettingsPage(Page):
                 return
             values = {"desktop_goose_folder": folder, "desktop_goose_enabled": "1"}
             if not self.save_values(values):
-                self.goose_status.setText("Desktop Goose was downloaded, but EveTech could not save its settings.")
+                self.goose_status.setText("桌鹅已下载，但 EveTech 保存设置失败。")
                 return
             self.values.update(values)
             self.goose_folder.setText(folder)
             self.goose_enabled.setChecked(True)
-            self.goose_status.setText("Desktop Goose is installed. Click Preview Goose to try it.")
+            self.goose_status.setText("桌鹅已安装，点「预览桌鹅」试试。")
             if self.on_runtime_changed:
                 self.on_runtime_changed(values)
 
-        run_job(operation, finished, lambda name: finished(("", "Desktop Goose setup failed (" + name + ").")))
+        run_job(operation, finished, lambda name: finished(("", "桌鹅配置失败（" + name + "）。")))
 
     def use_deepseek(self):
-        key, accepted = QInputDialog.getText(self, "DeepSeek for Desktop Goose",
-                                             "DeepSeek API key (this session only)",
+        key, accepted = QInputDialog.getText(self, "为桌鹅配置 DeepSeek",
+                                             "DeepSeek API 密钥（仅本次会话）",
                                              QLineEdit.EchoMode.Password, self.secret.text())
         if not accepted:
             return
@@ -660,7 +660,7 @@ class SettingsPage(Page):
         self.url.setText(DEEPSEEK_URL)
         self.model.setText(DEEPSEEK_MODEL)
         self.secret.setText(key)
-        self.goose_status.setText("Click Save Settings to apply your DeepSeek configuration.")
+        self.goose_status.setText("点「保存设置」应用 DeepSeek 配置。")
 
     def save_goose(self):
         self.save(from_desktop_pet=True)
@@ -779,13 +779,13 @@ class SettingsPage(Page):
             return
         apply_theme(self.app, values["theme"] == "dark")
         self.refresh_on_open()
-        self.goose_status.setText("Desktop pet settings saved.")
+        self.goose_status.setText("桌宠设置已保存。")
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         startup_saved = set_startup(self.startup.isChecked())
         if from_desktop_pet:
             if not startup_saved:
-                self.message.setText("Settings saved. The Windows startup shortcut could not be updated.")
+                self.message.setText("设置已保存，但开机自启快捷方式更新失败。")
         else:
             self.message.setText("设置已保存。" if startup_saved else "设置已保存，但开机自启快捷方式更新失败。")
         return True
