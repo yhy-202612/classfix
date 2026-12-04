@@ -9,7 +9,7 @@ import time
 
 import psutil
 from PIL import ImageGrab
-from pywinauto import Desktop
+from pywinauto import Desktop, mouse
 from pywinauto import keyboard as keys_input
 import win32api
 import win32con
@@ -31,9 +31,9 @@ def click_pet(pid, before):
     def click():
         frame = visible_goose(pid, before)
         if frame:
-            win32api.SetCursorPos(frame[2])
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            mouse.move(coords=frame[2])
+            time.sleep(.075)
+            mouse.click(coords=frame[2])
         return bubble()
 
     result = wait_for(click, 12)
@@ -126,6 +126,7 @@ def run(exe):
         window.set_focus()
         window.maximize()
         control(window, "设置").click_input()
+        window.set_focus()
         preview = scroll_to_button(window, "预览桌鹅")
         assert wait_for(lambda: control(window, "Desktop Goose is paused. Clear Pause Desktop Goose in the tray.")
                         or control(window, "Outside the school schedule. Use Preview Goose to see it for 30 seconds.")
