@@ -68,13 +68,17 @@ namespace ClassroomGoose
             }
         }
 
-        internal void Present(IntPtr editor)
+        internal void Present(IntPtr editor, Form owner = null)
         {
             Rectangle area = Screen.FromHandle(editor).WorkingArea;
             int width = Math.Min(area.Width, 960);
             int height = Math.Min(248, area.Height / 3);
             Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - height, width, height);
-            if (!Visible) Show();
+            if (!Visible)
+            {
+                if (owner == null) Show();
+                else Show(owner);
+            }
         }
 
         internal void ResetAndHide()

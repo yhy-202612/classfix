@@ -222,7 +222,7 @@ namespace ClassroomGoose
             if (editing)
             {
                 if (chatKeyboard == null) chatKeyboard = new FallbackKeyboard("EveTech · 桌鹅键盘");
-                chatKeyboard.Present(chat.Handle);
+                chatKeyboard.Present(chat.Handle, chat);
                 chat.Place(chatKeyboard.Bounds);
             }
             else if (chatKeyboard != null && chatKeyboard.Visible)

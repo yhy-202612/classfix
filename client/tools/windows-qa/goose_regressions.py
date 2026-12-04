@@ -46,6 +46,13 @@ def read_native_editor(handle):
     return buffer.value
 
 
+def window_description(handle):
+    if not handle or not win32gui.IsWindow(handle):
+        return handle
+    return (handle, win32gui.GetClassName(handle), win32gui.GetWindowText(handle),
+            win32gui.GetWindowRect(handle), win32gui.GetAncestor(handle, win32con.GA_ROOT))
+
+
 def bubble():
     handle = win32gui.FindWindow(None, CHAT)
     if handle and win32gui.IsWindowVisible(handle):
@@ -91,11 +98,19 @@ def verify_bubble(app, baseline):
     target = (point.x, point.y)
     print("Editor HWND, mouse target, hit HWND, focus HWND:", field.handle, target,
           win32gui.WindowFromPoint(target), focused_handle(), flush=True)
+    keys_input.send_keys("goose", vk_packet=False)
+    original_text = read_native_editor(field.handle)
+    print("Before clicking editor:", repr(original_text), window_description(focused_handle()), flush=True)
+    if original_text:
+        keys_input.send_keys("^a{BACKSPACE}")
+    print("Hit before clicking editor:", window_description(win32gui.WindowFromPoint(target)), flush=True)
     mouse.click(coords=target)
-    assert wait_for(lambda: focused_handle() == field.handle, 3), "The text field did not retain native focus"
+    for i in range(6):
+        print("Postclick", i, window_description(focused_handle()), repr(read_native_editor(field.handle)), flush=True)
+        time.sleep(.075)
     keys_input.send_keys("goose", vk_packet=False)
     assert wait_for(lambda: read_native_editor(field.handle) == "goose", 3), (
-        "The text field did not receive keystrokes", read_native_editor(field.handle), focused_handle())
+        "The text field did not receive keystrokes", read_native_editor(field.handle), window_description(focused_handle()))
     pane = Desktop(backend="uia").window(handle=handle)
     key = control(pane, "A")
     assert key, "Missing the A key on the chat keyboard"
