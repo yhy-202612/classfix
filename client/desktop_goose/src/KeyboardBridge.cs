@@ -13,7 +13,6 @@ namespace ClassroomGoose
     internal interface IKeyboardPane : IDisposable
     {
         void Enable(bool value);
-        void EditorFocused(IntPtr window);
         Rectangle Bounds { get; }
     }
 
@@ -41,7 +40,6 @@ namespace ClassroomGoose
     {
         public string action;
         public bool value;
-        public long window;
     }
 #pragma warning restore 0649
 
@@ -63,7 +61,6 @@ namespace ClassroomGoose
         private Rectangle boundsValue;
         private volatile bool stopping;
         private bool wanted;
-        private IntPtr focusedEditor;
 
         internal RemoteKeyboard()
         {
@@ -94,23 +91,6 @@ namespace ClassroomGoose
                 catch (IOException) { }
                 catch (ObjectDisposedException) { }
             }
-        }
-
-        public void EditorFocused(IntPtr window)
-        {
-            lock (gate)
-            {
-                focusedEditor = window;
-                SendEditor();
-            }
-        }
-
-        private void SendEditor()
-        {
-            if (output == null) return;
-            try { output.WriteLine(json.Serialize(new { action = "editor", window = focusedEditor.ToInt64() })); }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
         }
 
         public void Dispose()
@@ -166,7 +146,6 @@ namespace ClassroomGoose
                         try { output.WriteLine(wanted ? EnableTrue : EnableFalse); }
                         catch (IOException) { }
                         catch (ObjectDisposedException) { }
-                        if (focusedEditor != IntPtr.Zero) SendEditor();
                     }
                     ReadBounds();
                     return;

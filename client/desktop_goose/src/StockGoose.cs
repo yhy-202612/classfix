@@ -187,6 +187,9 @@ namespace ClassroomGoose
             allowClicks = value;
             desktopWindow.ChatOpen = !value;
             if (!value) SetClickThrough(true);
+            // WS_EX_TRANSPARENT controls hit testing, but a disabled overlay also
+            // cannot become the foreground window while the user edits the chat.
+            form.Enabled = value;
         }
 
         private void RenderFrame(GooseEntity entity)
@@ -210,7 +213,12 @@ namespace ClassroomGoose
 
         private void Click(object sender, MouseEventArgs e)
         {
-            if (allowClicks && shown && !clickThrough && e.Button == MouseButtons.Left && Tapped != null) Tapped(Beak);
+            if (!allowClicks || !shown || clickThrough || e.Button != MouseButtons.Left) return;
+            Point beak = Beak;
+            form.BeginInvoke(new MethodInvoker(delegate
+            {
+                if (allowClicks && shown && Tapped != null) Tapped(beak);
+            }));
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet)
@@ -299,6 +307,11 @@ namespace ClassroomGoose
 
             protected override void WndProc(ref Message message)
             {
+                if (message.Msg == 0x0021) // WM_MOUSEACTIVATE
+                {
+                    message.Result = new IntPtr(3); // MA_NOACTIVATE
+                    return;
+                }
                 if (ChatOpen && message.Msg == Native.WindowPositionChanging && message.LParam != IntPtr.Zero)
                     Native.KeepWindowBehindChat(message.LParam);
                 base.WndProc(ref message);
