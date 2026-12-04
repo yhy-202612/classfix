@@ -86,7 +86,15 @@ need("按进程名找 osk 窗口兜底", "OskWindowByProcess" in cs)
 need("Update 实现接口方法", "public Rectangle Update()" in cs)
 need("RemoteKeyboard 有 Update", "public Rectangle Update()" in bridge)
 
-total = 32
+# 9) r13：Update 必须在 TouchKeyboard 上实现并转发到 InputPane；osk 窗口用 Refresh + EnumWindows 兜底
+need("TouchKeyboard 转发 Update 到 pane", "pane == null ? Rectangle.Empty : pane.Update()" in cs, "Update 写进 InputPane 时会 CS0535")
+need("ControlPane 暴露 sharedPane", "sharedPane = pane;" in cs)
+need("诊断字段在 InputPane 上", "internal string Source = \"none\";" in cs)
+need("OskWindowByProcess 先 Refresh", "p.Refresh();" in cs)
+need("EnumWindows 按 pid 兜底", "WindowByPid" in cs and "Native.EnumWindows" in cs)
+need("Native 声明 EnumWindows", "internal static extern bool EnumWindows" in read(ROOT / "desktop_goose" / "src" / "Native.cs"))
+
+total = 38
 print("")
 print("%d/%d 通过" % (total - len(failures), total))
 sys.exit(1 if failures else 0)
