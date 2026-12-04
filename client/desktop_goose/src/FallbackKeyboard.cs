@@ -8,6 +8,11 @@ namespace ClassroomGoose
     // Keystrokes use the active Windows input layout and IME. The keyboard never takes focus.
     internal sealed class FallbackKeyboard : Form
     {
+        private sealed class KeyButton : Button
+        {
+            internal KeyButton() { SetStyle(ControlStyles.Selectable, false); }
+        }
+
         private readonly Button shiftButton;
         private bool shifted;
 
@@ -124,7 +129,7 @@ namespace ClassroomGoose
 
         private static Button AddButton(TableLayoutPanel row, string label)
         {
-            var button = new Button
+            var button = new KeyButton
             {
                 Text = label, AccessibleName = label, Dock = DockStyle.Fill,
                 Margin = new Padding(2), TabStop = false, FlatStyle = FlatStyle.Flat,

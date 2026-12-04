@@ -1,5 +1,6 @@
 """Exercise real clicks on stock Goose, the x64 keyboard bridge and slideshow transitions."""
 import ctypes
+from ctypes import wintypes
 import hashlib
 from pathlib import Path
 import subprocess
@@ -20,6 +21,29 @@ from preview import control, current_app, report, scroll_to_button, stock_exe_sh
 
 CHAT = "EveTech · Ask Goose"
 CHAT_KEYBOARD = "EveTech · 桌鹅键盘"
+
+
+class GuiThreadInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("active", wintypes.HWND), ("focus", wintypes.HWND),
+                ("capture", wintypes.HWND), ("menu", wintypes.HWND),
+                ("move", wintypes.HWND), ("caret", wintypes.HWND), ("caret_rect", wintypes.RECT)]
+
+
+def focused_handle():
+    info = GuiThreadInfo()
+    info.size = ctypes.sizeof(info)
+    if ctypes.windll.user32.GetGUIThreadInfo(0, ctypes.byref(info)):
+        return info.focus
+
+
+def read_native_editor(handle):
+    message = ctypes.windll.user32.SendMessageW
+    message.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    message.restype = ctypes.c_ssize_t
+    buffer = ctypes.create_unicode_buffer(120)
+    message(handle, win32con.WM_GETTEXT, len(buffer), ctypes.addressof(buffer))
+    return buffer.value
 
 
 def bubble():
@@ -61,15 +85,23 @@ def verify_bubble(app, baseline):
     assert handle, "The chat keyboard did not open"
     assert wait_for(lambda: win32gui.GetWindowRect(chat.handle)[3] <=
                     win32gui.GetWindowRect(handle)[1], 4), (win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
+    time.sleep(.25)
     field = chat.child_window(control_type="Edit", title="Question").wrapper_object()
-    field.click_input()
-    keys_input.send_keys("goose")
-    assert wait_for(lambda: field.get_value() == "goose", 3), "The text field did not receive keystrokes"
+    point = field.rectangle().mid_point()
+    target = (point.x, point.y)
+    print("Editor HWND, mouse target, hit HWND, focus HWND:", field.handle, target,
+          win32gui.WindowFromPoint(target), focused_handle(), flush=True)
+    mouse.click(coords=target)
+    assert wait_for(lambda: focused_handle() == field.handle, 3), "The text field did not retain native focus"
+    keys_input.send_keys("goose", vk_packet=False)
+    assert wait_for(lambda: read_native_editor(field.handle) == "goose", 3), (
+        "The text field did not receive keystrokes", read_native_editor(field.handle), focused_handle())
     pane = Desktop(backend="uia").window(handle=handle)
     key = control(pane, "A")
     assert key, "Missing the A key on the chat keyboard"
     key.click_input()
-    assert wait_for(lambda: field.get_value() == "goosea", 4), "The virtual key did not reach the field"
+    assert wait_for(lambda: read_native_editor(field.handle) == "goosea", 4), (
+        "The virtual key did not reach the field", read_native_editor(field.handle), focused_handle())
     assert win32gui.GetForegroundWindow() == chat.handle and keyboard_handle(), "The virtual keyboard took focus"
     print("A real click opened the goose editor. Physical and virtual keystrokes both reached it.", flush=True)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard.png")
@@ -181,11 +213,7 @@ def run(exe):
     except Exception:
         foreground = win32gui.GetForegroundWindow()
         print("QA foreground:", foreground, win32gui.GetWindowText(foreground), flush=True)
-        try:
-            window_thread = ctypes.windll.user32.GetWindowThreadProcessId(foreground, None)
-            print("QA GUI focus:", win32gui.GetGUIThreadInfo(window_thread), flush=True)
-        except (AttributeError, OSError):
-            pass
+        print("QA GUI focus:", focused_handle(), flush=True)
         print("QA app processes:", [(p.pid, p.name()) for p in psutil.Process(app.pid).children(recursive=True)][:30], flush=True)
         bridge_log = Path(tempfile.gettempdir()) / "evetech-keyboard-bridge.log"
         if bridge_log.is_file():
