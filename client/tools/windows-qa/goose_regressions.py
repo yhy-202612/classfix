@@ -146,6 +146,10 @@ def verify_fullscreen_nest(settings, powerpoint):
     klass.lpfnWndProc = win32gui.DefWindowProc
     klass.hbrBackground = win32gui.CreateSolidBrush(win32api.RGB(26, 34, 45))
     atom = win32gui.RegisterClass(klass)
+    def fixture_is_active(handle):
+        win32gui.PumpWaitingMessages()
+        return win32gui.GetForegroundWindow() == handle
+
     try:
         display = win32api.GetMonitorInfo(win32api.MonitorFromPoint((0, 0)))["Monitor"]
         handle = win32gui.CreateWindow(atom, "QA full-screen window", win32con.WS_POPUP,
@@ -156,8 +160,10 @@ def verify_fullscreen_nest(settings, powerpoint):
                                   win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
             win32gui.UpdateWindow(handle)
             if not powerpoint:
+                win32gui.PumpWaitingMessages()
                 mouse.click(coords=((display[0] + display[2]) // 2, (display[1] + display[3]) // 2))
-                assert wait_for(lambda: win32gui.GetForegroundWindow() == handle, 3), "Full-screen fixture did not activate"
+                assert wait_for(lambda: fixture_is_active(handle), 4), (
+                    "Full-screen fixture did not activate", window_description(win32gui.GetForegroundWindow()))
             nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
             assert nest and win32gui.IsWindowVisible(nest)
             kind = "PowerPoint" if powerpoint else "full-screen"
@@ -173,7 +179,7 @@ def verify_fullscreen_nest(settings, powerpoint):
         assert not control(settings, "Desktop Goose preview is active for 30 seconds."), "Stale preview resumed"
         print(f"The {kind} window opened the nest on its display. Exit restored normal schedule behavior.", flush=True)
     finally:
-        win32gui.UnregisterClass("screenClass", instance)
+        win32gui.UnregisterClass(klass.lpszClassName, instance)
 
 
 def verify_wander_pause(app, goose):
