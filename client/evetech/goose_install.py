@@ -49,6 +49,12 @@ def prepare_classroom_goose(original, mod):
         (root / audio.parent).mkdir(parents=True, exist_ok=True)
         pairs = [(original / name, root / name) for name in (*_STOCK_FILES, audio)]
         pairs.append((mod, mod_folder / "EveTechGooseMod.dll"))
+        # 官方 GooseDesktop 是 32 位，Mod 里的触摸键盘逻辑起不了 64 位 osk/TabTip，
+        # 必须由同目录的 x64 EveTechGoose.exe 代跑键盘。helper 缺失时只退化为没有键盘兜底，
+        # 不要让整个桌鹅装不起来（旧版本升级上来的目录可能还没有这个文件）。
+        helper = mod.with_name("EveTechGoose.exe")
+        if helper.is_file():
+            pairs.append((helper, root / "EveTechGoose.exe"))
         for source, target in pairs:
             target.write_bytes(source.read_bytes())
         if not original_goose_available(root):
