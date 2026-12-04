@@ -26,6 +26,8 @@ namespace ClassroomGoose
         }
     }
 
+    // 字段由 JavaScriptSerializer 反序列化赋值，编译器看不到写入点（CS0649）。
+#pragma warning disable 0649
     internal sealed class BoundsMessage
     {
         public string kind;
@@ -34,6 +36,7 @@ namespace ClassroomGoose
         public int r;
         public int b;
     }
+#pragma warning restore 0649
 
     // 官方 GooseDesktop 是 32 位，我们加载在它里面的 mod 也是 32 位：
     // System32\osk.exe 会被 WOW64 重定向、TabTip 只在 64 位 Common Files、InputPane 是 64 位 COM。
@@ -42,40 +45,31 @@ namespace ClassroomGoose
     internal sealed class RemoteKeyboard : IKeyboardPane
     {
         private const string Prefix = "EveTechKeyboard-";
+        private const string EnableTrue = "{\"action\":\"enable\",\"value\":true}";
+        private const string EnableFalse = "{\"action\":\"enable\",\"value\":false}";
+        private const string Stop = "{\"action\":\"stop\"}";
         private readonly object gate = new object();
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 4096 };
         private NamedPipeClientStream pipe;
         private StreamReader input;
         private StreamWriter output;
-        private Thread reader;
         private Rectangle boundsValue;
         private volatile bool stopping;
+        private volatile bool ready;
+        private bool wanted;
 
         internal RemoteKeyboard()
         {
             string name = Prefix + Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            try
+            Spawn(name);
+            // 连接放到后台线程：GooseApplication 的构造跑在 UI 线程上，
+            // 同步 Connect(5000) 会把桌鹅卡住 5 秒（CF-191 的现场问题）。
+            var connect = new Thread(delegate() { Connect(name); })
             {
-                var info = new ProcessStartInfo(HostPath(), "--keyboard \"" + name + "\"");
-                info.UseShellExecute = false;
-                info.CreateNoWindow = true;
-                info.WindowStyle = ProcessWindowStyle.Hidden;
-                using (Process helper = Process.Start(info)) { }
-            }
-            catch (System.ComponentModel.Win32Exception) { }
-            catch (InvalidOperationException) { }
-
-            try
-            {
-                pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-                pipe.Connect(5000);
-                input = new StreamReader(pipe, Encoding.UTF8, false, 1024, true);
-                output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true };
-                reader = new Thread(ReadBounds) { IsBackground = true, Name = "EveTech keyboard bounds" };
-                reader.Start();
-            }
-            catch (TimeoutException) { }
-            catch (IOException) { }
+                IsBackground = true,
+                Name = "EveTech keyboard bridge"
+            };
+            connect.Start();
         }
 
         public Rectangle Bounds
@@ -85,7 +79,14 @@ namespace ClassroomGoose
 
         public void Enable(bool value)
         {
-            Send(value ? "{\"action\":\"enable\",\"value\":true}" : "{\"action\":\"enable\",\"value\":false}");
+            lock (gate)
+            {
+                wanted = value;
+                if (output == null) return;
+                try { output.WriteLine(value ? EnableTrue : EnableFalse); }
+                catch (IOException) { }
+                catch (ObjectDisposedException) { }
+            }
         }
 
         // 焦点跟随由 helper 自己的 WatchFocus 线程负责，这一侧不需要做任何事。
@@ -94,35 +95,83 @@ namespace ClassroomGoose
         public void Dispose()
         {
             stopping = true;
-            Send("{\"action\":\"stop\"}");
             lock (gate)
             {
+                if (output != null)
+                {
+                    try { output.WriteLine(Stop); }
+                    catch (IOException) { }
+                    catch (ObjectDisposedException) { }
+                }
                 try { if (pipe != null) pipe.Dispose(); }
                 catch (IOException) { }
                 catch (ObjectDisposedException) { }
                 pipe = null;
                 input = null;
                 output = null;
+                ready = false;
             }
         }
 
-        private void Send(string line)
+        private static void Spawn(string name)
         {
-            lock (gate)
+            string host = HostPath();
+            try
             {
-                if (output == null) return;
-                try { output.WriteLine(line); }
+                var info = new ProcessStartInfo(host, "--keyboard \"" + name + "\"");
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                info.WindowStyle = ProcessWindowStyle.Hidden;
+                using (Process helper = Process.Start(info)) { }
+            }
+            catch (System.ComponentModel.Win32Exception error) { Log("spawn " + host + " failed: " + error.Message); }
+            catch (InvalidOperationException error) { Log("spawn " + host + " failed: " + error.Message); }
+        }
+
+        private void Connect(string name)
+        {
+            for (int attempt = 0; attempt < 6 && !stopping; attempt++)
+            {
+                NamedPipeClientStream client = null;
+                try
+                {
+                    client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+                    client.Connect(2000);
+                    lock (gate)
+                    {
+                        if (stopping) { client.Dispose(); return; }
+                        pipe = client;
+                        input = new StreamReader(client, Encoding.UTF8, false, 1024, true);
+                        output = new StreamWriter(client, new UTF8Encoding(false), 1024, true) { AutoFlush = true };
+                        ready = true;
+                        try { output.WriteLine(wanted ? EnableTrue : EnableFalse); }
+                        catch (IOException) { }
+                        catch (ObjectDisposedException) { }
+                    }
+                    ReadBounds();
+                    return;
+                }
+                catch (TimeoutException) { }
                 catch (IOException) { }
                 catch (ObjectDisposedException) { }
+                if (client != null)
+                {
+                    try { client.Dispose(); }
+                    catch (IOException) { }
+                }
+                Thread.Sleep(300);
             }
+            if (!stopping) Log("keyboard bridge " + name + " not reachable");
         }
 
         private void ReadBounds()
         {
+            StreamReader stream;
+            lock (gate) stream = input;
             try
             {
                 string line;
-                while (!stopping && input != null && (line = input.ReadLine()) != null)
+                while (!stopping && stream != null && (line = stream.ReadLine()) != null)
                 {
                     if (line.IndexOf("bounds", StringComparison.Ordinal) < 0) continue;
                     BoundsMessage message;
@@ -142,15 +191,32 @@ namespace ClassroomGoose
 
         private static string HostPath()
         {
+            string fromEnv = Environment.GetEnvironmentVariable("EVETECH_GOOSE_HELPER");
+            if (!String.IsNullOrEmpty(fromEnv) && File.Exists(fromEnv)) return fromEnv;
             string exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EveTechGoose.exe");
             if (File.Exists(exe)) return exe;
             try
             {
                 string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-                if (!String.IsNullOrEmpty(dir)) return Path.Combine(dir, "EveTechGoose.exe");
+                if (!String.IsNullOrEmpty(dir))
+                {
+                    string sibling = Path.Combine(dir, "EveTechGoose.exe");
+                    if (File.Exists(sibling)) return sibling;
+                }
             }
             catch (ArgumentException) { }
             return exe;
+        }
+
+        private static void Log(string message)
+        {
+            try
+            {
+                string path = Path.Combine(Path.GetTempPath(), "evetech-keyboard-bridge.log");
+                File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }
