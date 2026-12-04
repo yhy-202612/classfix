@@ -292,6 +292,8 @@ namespace ClassroomGoose
         // osk 的启动放到线程池 + 只记 pid：ShellExecute 在 UI 线程上会泵消息、重入 90ms 的 Timer tick，
         // 实测曾造成每 tick 拉起一个 osk（1.3 个/秒）并触发 0xc00000fd 栈溢出。
         private volatile int oskPid;
+        // 自己启动的 osk 进程句柄：关闭与取窗口都靠它，不依赖 pid 存活判断或窗口类名。
+        private Process oskProcess;
         private volatile bool oskStarting;
         private volatile bool oskStarted;
         private volatile bool oskCancelled;
@@ -341,7 +343,9 @@ namespace ClassroomGoose
             if (visible && owner != Native.GetForegroundWindow()) return;
             // 启动期宽限的另一半：键盘还没起来时，焦点被启动过程短暂抢走后会先来一条「隐藏」请求，
             // 若照单执行就是「刚启动就被取消」。真正关设置仍由 Enable(false)/Dispose 兜底。
-            if (!visible && oskPid == 0 && (DateTime.UtcNow - changedAt).TotalMilliseconds < 8000) return;
+            // 只在「还没真正启动成功」时宽限：一旦持有进程对象，隐藏请求必须立刻执行，
+            // 否则 osk 抢走前台后用户根本无法关掉它（CF-193）。
+            if (!visible && oskPid == 0 && oskProcess == null && (DateTime.UtcNow - changedAt).TotalMilliseconds < 8000) return;
             if (Pending && editor == owner && visible == show) return;
             editor = owner;
             show = visible;
@@ -356,23 +360,32 @@ namespace ClassroomGoose
         internal Rectangle Update()
         {
             IntPtr legacy = Native.FindWindow("IPTip_Main_Window", null);
-            IntPtr osk = Native.FindWindow("OSKMainClass", null);
+            // 自己启动的 osk 用进程句柄定位主窗口：FindWindow 按类名在部分机器/时序下取不到，
+            // oskBounds 一旦恒空，pid 认领与关闭链路就一起失效（CF-193：能弹但关不掉、bounds 恒 0）。
+            IntPtr osk = IntPtr.Zero;
+            Process owned = oskProcess;
+            if (owned != null)
+            {
+                try
+                {
+                    owned.Refresh();
+                    if (owned.HasExited)
+                    {
+                        oskProcess = null;
+                        oskPid = 0;
+                        owned.Dispose();
+                    }
+                    else
+                    {
+                        osk = owned.MainWindowHandle;
+                        if (oskPid == 0) oskPid = owned.Id;
+                    }
+                }
+                catch (InvalidOperationException) { oskProcess = null; oskPid = 0; }
+            }
+            if (osk == IntPtr.Zero) osk = Native.FindWindow("OSKMainClass", null);
             Rectangle touchBounds = TouchBounds(legacy);
             Rectangle oskBounds = WindowBounds(osk);
-            // 只有「进程确实死了 + 窗口也不存在」才清状态；ShellExecute 返回的 pid 可能只是 launcher，
-            // 只看 HasExited 就清空会让每个 tick 重复启动（进程风暴的根因）。
-            if (oskPid != 0 && oskBounds.IsEmpty && !ProcessAlive(oskPid))
-            {
-                oskPid = 0;
-                oskStarted = false;
-            }
-            // cmd 的 pid 不是 osk 的：窗口出现后按窗口 pid 认领（只认我们自己启动的，避免误杀用户手动开的）。
-            if (oskPid == 0 && oskStarted && !oskBounds.IsEmpty)
-            {
-                int windowPid;
-                if (Native.GetWindowThreadProcessId(osk, out windowPid) != 0 && windowPid != 0)
-                    oskPid = windowPid;
-            }
             if (!oskBounds.IsEmpty && Owns(osk))
             {
                 if (Native.GetForegroundWindow() == osk && oskEditor != IntPtr.Zero)
@@ -385,7 +398,7 @@ namespace ClassroomGoose
             {
                 bool focusLost = editor != Native.GetForegroundWindow();
                 // 启动期宽限：键盘还没出现时，osk/TabTip 的拉起过程本身会短暂抢前台
-                //（32 位 + cmd start 的版本甚至会弹 #32770 对话框），不能当成「用户离开输入框」，
+                //（早先经 cmd 中转的版本甚至会弹 #32770 对话框），不能当成「用户离开输入框」，
                 // 否则启动会被自己取消（CF-189：点了记事本 12 秒内 osk 进程始终 0）。
                 if (focusLost && touchBounds.IsEmpty && oskBounds.IsEmpty &&
                     (DateTime.UtcNow - changedAt).TotalMilliseconds < 8000)
@@ -486,6 +499,7 @@ namespace ClassroomGoose
         private bool StartOnScreenKeyboard(IntPtr existing)
         {
             if (existing != IntPtr.Zero) return true;   // 窗口已经在了
+            if (oskProcess != null) return true;        // 进程对象还在（窗口可能尚未出现）
             if (oskPid != 0) return true;               // 已经启动过，窗口可能还在路上
             if (oskStarting) return true;               // 后台正在启动
             if (oskStarted) return false;               // 本周期已尝试过，绝不再拉起第二个
@@ -500,7 +514,7 @@ namespace ClassroomGoose
         }
 
         // 宿主按 x64 编译后，ShellExecute 能直接解析 System32\osk.exe：不需要 cmd 中转。
-        // cmd /c start 在部分机器上会弹 #32770 错误对话框（标题就是 osk.exe 路径），
+        // 早先经 cmd 中转的版本在部分机器上会弹 #32770 错误对话框（标题就是 osk.exe 路径），
         // 抢走前台焦点后被判成「用户离开编辑器」，启动反而被自己取消（CF-189 实测）。
         // 仍保留 WOW64 关闭：Mod DLL 这类 32 位兜底形态也走同一份代码。
         // 放到线程池执行：避免 ShellExecute 在 UI 线程泵消息、重入 90ms 的 Timer tick（曾致进程风暴与栈溢出）。
@@ -533,13 +547,14 @@ namespace ClassroomGoose
             {
                 var info = new ProcessStartInfo(file);
                 info.UseShellExecute = true;
-                using (Process launcher = Process.Start(info))
+                Process launcher = Process.Start(info);
+                if (launcher != null)
                 {
-                    if (launcher != null)
-                    {
-                        try { if (!oskCancelled) oskPid = launcher.Id; }
-                        catch (InvalidOperationException) { }
-                    }
+                    // 持有进程对象而不是只记 pid：关闭时靠它 Kill、取主窗口，
+                    // pid 存活判断与窗口类名在实测里都靠不住（CF-193）。
+                    oskProcess = launcher;
+                    try { if (!oskCancelled) oskPid = launcher.Id; }
+                    catch (InvalidOperationException) { }
 
                     // osk 冷启动慢（实测窗口可达 4.7s）：等窗口出现并按窗口 pid 校正。
                     // ShellExecute 返回的进程偶尔只是中间宿主，OSKMainClass 所在进程才是要关的那个；
@@ -579,14 +594,27 @@ namespace ClassroomGoose
         private void KillOwnedOsk()
         {
             oskCancelled = true;
+            Process owned = oskProcess;
+            oskProcess = null;
             int pid = oskPid;
             bool started = oskStarted;
             oskPid = 0;
             oskStarted = false;
             oskEditor = IntPtr.Zero;
+            if (owned != null)
+            {
+                // 有进程对象就直接关：不再看 pid 是否被认领、窗口是否已出现（CF-193 关不掉的根因）。
+                try { if (!owned.HasExited) owned.Kill(); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (NotSupportedException) { }
+                try { owned.Dispose(); }
+                catch (InvalidOperationException) { }
+                return;
+            }
             if (pid == 0 && started)
             {
-                // 窗口还没出现时 pid 尚未认领：等后台 cmd 起来，再按窗口 pid 补一次。
+                // 窗口还没出现时 pid 尚未认领：等后台进程起来，再按窗口 pid 补一次。
                 for (int i = 0; i < 10 && oskStarting; i++) Thread.Sleep(100);
                 IntPtr window = Native.FindWindow("OSKMainClass", null);
                 if (window != IntPtr.Zero)
@@ -604,7 +632,8 @@ namespace ClassroomGoose
         {
             try
             {
-                var info = new ProcessStartInfo("cmd.exe", "/c taskkill /f /im osk.exe >nul 2>&1");
+                // 直接调 taskkill，不经 cmd：cmd 中转会多一个控制台进程，在部分机器上还会弹窗抢焦点。
+                var info = new ProcessStartInfo("taskkill", "/f /im osk.exe");
                 info.UseShellExecute = false;
                 info.CreateNoWindow = true;
                 using (Process process = Process.Start(info)) { if (process != null) process.WaitForExit(1500); }
@@ -645,6 +674,11 @@ namespace ClassroomGoose
             int pid;
             if (Native.GetWindowThreadProcessId(window, out pid) == 0 || pid == 0) return false;
             if (pid == oskPid) return true;
+            if (oskProcess != null)
+            {
+                try { if (oskProcess.Id == pid) return true; }
+                catch (InvalidOperationException) { }
+            }
             // ShellExecute 返回的 pid 可能只是 launcher，窗口实际属于另一个 osk.exe；
             // 只在「我们确实启动过」时才认领，避免误杀用户手动打开的系统键盘。
             if (oskPid == 0 && !oskStarted) return false;
