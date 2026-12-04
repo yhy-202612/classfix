@@ -61,6 +61,11 @@ def bubble():
         return Desktop(backend="uia").window(handle=handle)
 
 
+def visible_nest():
+    handle = win32gui.FindWindow(None, "Goose Nest")
+    return handle if handle and win32gui.IsWindowVisible(handle) else 0
+
+
 def click_pet(pid, before):
     def click():
         frame = visible_goose(pid, before)
@@ -155,8 +160,8 @@ def verify_powerpoint_nest(settings):
             win32gui.SetWindowPos(handle, win32con.HWND_TOPMOST, 0, 0, 0, 0,
                                   win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
             win32gui.UpdateWindow(handle)
-            nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
-            assert nest and win32gui.IsWindowVisible(nest)
+            nest = wait_for(visible_nest, 7)
+            assert nest, "PowerPoint slideshow did not show the nest"
             assert wait_for(lambda: control(settings, "Desktop Goose is resting in its PowerPoint nest."), 17)
             left, top, right, bottom = win32gui.GetWindowRect(nest)
             assert display[0] <= left < right <= display[2] and display[1] <= top < bottom <= display[3]
@@ -191,13 +196,17 @@ app.exec()
         player = Desktop(backend="win32").window(handle=handle)
         player.set_focus()
         assert wait_for(lambda: win32gui.GetForegroundWindow() == handle, 4), window_description(win32gui.GetForegroundWindow())
-        nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
-        assert nest and win32gui.IsWindowVisible(nest)
+        print("Active full-screen fixture:", window_description(handle), flush=True)
+        nest = wait_for(visible_nest, 7)
+        assert nest, "The active full-screen player did not show the nest"
         assert wait_for(lambda: control(settings, "Desktop Goose is resting in its full-screen nest."), 17)
         display = win32api.GetMonitorInfo(win32api.MonitorFromWindow(handle))["Monitor"]
         left, top, right, bottom = win32gui.GetWindowRect(nest)
         assert display[0] <= left < right <= display[2] and display[1] <= top < bottom <= display[3]
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-fullscreen.png")
+    except Exception:
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-fullscreen-failed.png")
+        raise
     finally:
         fixture.terminate()
         fixture.wait(5)
