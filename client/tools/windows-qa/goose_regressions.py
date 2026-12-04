@@ -176,7 +176,7 @@ def verify_fullscreen_player(settings):
     source = f"""from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QWidget
 app = QApplication([])
-window = QWidget(flags=Qt.WindowType.FramelessWindowHint)
+window = QWidget(None, Qt.WindowType.FramelessWindowHint)
 window.setWindowTitle({title!r})
 window.setStyleSheet('background: #243446')
 window.showFullScreen()
