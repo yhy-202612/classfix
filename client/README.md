@@ -1,4 +1,4 @@
-# EveTech 1.8.6
+# EveTech 1.8.7
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.7
+
+- 修好 1.8.6 的「64 位键盘服务没被装进桌鹅运行目录」：安装运行时时只复制了官方文件与 mod，`GooseDesktop.exe` 同目录没有 `EveTechGoose.exe`，32 位一侧启动失败且异常被吞掉，键盘依然不弹。现在准备运行目录时会一并复制这个 64 位 helper（旧目录缺该文件时只退化为不做键盘兜底，不影响桌鹅本身）。
+- 32 位一侧改为后台线程连接键盘服务，不再在 UI 线程上等 5 秒（会卡住桌鹅）。
+- 键盘服务启动失败会写 `%TEMP%\evetech-keyboard-bridge.log`，不再静默失败。
 
 ### 1.8.6
 
