@@ -1,13 +1,13 @@
-name: Desktop Goose Windows QA
+name: Publish EveTech 1.8.11 Windows test build
 
 on:
   push:
     branches:
-      - codex/goose-input-qa
+      - codex/eve1811-download
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   preview:
@@ -54,39 +54,27 @@ jobs:
           FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/a8029b6528
           Build recipes: https://github.com/FFmpeg-Builds/FFmpeg-Builds
           '@ | Set-Content -Encoding UTF8 dist/EveTech/tools/FFmpeg-SOURCE.txt
-      - name: Verify the original Goose and its keyboard in the packaged app
-        run: |
-          Get-Process -Id $PID | Select-Object ProcessName,SessionId
-          python tools/windows-qa/goose_regressions.py dist/EveTech/EveTech.exe
-      - name: Export desktop screenshot for review
-        if: always()
-        run: |
-          Get-ChildItem -LiteralPath $env:QA_REPORT -Filter '*-trace.txt' | ForEach-Object {
-            Write-Output $_.Name
-            Get-Content -LiteralPath $_.FullName
-          }
-          Get-ChildItem -LiteralPath $env:QA_REPORT -Filter 'preview-*' | ForEach-Object {
-            $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
-            for ($offset = 0; $offset -lt $encoded.Length; $offset += 4096) {
-              $length = [Math]::Min(4096, $encoded.Length - $offset)
-              Write-Output ('QA_SCREENSHOT ' + $_.Name + ' ' + $encoded.Substring($offset, $length))
-            }
-          }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-goose-preview-evidence
-          path: ${{ runner.temp }}/eve-goose-report
-          if-no-files-found: warn
-          retention-days: 7
       - name: Create the Windows release package
         if: always() && steps.build.outcome == 'success'
         run: |
           $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.11-Windows-x64.zip'
           python -c "from pathlib import Path; from tools.release import build_zip; import sys; build_zip(Path('dist/EveTech'), Path(sys.argv[1]))" $release
           python -m zipfile -t $release
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.build.outcome == 'success'
-        with:
-          name: EveTech-Windows-release
-          path: ${{ runner.temp }}/EveTech-1.8.11-Windows-x64.zip
+      - name: Publish the checked ZIP as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.11-Windows-x64.zip'
+          $target = 'e8c84d064995cb51356e954b91b17a2ce4ed2f28'
+          $notes = Join-Path $env:RUNNER_TEMP 'evetech-1.8.11-notes.md'
+          @'
+          Windows test build from commit e8c84d0. Extract the ZIP and run EveTech.exe.
+
+          The Windows test confirmed closing the Goose bubble, disabling the Goose, and recovery after a simulated slideshow. Opening the keyboard from the Goose chat still failed in the Windows runner. This build is a prerelease for testing.
+
+          Windows validation: https://github.com/yhy-202612/classfix/actions/runs/47310028874
+          '@ | Set-Content -Encoding UTF8 $notes
+          $hash = Get-FileHash -Algorithm SHA256 $release
+          Add-Content -Encoding UTF8 $notes "`nWindows ZIP SHA256: $($hash.Hash.ToLowerInvariant())"
+          gh release create v1.8.11-preview $release --target $target --prerelease --latest=false --title "EveTech 1.8.11 Windows test build" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
