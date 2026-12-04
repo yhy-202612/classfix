@@ -94,6 +94,17 @@ def main():
     check("转发端断开时通知 helper 退出",
           "stop" in bridge and "Dispose" in bridge,
           "鹅关闭后 helper 不能继续持有 osk/TabTip")
+    check("转发端连接在后台线程（不阻塞 UI）",
+          "new Thread" in bridge and "Connect(name)" in bridge and "Connect(2000)" not in bridge.replace("client.Connect(2000)", ""),
+          "GooseApplication 构造在 UI 线程上，同步 Connect(5000) 会把桌鹅卡住 5 秒（CF-191 现场）")
+    check("helper 缺失时写日志而不是静默失败",
+          "evetech-keyboard-bridge.log" in bridge and "failed" in bridge,
+          "spawn 异常被空 catch 吞掉后只剩 5 秒超时，无法定位（CF-191）")
+    goose_install = os.path.join(os.path.dirname(os.path.dirname(src_dir)), "evetech", "goose_install.py")
+    install_src = open(goose_install, encoding="utf-8").read() if os.path.exists(goose_install) else ""
+    check("安装 runtime 时复制 64 位 helper",
+          "EveTechGoose.exe" in install_src and "pairs.append" in install_src,
+          "只复制 stock + mod，GooseDesktop 同目录没有 helper，32 位一侧必然连不上（CF-191）")
     check("build.ps1 不含中文注释（PowerShell 5.1 按 ANSI 解码无 BOM 文件）",
           all(ord(ch) < 128 for ch in build) if build else False,
           "中文字符在无 BOM 的 ps1 里会被按 ANSI 解码，直接导致构建失败（CF-190 实测 line 28）")
