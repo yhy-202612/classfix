@@ -41,7 +41,7 @@ def main():
     touch = body_of(src, "private Rectangle TouchBounds")
     launch = body_of(src, "private void LaunchOsk")
     dispose = body_of(src, "public void Dispose()", last=True)
-    enable = body_of(src, "internal void Enable(bool value)")
+    enable = body_of(src, "public void Enable(bool value)")
     checks = []
 
     def check(name, ok, detail=""):
@@ -73,6 +73,30 @@ def main():
     check("启动期焦点宽限（8 秒内不把焦点抖动当隐藏请求）",
           "changedAt" in ctrl and "8000" in ctrl and "focusLost" in ctrl,
           "osk/TabTip 拉起过程会短暂抢前台，曾被判成用户离开输入框 → 启动被自己取消")
+
+    # 32 位 mod（官方 GooseDesktop 里）不能自己管键盘：必须转发给同目录的 x64 helper。
+    src_dir = os.path.dirname(os.path.abspath(path))
+    def sibling(name):
+        p = os.path.join(src_dir, name)
+        return open(p, encoding="utf-8-sig").read() if os.path.exists(p) else ""
+    program = sibling("Program.cs")
+    bridge = sibling("KeyboardBridge.cs")
+    app = sibling("GooseApplication.cs")
+    check("按进程位数选择键盘实现（32 位走转发）",
+          "KeyboardPane.Create" in app and "IntPtr.Size == 8" in bridge and "RemoteKeyboard" in bridge,
+          "mod 被 32 位 GooseDesktop 加载时，TouchKeyboard 仍在 32 位进程里，osk/TabTip 起不来（CF-190 实测）")
+    check("x64 helper 提供 --keyboard 服务入口",
+          "--keyboard" in program and "RunKeyboardServer" in program,
+          "转发端需要同目录 EveTechGoose.exe 以 --keyboard 启动，否则 RemoteKeyboard 连不上")
+    check("转发端启动同目录 helper 并回传键盘矩形",
+          "EveTechGoose.exe" in bridge and "--keyboard" in bridge and "bounds" in bridge,
+          "气泡需要键盘矩形避让，helper 必须每 200ms 回传")
+    check("转发端断开时通知 helper 退出",
+          "stop" in bridge and "Dispose" in bridge,
+          "鹅关闭后 helper 不能继续持有 osk/TabTip")
+    check("build.ps1 不含中文注释（PowerShell 5.1 按 ANSI 解码无 BOM 文件）",
+          all(ord(ch) < 128 for ch in build) if build else False,
+          "中文字符在无 BOM 的 ps1 里会被按 ANSI 解码，直接导致构建失败（CF-190 实测 line 28）")
     check("osk.exe 存在性判断在禁用 WOW64 重定向区间内",
           "Wow64DisableWow64FsRedirection" in launch and "File.Exists" in launch,
           "32 位宿主里 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
