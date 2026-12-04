@@ -221,8 +221,9 @@ namespace ClassroomGoose
             keyboard.Enable(keyboardEnabled && !editing);
             if (editing)
             {
-                if (chatKeyboard == null) chatKeyboard = new FallbackKeyboard();
+                if (chatKeyboard == null) chatKeyboard = new FallbackKeyboard("EveTech · 桌鹅键盘");
                 chatKeyboard.Present(chat.Handle);
+                chat.Place(chatKeyboard.Bounds);
             }
             else if (chatKeyboard != null && chatKeyboard.Visible)
                 chatKeyboard.ResetAndHide();
