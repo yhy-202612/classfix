@@ -47,6 +47,8 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
+        internal static extern IntPtr GetAncestor(IntPtr window, uint type);
+        [DllImport("user32.dll")]
         internal static extern IntPtr GetDesktopWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr FindWindow(string className, string name);

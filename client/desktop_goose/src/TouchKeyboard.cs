@@ -57,7 +57,7 @@ namespace ClassroomGoose
             previous = focus;
             if (focus.Kind == FocusKind.Editable)
             {
-                lastEditor = focus.Foreground;
+                lastEditor = focus.EditorWindow;
                 pane.Change(lastEditor, true);
             }
             else if (lastEditor != IntPtr.Zero)
@@ -227,6 +227,14 @@ namespace ClassroomGoose
         {
             internal readonly FocusKind Kind;
             internal readonly IntPtr Foreground;
+            internal IntPtr EditorWindow
+            {
+                get
+                {
+                    IntPtr root = Native.GetAncestor(window, 2); // GA_ROOT, without crossing an owner.
+                    return root == IntPtr.Zero ? Foreground : root;
+                }
+            }
             private readonly IntPtr window;
             private readonly int[] runtimeId;
 
@@ -305,7 +313,7 @@ namespace ClassroomGoose
 
         internal void Change(IntPtr owner, bool visible)
         {
-            if (visible && owner != Native.GetForegroundWindow()) return;
+            if (visible && !EditorThreadIsForeground(owner)) return;
             if (Pending && editor == owner && visible == show) return;
             lock (oskGate) show = visible;
             editor = owner;
@@ -314,6 +322,15 @@ namespace ClassroomGoose
             paneVisibleFor.Reset();
             retriedOsk = false;
             transition.Restart();
+        }
+
+        private static bool EditorThreadIsForeground(IntPtr editor)
+        {
+            IntPtr foreground = Native.GetForegroundWindow();
+            if (editor == foreground) return editor != IntPtr.Zero;
+            int pid;
+            uint thread = Native.GetWindowThreadProcessId(editor, out pid);
+            return thread != 0 && Native.GetWindowThreadProcessId(foreground, out pid) == thread;
         }
 
         internal Rectangle Update()
@@ -334,7 +351,7 @@ namespace ClassroomGoose
                 }
                 else if (transition.ElapsedMilliseconds >= 10000)
                     transition.Reset();
-                else if (editor == Native.GetForegroundWindow())
+                else if (EditorThreadIsForeground(editor))
                 {
                     paneVisibleFor.Reset();
                     TryShow();

@@ -73,7 +73,7 @@ namespace ClassroomGoose
                 if (closing) return;
                 typing = true;
                 UpdateContent(true);
-                editor.Focus();
+                FocusEditor();
             };
             var close = new ChatButton("Close", new Rectangle(294, 14, 42, 44), Symbol.Close);
             close.Click += delegate { Dismiss(true); };
@@ -126,6 +126,15 @@ namespace ClassroomGoose
 
         internal bool IsAttached { get { return attached; } }
 
+        private void FocusEditor()
+        {
+            // The original Goose window never takes edit focus. Promote the bubble
+            // before handing focus to its editor, including when it has an owner.
+            Native.SetForegroundWindow(Handle);
+            ActiveControl = editor;
+            editor.Focus();
+        }
+
         internal void Present(Point source, bool nearGoose, Rectangle keyboard, Form owner)
         {
             bool wasVisible = Visible;
@@ -148,6 +157,7 @@ namespace ClassroomGoose
                 StartReveal();
             }
             Native.RaiseWithoutFocus(Handle);
+            Native.SetForegroundWindow(Handle);
             Activate();
             if (!wasVisible) type.Focus();
         }
