@@ -43,7 +43,7 @@ class GooseInstallTest(unittest.TestCase):
     def test_reject_modified_zip_before_extraction(self):
         data = self.archive.read_bytes()
         self.archive.write_bytes(b"!" + data[1:])
-        with self.assertRaisesRegex(goose_install.GooseInstallError, "not the official"):
+        with self.assertRaisesRegex(goose_install.GooseInstallError, "不是官方的"):
             goose_install.install_goose(self.archive)
         self.assertFalse(self.data_dir.exists())
 
