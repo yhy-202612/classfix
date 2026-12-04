@@ -79,11 +79,15 @@ namespace ClassroomGoose
                             // 这是 background 线程，进程退出时也不会拦住清理。
                             while (true)
                             {
-                                Rectangle area = keyboard.Bounds;
+                                // 必须由 helper 自己驱动采样：只读 Bounds 在 helper 模式（goose 生产路径）
+                                // 永远是空矩形，因为鹅的 UI 定时器不在这个进程里（CF-194：bounds 恒 0）。
+                                Rectangle area = keyboard.Update();
+                                string source = keyboard.BoundsSource;
                                 try
                                 {
                                     output.WriteLine("{\"kind\":\"bounds\",\"l\":" + area.Left + ",\"t\":" + area.Top +
-                                                     ",\"r\":" + area.Right + ",\"b\":" + area.Bottom + "}");
+                                                     ",\"r\":" + area.Right + ",\"b\":" + area.Bottom +
+                                                     ",\"s\":\"" + source + "\"}");
                                 }
                                 catch (IOException) { break; }
                                 catch (ObjectDisposedException) { break; }
