@@ -25,6 +25,9 @@ def visible_keyboard():
         left, top, right, bottom = win32gui.GetWindowRect(handle)
         if left < user.GetSystemMetrics(0) and top < user.GetSystemMetrics(1) and right > 0 and bottom > 0:
             return name, handle
+    handle = win32gui.FindWindow(None, "EveTech · 屏幕键盘")
+    if handle and win32gui.IsWindowVisible(handle):
+        return "EveTechKeyboard", handle
     return None
 
 

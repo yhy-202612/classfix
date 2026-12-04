@@ -58,6 +58,15 @@ def verify_bubble(app, baseline):
     assert keys, "The keyboard disappeared after loading"
     keyboard_bounds = win32gui.GetWindowRect(keys[1])
     assert bounds[3] <= keyboard_bounds[1] or bounds[1] >= keyboard_bounds[3], (bounds, keyboard_bounds)
+    if keys[0] in ("EveTechKeyboard", "OSKMainClass"):
+        pane = Desktop(backend="uia").window(handle=keys[1])
+        key = next((item for item in pane.descendants(control_type="Button")
+                    if item.window_text().casefold() == "a"), None)
+        assert key, "The on-screen keyboard did not expose the A key"
+        key.click_input()
+        assert wait_for(lambda: control(chat, "Question") and
+                        any(w.get_value().casefold() == "a" for w in chat.descendants(control_type="Edit")), 5), "Typing went to the wrong window"
+        assert visible_keyboard(), "Typing closed the keyboard"
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard.png")
     control(chat, "Close").click_input()
     assert wait_for(lambda: not bubble(), 5), "Close did not dismiss the chat"

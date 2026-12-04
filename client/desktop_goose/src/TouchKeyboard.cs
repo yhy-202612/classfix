@@ -296,7 +296,7 @@ namespace ClassroomGoose
         private Process oskProcess;
         private bool oskStarting;
         private bool disposed;
-        private bool retriedOsk;
+        private FallbackKeyboard fallback;
         private readonly int fallbackDelay = TouchCapable() ? 1900 : 1450;
 
         internal bool Pending { get { return transition.IsRunning; } }
@@ -335,7 +335,6 @@ namespace ClassroomGoose
             attempt = 0;
             nativeShowRequested = false;
             paneVisibleFor.Reset();
-            retriedOsk = false;
             transition.Restart();
         }
 
@@ -357,6 +356,11 @@ namespace ClassroomGoose
             if (show && !oskBounds.IsEmpty && Owns(osk) && Native.GetForegroundWindow() == osk)
                 Native.SetForegroundWindow(editor);
 
+            if (show && fallback != null && fallback.Visible)
+            {
+                fallback.Present(editor);
+                return fallback.Bounds;
+            }
             if (show && Pending)
             {
                 if (!touchBounds.IsEmpty || !oskBounds.IsEmpty)
@@ -400,15 +404,18 @@ namespace ClassroomGoose
                 StartOnScreenKeyboard();
                 attempt++;
             }
-            else if (attempt == 3 && transition.ElapsedMilliseconds >= 5500 && !retriedOsk)
+            else if (attempt == 3 && transition.ElapsedMilliseconds >= 3200)
             {
-                retriedOsk = true;
-                StartOnScreenKeyboard();
+                CloseOwnedOnScreenKeyboard();
+                if (fallback == null) fallback = new FallbackKeyboard();
+                fallback.Present(editor);
+                transition.Reset();
             }
         }
 
         private void TryHide(IntPtr legacy, Rectangle touchBounds)
         {
+            if (fallback != null && fallback.Visible) fallback.ResetAndHide();
             CloseOwnedOnScreenKeyboard();
             if (attempt == 0)
             {
@@ -675,6 +682,7 @@ namespace ClassroomGoose
         public void Dispose()
         {
             lock (oskGate) disposed = true;
+            if (fallback != null) fallback.Dispose();
             CloseOwnedOnScreenKeyboard();
             if (view != null) Marshal.ReleaseComObject(view);
             if (initializedWinRt) RoUninitialize();
