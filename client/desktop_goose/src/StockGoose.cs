@@ -110,7 +110,8 @@ namespace ClassroomGoose
             classroomWalk = API.TaskDatabase.getTaskIndexByID(ClassroomWalk.Id);
             draw = goose.render;
             goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
-            canvas.MouseClick += Click;
+            // A walking goose can move off the pressed pixel before the button is released.
+            canvas.MouseDown += Click;
             desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
@@ -287,7 +288,7 @@ namespace ClassroomGoose
         {
             CloseNotepad();
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
-            canvas.MouseClick -= Click;
+            canvas.MouseDown -= Click;
             desktopWindow.ReleaseHandle();
             if (audioOpen) Native.mciSendString("close evetechDelivery", null, 0, IntPtr.Zero);
         }

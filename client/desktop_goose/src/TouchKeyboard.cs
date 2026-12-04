@@ -201,7 +201,9 @@ namespace ClassroomGoose
         private static bool? Writable(AutomationElement element, AutomationElement.AutomationElementInformation view)
         {
             object pattern;
-            if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+            bool textControl = view.ControlType == ControlType.Edit || view.ControlType == ControlType.Document ||
+                               view.ControlType == ControlType.ComboBox;
+            if (textControl && element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
                 return !((ValuePattern)pattern).Current.IsReadOnly;
             if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
             {

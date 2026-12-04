@@ -135,10 +135,13 @@ def run(exe):
         goose = win32gui.FindWindow(None, "EveTech · Desktop Goose")
         win32gui.ShowWindow(goose, win32con.SW_HIDE)
         preview = scroll_to_button(window, "预览桌鹅")
+        preview.set_focus()
+        expect_closed("focusing the Preview button before clicking the goose")
         time.sleep(.25)
         before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
         win32gui.ShowWindow(goose, win32con.SW_SHOWNOACTIVATE)
         preview.click_input()
+        assert wait_for(lambda: control(window, "Desktop Goose preview is active for 30 seconds."), 7)
         failures = []
         try:
             verify_bubble(app, before)
