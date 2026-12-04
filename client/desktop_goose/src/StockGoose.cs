@@ -172,7 +172,11 @@ namespace ClassroomGoose
             goose.targetPos = goose.position;
             API.Goose.setTaskRoaming(goose);
         }
-        public void Show() { shown = true; }
+        public void Show()
+        {
+            shown = true;
+            SetClickThrough(!allowClicks);
+        }
         public void Hide()
         {
             shown = false;
@@ -183,21 +187,18 @@ namespace ClassroomGoose
         public void AllowClicks(bool value)
         {
             allowClicks = value;
-            if (!value) SetClickThrough(true);
+            SetClickThrough(!shown || !allowClicks);
         }
 
         private void RenderFrame(GooseEntity entity)
         {
             if (Frame != null) Frame();
-            Point center = ScreenPoint(entity.rig.bodyCenter);
-            Point beak = Beak;
-            var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
-                Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            SetClickThrough(!allowClicks || !shown || !body.Contains(Cursor.Position));
         }
 
         private void SetClickThrough(bool value)
         {
+            // Windows hit-tests the stock form's TransparencyKey. Only painted pixels
+            // receive clicks when active, including a tap with no preceding mouse move.
             if (value != clickThrough)
             {
                 clickThrough = value;

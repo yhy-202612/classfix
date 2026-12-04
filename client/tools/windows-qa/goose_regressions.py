@@ -1,7 +1,5 @@
 """Exercise real clicks on stock Goose, the x64 keyboard bridge and slideshow transitions."""
-import ctypes
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +7,7 @@ import time
 
 import psutil
 from PIL import ImageGrab
-from pywinauto import Desktop, mouse
+from pywinauto import Desktop
 from pywinauto import keyboard as keys_input
 import win32api
 import win32con
@@ -31,9 +29,9 @@ def click_pet(pid, before):
     def click():
         frame = visible_goose(pid, before)
         if frame:
-            mouse.move(coords=frame[2])
-            time.sleep(.075)
-            mouse.click(coords=frame[2])
+            win32api.SetCursorPos(frame[2])
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
         return bubble()
 
     result = wait_for(click, 12)
