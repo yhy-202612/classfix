@@ -1,4 +1,4 @@
-# EveTech 1.8.5
+# EveTech 1.8.6
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.6
+
+- 修好「桌鹅开着时点了输入框还是不弹键盘」。1.8.5 把独立宿主改成了 x64（helper 模式已验证可拉起屏幕键盘），但默认运行方式是官方 GooseDesktop（32 位）加载 mod，键盘逻辑仍在 32 位进程里，osk 与 TabTip 依旧起不来。本版在 32 位一侧只做转发：启动同目录的 64 位 EveTechGoose.exe 作为键盘服务，由它执行真正的键盘显示/收起，并把键盘矩形回传给桌鹅用于气泡避让；鹅关闭或设置关闭时服务随之退出。
+- `build.ps1` 的注释改为纯 ASCII：PowerShell 5.1 会把无 BOM 的脚本按 ANSI 解码，中文注释会直接导致构建失败。
 
 ### 1.8.5
 
