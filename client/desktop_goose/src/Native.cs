@@ -17,6 +17,13 @@ namespace ClassroomGoose
         private const uint NoActivatePosition = 0x0010;
         internal const int WindowPositionChanging = 0x0046;
 
+        internal static void KeepWindowBehindChat(IntPtr placement)
+        {
+            var position = (WindowPosition)Marshal.PtrToStructure(placement, typeof(WindowPosition));
+            position.Flags |= NoZOrder | NoActivatePosition;
+            Marshal.StructureToPtr(position, placement, false);
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Rect
         {
@@ -46,6 +53,8 @@ namespace ClassroomGoose
         private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
         [DllImport("user32.dll")]
         internal static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetAncestor(IntPtr window, uint type);
         [DllImport("user32.dll")]
         internal static extern IntPtr GetDesktopWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]

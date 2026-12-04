@@ -13,11 +13,8 @@ namespace ClassroomGoose
     internal interface IKeyboardPane : IDisposable
     {
         void Enable(bool value);
+        void EditorFocused(IntPtr window);
         Rectangle Bounds { get; }
-        void FollowFocus();
-        // 采样一次键盘状态并返回当前应避让的矩形。谁驱动谁负责：helper 侧没有鹅的 UI
-        // 定时器，只读 Bounds 会永远是空矩形（CF-194：bounds 恒 0）。
-        Rectangle Update();
     }
 
     internal static class KeyboardPane
@@ -39,6 +36,13 @@ namespace ClassroomGoose
         public int r;
         public int b;
     }
+
+    internal sealed class KeyboardCommand
+    {
+        public string action;
+        public bool value;
+        public long window;
+    }
 #pragma warning restore 0649
 
     // 官方 GooseDesktop 是 32 位，我们加载在它里面的 mod 也是 32 位：
@@ -59,6 +63,7 @@ namespace ClassroomGoose
         private Rectangle boundsValue;
         private volatile bool stopping;
         private bool wanted;
+        private IntPtr focusedEditor;
 
         internal RemoteKeyboard()
         {
@@ -76,13 +81,7 @@ namespace ClassroomGoose
 
         public Rectangle Bounds
         {
-            get { lock (gate) return boundsValue; }
-        }
-
-        // 32 位一侧没有键盘本体，采样就是读 helper 最近回传的那份矩形。
-        public Rectangle Update()
-        {
-            return Bounds;
+            get { lock (gate) return wanted ? boundsValue : Rectangle.Empty; }
         }
 
         public void Enable(bool value)
@@ -97,8 +96,22 @@ namespace ClassroomGoose
             }
         }
 
-        // 焦点跟随由 helper 自己的 WatchFocus 线程负责，这一侧不需要做任何事。
-        public void FollowFocus() { }
+        public void EditorFocused(IntPtr window)
+        {
+            lock (gate)
+            {
+                focusedEditor = window;
+                SendEditor();
+            }
+        }
+
+        private void SendEditor()
+        {
+            if (output == null) return;
+            try { output.WriteLine(json.Serialize(new { action = "editor", window = focusedEditor.ToInt64() })); }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+        }
 
         public void Dispose()
         {
@@ -153,6 +166,7 @@ namespace ClassroomGoose
                         try { output.WriteLine(wanted ? EnableTrue : EnableFalse); }
                         catch (IOException) { }
                         catch (ObjectDisposedException) { }
+                        if (focusedEditor != IntPtr.Zero) SendEditor();
                     }
                     ReadBounds();
                     return;
@@ -193,6 +207,10 @@ namespace ClassroomGoose
             }
             catch (IOException) { }
             catch (ObjectDisposedException) { }
+            finally
+            {
+                lock (gate) boundsValue = Rectangle.Empty;
+            }
         }
 
         private static string HostPath()

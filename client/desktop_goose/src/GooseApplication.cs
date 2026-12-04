@@ -34,6 +34,7 @@ namespace ClassroomGoose
         private bool enabled;
         private bool paused;
         private bool slideshow;
+        private bool hasNativeSlideshow;
         private bool weekends;
         private bool debugAlwaysShow;
         private bool fullScreen;
@@ -77,6 +78,7 @@ namespace ClassroomGoose
             keyboard = KeyboardPane.Create();
 
             chat = new ChatWindow();
+            chat.EditorFocused += keyboard.EditorFocused;
             chat.Submitted += Submit;
             chat.CancellationRequested += CancelQuestion;
             chat.CircleRequested += () =>
@@ -86,7 +88,11 @@ namespace ClassroomGoose
             };
             chat.BubbleHidden += () =>
             {
-                if (heldForChat && phase == Motion.Wandering) goose.Wander();
+                if (goose != null)
+                {
+                    goose.AllowClicks(true);
+                    if (heldForChat && phase == Motion.Wandering) goose.Wander();
+                }
                 heldForChat = false;
                 if (returnFocus != IntPtr.Zero && OwnForeground())
                     Native.SetForegroundWindow(returnFocus);
@@ -149,7 +155,7 @@ namespace ClassroomGoose
 
         internal string Preview(IntPtr window)
         {
-            if (!enabled || goose == null || paused || slideshow || Native.SlideshowWindow() != IntPtr.Zero ||
+            if (!enabled || goose == null || paused || IsPresenting(Native.SlideshowWindow()) ||
                 Native.IsFullScreen(ownPid, window))
             {
                 ApplyPolicy();
@@ -182,6 +188,7 @@ namespace ClassroomGoose
         {
             if (!OwnForeground()) returnFocus = Native.GetForegroundWindow();
             heldForChat = nearGoose;
+            if (goose != null) goose.AllowClicks(false);
             chat.SetState(request != null, latest);
             chat.Present(anchor, nearGoose, keyboard.Bounds);
         }
@@ -196,8 +203,11 @@ namespace ClassroomGoose
         private void ApplyPolicy()
         {
             IntPtr slide = Native.SlideshowWindow();
-            bool presenting = slideshow || slide != IntPtr.Zero;
+            if (slide != IntPtr.Zero) hasNativeSlideshow = true;
+            else if (!slideshow) hasNativeSlideshow = false;
+            bool presenting = IsPresenting(slide);
             fullScreen = presenting || Native.IsFullScreen(ownPid, Previewing ? previewHost : IntPtr.Zero);
+            if (presenting) previewClock.Reset();
             // After a preview on another display, resume the normal primary-screen route.
             if (!Previewing && previewClock.IsRunning)
             {
@@ -208,7 +218,6 @@ namespace ClassroomGoose
                     HideGoose();
                 }
             }
-            keyboard.FollowFocus();
             if (chat.Visible)
             {
                 if (chat.IsAttached && !CanAppear) chat.Dismiss(false);
@@ -252,6 +261,19 @@ namespace ClassroomGoose
             {
                 nestIdle.Reset();
                 nest.Dismiss(enabled && !paused && !fullScreen);
+                if (enabled && !paused && !fullScreen && InSchedule)
+                {
+                    Point resumeAt = goose.Visible ? goose.Position : nest.RestPoint;
+                    if (Work.Contains(resumeAt))
+                    {
+                        goose.TargetScreen(Work);
+                        goose.Relocate(resumeAt);
+                        goose.Show();
+                        ChooseWander();
+                        UpdateVisibilityStatus("Desktop Goose is visible on the primary display.");
+                        return;
+                    }
+                }
                 HideGoose();
             }
             if (fullScreen || paused || !enabled)
@@ -289,6 +311,13 @@ namespace ClassroomGoose
             UpdateVisibilityStatus(Previewing ? "Desktop Goose preview is active for 30 seconds."
                 : goose.Visible ? "Desktop Goose is visible on the primary display."
                 : "Desktop Goose is walking in from the right edge of the primary display.");
+        }
+
+        private bool IsPresenting(IntPtr slide)
+        {
+            // Once a native slide window has been observed, its disappearance ends the show
+            // immediately. The PowerPoint monitor's last positive poll can outlive that window.
+            return slide != IntPtr.Zero || (slideshow && !hasNativeSlideshow);
         }
 
         private void StartMotion(Motion next) { phase = next; }

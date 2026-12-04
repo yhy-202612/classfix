@@ -48,6 +48,7 @@ namespace ClassroomGoose
         internal event Action CancellationRequested;
         internal event Action CircleRequested;
         internal event Action BubbleHidden;
+        internal event Action<IntPtr> EditorFocused;
 
         internal ChatWindow()
         {
@@ -73,7 +74,7 @@ namespace ClassroomGoose
                 if (closing) return;
                 typing = true;
                 UpdateContent(true);
-                editor.Focus();
+                FocusEditor();
             };
             var close = new ChatButton("Close", new Rectangle(294, 14, 42, 44), Symbol.Close);
             close.Click += delegate { Dismiss(true); };
@@ -90,6 +91,8 @@ namespace ClassroomGoose
             editorBox.Controls.Add(editor);
             editor.Enter += delegate { editorBox.Invalidate(); };
             editor.Leave += delegate { editorBox.Invalidate(); };
+            editor.GotFocus += delegate { NotifyEditorFocus(editor.Handle); };
+            editor.LostFocus += delegate { NotifyEditorFocus(IntPtr.Zero); };
             editorBox.Paint += (sender, e) => PaintField(e.Graphics, editorBox, editor.Focused);
 
             status = new Label { Bounds = new Rectangle(Inset, 190, 198, 45), ForeColor = GooseStyle.Muted, AutoEllipsis = true };
@@ -126,6 +129,20 @@ namespace ClassroomGoose
 
         internal bool IsAttached { get { return attached; } }
 
+        private void FocusEditor()
+        {
+            // Promote the bubble before handing focus to its editor.
+            Native.SetForegroundWindow(Handle);
+            ActiveControl = editor;
+            editor.Focus();
+            if (editor.Focused) NotifyEditorFocus(editor.Handle);
+        }
+
+        private void NotifyEditorFocus(IntPtr target)
+        {
+            if (EditorFocused != null) EditorFocused(target);
+        }
+
         internal void Present(Point source, bool nearGoose, Rectangle keyboard)
         {
             bool wasVisible = Visible;
@@ -146,6 +163,8 @@ namespace ClassroomGoose
                 if (!wasVisible) Show();
                 StartReveal();
             }
+            Native.RaiseWithoutFocus(Handle);
+            Native.SetForegroundWindow(Handle);
             Activate();
             if (!wasVisible) type.Focus();
         }
@@ -276,6 +295,7 @@ namespace ClassroomGoose
             revealClock.Reset();
             sizeClock.Reset();
             Hide();
+            NotifyEditorFocus(IntPtr.Zero);
             closing = false;
             if (BubbleHidden != null) BubbleHidden();
         }

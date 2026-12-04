@@ -87,7 +87,7 @@ class DesktopGooseTest(unittest.TestCase):
         seen = []
         controller.status.connect(seen.append)
         controller.preview(123)
-        self.assertIn("Requesting", seen[-1])
+        self.assertIn("请求桌鹅预览", seen[-1])
         self.assertTrue(controller._preview_wait.isActive())
         controller._preview_timeout()
         self.assertIsNone(controller._preview_window)

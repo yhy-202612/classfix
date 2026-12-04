@@ -1,4 +1,4 @@
-# EveTech 1.8.10
+# EveTech 1.8.11
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.11
+
+- 聊天气泡打开后由气泡接收点击，支持关闭、输入、圈屏和 Esc。
+- 触摸键盘的 x64 助手在同一线程处理焦点、显示和隐藏，并把键盘区域回传给桌鹅。
+- 开始放映时结束临时预览。放映结束后，桌鹅按课程表恢复活动，允许出场时从窝边继续走动。
 
 ### 1.8.10
 

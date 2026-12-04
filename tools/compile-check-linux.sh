@@ -27,6 +27,7 @@ namespace System.Windows.Automation
     {
         public static readonly ControlType Edit = new ControlType();
         public static readonly ControlType Document = new ControlType();
+        public static readonly ControlType ComboBox = new ControlType();
     }
     public class AutomationPattern { public static readonly AutomationPattern Dummy = new AutomationPattern(); }
     public class AutomationTextAttribute { public static readonly AutomationTextAttribute Dummy = new AutomationTextAttribute(); }
@@ -50,6 +51,7 @@ namespace System.Windows.Automation
             public int ProcessId;
             public bool IsEnabled;
             public bool HasKeyboardFocus;
+            public bool IsKeyboardFocusable;
             public bool IsKeyboardFocusable;
             public ControlType ControlType;
             public string Name;

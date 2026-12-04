@@ -54,40 +54,27 @@ namespace ClassroomGoose
                                                               PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
                 {
                     // 客户端 10 秒内没连上就退出，避免残留一个没有宿主的键盘 helper。
-                    var pending = server.WaitForConnectionAsync();
-                    if (!pending.Wait(10000)) return;
+                    IAsyncResult pending = server.BeginWaitForConnection(null, null);
+                    using (var ready = pending.AsyncWaitHandle)
+                    {
+                        if (!ready.WaitOne(10000)) return;
+                        server.EndWaitForConnection(pending);
+                    }
                     using (var input = new StreamReader(server, Encoding.UTF8, false, 1024, true))
                     using (var output = new StreamWriter(server, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                     using (var keyboard = new TouchKeyboard())
                     {
-                        // FollowFocus 才是把焦点变化变成 Request 的唯一入口：GooseApplication 有自己的
-                        // 180ms policy 循环在调它，helper 里没有这层，必须自己驱动，否则焦点事件没人消费，
-                        // osk 永远不会启动（CF-192 现场：helper 起来了、bounds 恒 0）。
-                        var focus = new Thread(delegate()
-                        {
-                            while (true)
-                            {
-                                keyboard.FollowFocus();
-                                Thread.Sleep(180);
-                            }
-                        }) { IsBackground = true, Name = "EveTech keyboard focus" };
-                        focus.Start();
-
                         var ticker = new Thread(delegate()
                         {
                             // 客户端断开（mod 退出/鹅关闭）后写管道会抛异常，线程随之结束；
                             // 这是 background 线程，进程退出时也不会拦住清理。
                             while (true)
                             {
-                                // 必须由 helper 自己驱动采样：只读 Bounds 在 helper 模式（goose 生产路径）
-                                // 永远是空矩形，因为鹅的 UI 定时器不在这个进程里（CF-194：bounds 恒 0）。
-                                Rectangle area = keyboard.Update();
-                                string source = keyboard.BoundsSource;
+                                Rectangle area = keyboard.Bounds;
                                 try
                                 {
                                     output.WriteLine("{\"kind\":\"bounds\",\"l\":" + area.Left + ",\"t\":" + area.Top +
-                                                     ",\"r\":" + area.Right + ",\"b\":" + area.Bottom +
-                                                     ",\"s\":\"" + source + "\"}");
+                                                     ",\"r\":" + area.Right + ",\"b\":" + area.Bottom + "}");
                                 }
                                 catch (IOException) { break; }
                                 catch (ObjectDisposedException) { break; }
@@ -97,10 +84,13 @@ namespace ClassroomGoose
                         ticker.Start();
 
                         string line;
+                        var json = new JavaScriptSerializer { MaxJsonLength = 4096 };
                         while ((line = input.ReadLine()) != null)
                         {
-                            if (line.IndexOf("\"stop\"", StringComparison.Ordinal) >= 0) break;
-                            keyboard.Enable(line.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0);
+                            var command = json.Deserialize<KeyboardCommand>(line);
+                            if (command == null || command.action == "stop") break;
+                            if (command.action == "enable") keyboard.Enable(command.value);
+                            else if (command.action == "editor") keyboard.EditorFocused(new IntPtr(command.window));
                         }
                     }
                 }
