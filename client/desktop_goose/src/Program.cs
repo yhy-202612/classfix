@@ -60,6 +60,19 @@ namespace ClassroomGoose
                     using (var output = new StreamWriter(server, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                     using (var keyboard = new TouchKeyboard())
                     {
+                        // FollowFocus 才是把焦点变化变成 Request 的唯一入口：GooseApplication 有自己的
+                        // 180ms policy 循环在调它，helper 里没有这层，必须自己驱动，否则焦点事件没人消费，
+                        // osk 永远不会启动（CF-192 现场：helper 起来了、bounds 恒 0）。
+                        var focus = new Thread(delegate()
+                        {
+                            while (true)
+                            {
+                                keyboard.FollowFocus();
+                                Thread.Sleep(180);
+                            }
+                        }) { IsBackground = true, Name = "EveTech keyboard focus" };
+                        focus.Start();
+
                         var ticker = new Thread(delegate()
                         {
                             // 客户端断开（mod 退出/鹅关闭）后写管道会抛异常，线程随之结束；
