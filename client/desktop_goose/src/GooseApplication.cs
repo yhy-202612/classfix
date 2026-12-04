@@ -22,9 +22,6 @@ namespace ClassroomGoose
         private readonly NestWindow nest;
         private readonly ChatWindow chat;
         private readonly IKeyboardPane keyboard;
-        private FallbackKeyboard chatKeyboard;
-        private bool keyboardEnabled;
-        private bool chatKeyboardPending;
         private DeepSeek api;
         private Ollama ollama;
         private readonly HotkeyWindow hotkey;
@@ -81,7 +78,6 @@ namespace ClassroomGoose
             keyboard = KeyboardPane.Create();
 
             chat = new ChatWindow();
-            chat.EditorFocusChanged += QueueChatKeyboard;
             chat.Submitted += Submit;
             chat.CancellationRequested += CancelQuestion;
             chat.CircleRequested += () =>
@@ -135,8 +131,7 @@ namespace ClassroomGoose
             useOllama = value.UseOllama;
             ollamaUrl = value.OllamaUrl;
             ollamaModel = value.OllamaModel;
-            keyboardEnabled = value.Keyboard;
-            UpdateChatKeyboard();
+            keyboard.Enable(value.Keyboard);
             if (wasEnabled != enabled)
             {
                 hotkey.SetEnabled(enabled);
@@ -204,36 +199,6 @@ namespace ClassroomGoose
             return pid == ownPid;
         }
 
-        private void QueueChatKeyboard()
-        {
-            if (closed || chatKeyboardPending || !chat.IsHandleCreated) return;
-            chatKeyboardPending = true;
-            chat.BeginInvoke(new MethodInvoker(delegate
-            {
-                chatKeyboardPending = false;
-                if (!closed) UpdateChatKeyboard();
-            }));
-        }
-
-        private void UpdateChatKeyboard()
-        {
-            bool editing = keyboardEnabled && chat.IsEditing;
-            keyboard.Enable(keyboardEnabled && !editing);
-            if (editing)
-            {
-                if (chatKeyboard == null) chatKeyboard = new FallbackKeyboard("EveTech · 桌鹅键盘");
-                chatKeyboard.Present(chat.Handle);
-                chat.Place(chatKeyboard.Bounds);
-            }
-            else if (chatKeyboard != null && chatKeyboard.Visible)
-                chatKeyboard.ResetAndHide();
-        }
-
-        private Rectangle KeyboardBounds
-        {
-            get { return chatKeyboard != null && chatKeyboard.Visible ? chatKeyboard.Bounds : keyboard.Bounds; }
-        }
-
         private void ApplyPolicy()
         {
             IntPtr slide = Native.SlideshowWindow();
@@ -255,7 +220,7 @@ namespace ClassroomGoose
             if (chat.Visible)
             {
                 if (chat.IsAttached && !CanAppear) chat.Dismiss(false);
-                else chat.Place(KeyboardBounds);
+                else chat.Place(keyboard.Bounds);
             }
 
             if (goose == null)
@@ -549,7 +514,6 @@ namespace ClassroomGoose
                 if (request != null) request.Cancel();
                 policy.Dispose();
                 keyboard.Dispose();
-                if (chatKeyboard != null) chatKeyboard.Dispose();
                 hotkey.Dispose();
                 chat.Dispose();
                 if (nest != null) nest.Dispose();
