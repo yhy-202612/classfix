@@ -189,7 +189,7 @@ namespace ClassroomGoose
             heldForChat = nearGoose;
             if (goose != null) goose.AllowClicks(false);
             chat.SetState(request != null, latest);
-            chat.Present(anchor, nearGoose, keyboard.Bounds, goose == null ? null : goose.Window);
+            chat.Present(anchor, nearGoose, keyboard.Bounds);
         }
 
         private bool OwnForeground()

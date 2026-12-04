@@ -128,14 +128,13 @@ namespace ClassroomGoose
 
         private void FocusEditor()
         {
-            // The original Goose window never takes edit focus. Promote the bubble
-            // before handing focus to its editor, including when it has an owner.
+            // Promote the bubble before handing focus to its editor.
             Native.SetForegroundWindow(Handle);
             ActiveControl = editor;
             editor.Focus();
         }
 
-        internal void Present(Point source, bool nearGoose, Rectangle keyboard, Form owner)
+        internal void Present(Point source, bool nearGoose, Rectangle keyboard)
         {
             bool wasVisible = Visible;
             bool opening = !wasVisible || closing;
@@ -152,8 +151,7 @@ namespace ClassroomGoose
             Place(keyboard);
             if (opening)
             {
-                // The stock Goose reapplies TopMost when idle. An owned bubble stays above it.
-                if (!wasVisible) Show(owner);
+                if (!wasVisible) Show();
                 StartReveal();
             }
             Native.RaiseWithoutFocus(Handle);

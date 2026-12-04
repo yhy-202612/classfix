@@ -43,8 +43,8 @@ def click_pet(pid, before):
 
 def verify_bubble(app, baseline):
     chat = click_pet(app.pid, baseline)
-    owner = win32gui.GetWindow(chat.handle, win32con.GW_OWNER)
-    assert win32gui.GetWindowText(owner) == "EveTech · Desktop Goose", "Bubble has the wrong Win32 owner"
+    owner = win32gui.FindWindow(None, "EveTech · Desktop Goose")
+    assert owner, "The stock Goose window is missing"
     assert win32gui.GetWindowLong(owner, win32con.GWL_EXSTYLE) & 0x0020, "Stock Goose still intercepts clicks"
     time.sleep(.25)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-chat.png")

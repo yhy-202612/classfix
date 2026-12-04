@@ -65,7 +65,6 @@ namespace ClassroomGoose
         Point Position { get; }
         Point Beak { get; }
         bool Visible { get; }
-        Form Window { get; }
         event Action<Point> Tapped;
         event Action Frame;
         void TargetScreen(Rectangle area);
@@ -88,6 +87,7 @@ namespace ClassroomGoose
         private readonly GooseEntity goose;
         private readonly Form form;
         private readonly Control canvas;
+        private readonly DesktopWindow desktopWindow;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
         private readonly string honkPath;
@@ -111,9 +111,11 @@ namespace ClassroomGoose
             draw = goose.render;
             goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
             canvas.MouseClick += Click;
+            desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
             Native.SetGooseWindowStyle(form.Handle, true);
+            desktopWindow.AssignHandle(form.Handle);
             InjectionPoints.PostUpdateRigEvent += RenderFrame;
         }
 
@@ -126,7 +128,6 @@ namespace ClassroomGoose
         public Point Position { get { return ScreenPoint(goose.position); } }
         public Point Beak { get { return ScreenPoint(goose.rig.head2EndPoint); } }
         public bool Visible { get { return shown; } }
-        public Form Window { get { return form; } }
 
         public void TargetScreen(Rectangle area)
         {
@@ -183,6 +184,7 @@ namespace ClassroomGoose
         public void AllowClicks(bool value)
         {
             allowClicks = value;
+            desktopWindow.ChatOpen = !value;
             if (!value) SetClickThrough(true);
         }
 
@@ -286,7 +288,20 @@ namespace ClassroomGoose
             CloseNotepad();
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
             canvas.MouseClick -= Click;
+            desktopWindow.ReleaseHandle();
             if (audioOpen) Native.mciSendString("close evetechDelivery", null, 0, IntPtr.Zero);
+        }
+
+        private sealed class DesktopWindow : NativeWindow
+        {
+            internal bool ChatOpen;
+
+            protected override void WndProc(ref Message message)
+            {
+                if (ChatOpen && message.Msg == Native.WindowPositionChanging && message.LParam != IntPtr.Zero)
+                    Native.KeepWindowBehindChat(message.LParam);
+                base.WndProc(ref message);
+            }
         }
     }
 }

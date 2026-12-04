@@ -17,6 +17,13 @@ namespace ClassroomGoose
         private const uint NoActivatePosition = 0x0010;
         internal const int WindowPositionChanging = 0x0046;
 
+        internal static void KeepWindowBehindChat(IntPtr placement)
+        {
+            var position = (WindowPosition)Marshal.PtrToStructure(placement, typeof(WindowPosition));
+            position.Flags |= NoZOrder | NoActivatePosition;
+            Marshal.StructureToPtr(position, placement, false);
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Rect
         {
