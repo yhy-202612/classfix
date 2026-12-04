@@ -21,7 +21,7 @@ namespace ClassroomGoose
         private readonly IGoose goose;
         private readonly NestWindow nest;
         private readonly ChatWindow chat;
-        private readonly TouchKeyboard keyboard;
+        private readonly IKeyboardPane keyboard;
         private DeepSeek api;
         private Ollama ollama;
         private readonly HotkeyWindow hotkey;
@@ -73,7 +73,8 @@ namespace ClassroomGoose
                 };
             }
 
-            keyboard = new TouchKeyboard();
+            // 64 位宿主自己管；32 位 mod（官方 GooseDesktop 里）转发给同目录的 x64 helper。
+            keyboard = KeyboardPane.Create();
 
             chat = new ChatWindow();
             chat.Submitted += Submit;
