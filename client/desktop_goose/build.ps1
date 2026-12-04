@@ -23,9 +23,12 @@ $source = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '
 $app = Join-Path $dist 'EveTechGoose.exe'
 $mod = Join-Path $dist 'EveTechGooseMod.dll'
 $smoke = Join-Path $dist 'Smoke.exe'
-& $csc /nologo /langversion:5 /optimize+ /target:winexe "/out:$app" @refs @source
+# 宿主必须按 x64 编译：csc 对 exe 默认 /platform:anycpu32bitpreferred，在 64 位系统上也会跑成 32 位，
+# 于是 System32\osk.exe 被 WOW64 重定向、ITipInvocation/TabTip 这些 64 位组件调不动——
+# 1.8.3~1.8.4 的触摸键盘问题（osk 起不来、cmd start 弹 #32770 抢焦点）全部源于此。
+& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$app" @refs @source
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 & $csc /nologo /langversion:5 /optimize+ /target:library "/out:$mod" @refs @source
 if ($LASTEXITCODE -ne 0) { throw 'Desktop Goose Mod build failed.' }
-& $csc /nologo /langversion:5 /optimize+ /target:exe /main:ClassroomGoose.Smoke "/out:$smoke" @refs @source (Join-Path $PSScriptRoot 'tests\Smoke.cs')
+& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:exe /main:ClassroomGoose.Smoke "/out:$smoke" @refs @source (Join-Path $PSScriptRoot 'tests\Smoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Smoke test build failed.' }
