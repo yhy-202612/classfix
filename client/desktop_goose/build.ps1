@@ -23,9 +23,10 @@ $source = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '
 $app = Join-Path $dist 'EveTechGoose.exe'
 $mod = Join-Path $dist 'EveTechGooseMod.dll'
 $smoke = Join-Path $dist 'Smoke.exe'
-# 宿主必须按 x64 编译：csc 对 exe 默认 /platform:anycpu32bitpreferred，在 64 位系统上也会跑成 32 位，
-# 于是 System32\osk.exe 被 WOW64 重定向、ITipInvocation/TabTip 这些 64 位组件调不动——
-# 1.8.3~1.8.4 的触摸键盘问题（osk 起不来、cmd start 弹 #32770 抢焦点）全部源于此。
+# Build the host as x64: csc defaults to anycpu32bitpreferred for exe, which still runs as
+# 32-bit on 64-bit Windows. A 32-bit host gets WOW64-redirected away from System32\osk.exe and
+# cannot talk to the 64-bit TabTip/InputPane components. This is the root cause of the
+# 1.8.3-1.8.4 touch keyboard failures.
 & $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$app" @refs @source
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 & $csc /nologo /langversion:5 /optimize+ /target:library "/out:$mod" @refs @source
