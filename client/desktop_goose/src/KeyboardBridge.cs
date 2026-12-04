@@ -55,7 +55,6 @@ namespace ClassroomGoose
         private StreamWriter output;
         private Rectangle boundsValue;
         private volatile bool stopping;
-        private volatile bool ready;
         private bool wanted;
 
         internal RemoteKeyboard()
@@ -109,7 +108,6 @@ namespace ClassroomGoose
                 pipe = null;
                 input = null;
                 output = null;
-                ready = false;
             }
         }
 
@@ -143,7 +141,6 @@ namespace ClassroomGoose
                         pipe = client;
                         input = new StreamReader(client, Encoding.UTF8, false, 1024, true);
                         output = new StreamWriter(client, new UTF8Encoding(false), 1024, true) { AutoFlush = true };
-                        ready = true;
                         try { output.WriteLine(wanted ? EnableTrue : EnableFalse); }
                         catch (IOException) { }
                         catch (ObjectDisposedException) { }
