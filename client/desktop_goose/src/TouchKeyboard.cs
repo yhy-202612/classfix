@@ -11,7 +11,7 @@ namespace ClassroomGoose
 {
     internal enum FocusKind { Unknown, Other, Editable, Keyboard }
 
-    internal sealed class TouchKeyboard : IDisposable
+    internal sealed class TouchKeyboard : IKeyboardPane
     {
         private readonly object paneLock = new object();
         private readonly Thread controls;
@@ -33,12 +33,12 @@ namespace ClassroomGoose
             controls.Start();
         }
 
-        internal Rectangle Bounds
+        public Rectangle Bounds
         {
             get { lock (paneLock) return enabled ? paneBounds : Rectangle.Empty; }
         }
 
-        internal void Enable(bool value)
+        public void Enable(bool value)
         {
             if (enabled == value) return;
             current = null;
@@ -51,7 +51,7 @@ namespace ClassroomGoose
             previous = null;
         }
 
-        internal void FollowFocus()
+        public void FollowFocus()
         {
             FocusReading focus = current;
             if (!enabled || focus == null || focus.Kind == FocusKind.Unknown || focus.Kind == FocusKind.Keyboard ||
