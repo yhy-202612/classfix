@@ -1,4 +1,4 @@
-# EveTech 1.8.4
+# EveTech 1.8.5
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.5
+
+- 修好「有触摸屏的电脑点了输入框还是不弹虚拟键盘」。根因：桌面鹅宿主此前被编译成 32 位（csc 对 exe 默认 anycpu32bitpreferred），而触摸键盘 TabTip、屏幕键盘 osk、InputPane 都是 64 位组件——32 位进程访问 `System32` 会被 WOW64 重定向到 `SysWOW64`，跨位数的 COM 调用也起不来。本版宿主改为按 x64 编译，直接调用系统组件，不再需要 cmd 中转（cmd start 在部分机器上会弹 #32770 错误对话框抢走焦点，反而把启动取消掉）。
+- 键盘启动阶段给 8 秒焦点宽限：拉起过程中短暂抢前台不再被当成「用户离开输入框」，避免刚启动就被自己取消。
+- 触摸键盘（TabTip）的启动路径改用 64 位 Common Files，32 位兜底形态下也能找对文件。
 
 ### 1.8.4
 
