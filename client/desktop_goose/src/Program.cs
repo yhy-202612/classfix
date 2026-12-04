@@ -54,8 +54,12 @@ namespace ClassroomGoose
                                                               PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
                 {
                     // 客户端 10 秒内没连上就退出，避免残留一个没有宿主的键盘 helper。
-                    var pending = server.WaitForConnectionAsync();
-                    if (!pending.Wait(10000)) return;
+                    IAsyncResult pending = server.BeginWaitForConnection(null, null);
+                    using (var ready = pending.AsyncWaitHandle)
+                    {
+                        if (!ready.WaitOne(10000)) return;
+                        server.EndWaitForConnection(pending);
+                    }
                     using (var input = new StreamReader(server, Encoding.UTF8, false, 1024, true))
                     using (var output = new StreamWriter(server, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                     using (var keyboard = new TouchKeyboard())

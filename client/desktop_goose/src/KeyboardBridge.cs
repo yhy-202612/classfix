@@ -72,7 +72,7 @@ namespace ClassroomGoose
 
         public Rectangle Bounds
         {
-            get { lock (gate) return boundsValue; }
+            get { lock (gate) return wanted ? boundsValue : Rectangle.Empty; }
         }
 
         public void Enable(bool value)
@@ -180,6 +180,10 @@ namespace ClassroomGoose
             }
             catch (IOException) { }
             catch (ObjectDisposedException) { }
+            finally
+            {
+                lock (gate) boundsValue = Rectangle.Empty;
+            }
         }
 
         private static string HostPath()
