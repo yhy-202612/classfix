@@ -515,7 +515,7 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
     <button type="button" data-go="1">它做什么</button>
     <button type="button" data-go="2">使用动画</button>
     <button type="button" data-go="3">更新报告</button>
-    <a href="https://aiclass.openplays.cn/classfix/EveTech-1.8.2-Windows-x64.zip" download="EveTech-1.8.2-Windows-x64.zip" class="nav-cta">下载 v1.8.2</a>
+    <a href="https://aiclass.openplays.cn/classfix/EveTech-1.8.10-Windows-x64.zip" download="EveTech-1.8.10-Windows-x64.zip" class="nav-cta">下载 v1.8.10</a>
   </nav>
 </header>
 
@@ -533,9 +533,9 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
           </h1>
           <p class="lead up" style="--d:.3s">EveTech（原 ClassFix）常驻教室电脑，在 PowerPoint 打开之前就把会导致报错、白屏、提示不消失的问题拦下来。老师看见的只是「打开就能用」，看不见它在后台做了什么。</p>
           <div class="hero-actions up" style="--d:.4s">
-            <a class="btn btn-p" href="https://aiclass.openplays.cn/classfix/EveTech-1.8.2-Windows-x64.zip" download="EveTech-1.8.2-Windows-x64.zip">
+            <a class="btn btn-p" href="https://aiclass.openplays.cn/classfix/EveTech-1.8.10-Windows-x64.zip" download="EveTech-1.8.10-Windows-x64.zip">
               <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
-              下载 v1.8.2 · Windows（68.8 MB）
+              下载 v1.8.10 · Windows（68.8 MB）
             </a>
             <button type="button" class="btn btn-g" data-go="2">
               <svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>
@@ -734,26 +734,25 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
         <div class="sec-head">
           <div class="up"><span class="eyebrow"><b></b>RELEASE NOTES</span></div>
           <h2>
-            <span class="line" style="--d:.06s"><span>v1.8.2 更新报告</span></span>
-            <span class="line" style="--d:.16s"><span>小鹅搭窝<span class="ul" style="--du:.6s">本地模型</span></span></span>
+            <span class="line" style="--d:.06s"><span>v1.8.10 更新报告</span></span>
+            <span class="line" style="--d:.16s"><span>触摸屏弹键盘<span class="ul" style="--du:.6s">能关掉</span></span></span>
           </h2>
           <div class="lede up" style="--d:.28s">
-            <span class="pill">2 项新能力</span>
-            <span class="pill">1 项改进</span>
-            <span class="pill">4 处稳定性修复</span>
-            <span>基准 1.7.2 · 累计 4 条</span>
+            <span class="pill">2 项关键修复</span>
+            <span class="pill">2 项改进</span>
+            <span>基准 1.8.2 · 累计 5 条</span>
           </div>
         </div>
 
         <div class="log" style="margin-top:clamp(12px,2.2vh,24px)">
-          <div class="row up" style="--d:.04s"><span class="num">01</span><div class="txt"><span class="tag g">新增</span><b>桌面小鹅会自己搭窝</b>鹅窝重画成稻草与枝叶，鹅走到窝边会蹲低收脚躺进去；整只窝可以拖着走，点一下窝就把鹅唤醒，闲置 30 秒它自己回窝。</div></div>
-          <div class="row up" style="--d:.09s"><span class="num">02</span><div class="txt"><span class="tag g">新增</span><b>可以用本机的 Ollama 模型</b>装过 Ollama 的电脑可以在设置里直接选本地模型，用来和桌鹅聊文字、做诊断分析、读图回答圈屏提问，不联网也能用。</div></div>
-          <div class="row up" style="--d:.14s"><span class="num">03</span><div class="txt"><span class="tag g">改进</span><b>桌鹅界面统一换新配色</b>气泡、便签、鹅窝与圈屏统一成黑白橙黄四色，展开与退场过渡更顺，圈画时不再跳。</div></div>
-          <div class="row up" style="--d:.19s"><span class="num">04</span><div class="txt"><span class="tag">修复</span><b>几处稳定性加固</b>官方桌鹅目录校验改为比对完整文件哈希；便签投递遇到原版结构变化时给出可读错误而不是崩溃；云端诊断的每日次数上限不再被并发请求突破；短信验证码不再出现在接口返回里。</div></div>
-          <div class="row up" style="--d:.24s"><span class="num">05</span><div class="txt"><span class="tag">上一版</span><b>v1.7.2 / 1.7.1 / 1.7.0</b>拖便签时桌鹅保持在便签上方；文字问答通过原版桌鹅的 Not-epad 送出；1.7.0 起改为原版桌鹅进程加载 EveTech 教室 Mod，软件更名为 EveTech。</div></div>
+          <div class="row up" style="--d:.04s"><span class="num">01</span><div class="txt"><span class="tag">修复</span><b>触摸屏上点输入框会弹屏幕键盘</b>1.8.5~1.8.7 把宿主、键盘服务与焦点跟随逐个补齐（32 位桌鹅进程访问不到 64 位的屏幕键盘），本版把它们串起来，点输入框就能弹。</div></div>
+          <div class="row up" style="--d:.09s"><span class="num">02</span><div class="txt"><span class="tag">修复</span><b>键盘弹出之后关不掉</b>键盘抢走前台后，点其他窗口、关掉设置里的开关都收不起来；现在按键盘进程直接关闭，三条路径都能立即收起。</div></div>
+          <div class="row up" style="--d:.14s"><span class="num">03</span><div class="txt"><span class="tag g">改进</span><b>键盘窗口识别改用系统级枚举</b>不再只认单一窗口类名，换机型、换系统版本也能找到屏幕键盘。</div></div>
+          <div class="row up" style="--d:.19s"><span class="num">04</span><div class="txt"><span class="tag g">改进</span><b>桌鹅设置全部中文化</b>设置面板 17 项、托盘菜单与状态提示、安装校验的错误提示都改成中文。</div></div>
+          <div class="row up" style="--d:.24s"><span class="num">05</span><div class="txt"><span class="tag">已知</span><b>桌鹅气泡暂不避让键盘 · 上一版 1.8.2</b>键盘位置读取仍在修，不影响弹出与收起；1.8.2 带来小鹅搭窝、本地 Ollama 模型与黑白橙黄新配色。</div></div>
         </div>
         <div class="foot up" style="--d:.4s">
-          <span>EveTech v1.8.2（原 ClassFix）· Classroom Troubleshooting Assistant</span>
+          <span>EveTech v1.8.10（原 ClassFix）· Classroom Troubleshooting Assistant</span>
           <span><a href="https://aiclass.openplays.cn/classfix/">
             正式页面与下载</a> · <button type="button" class="footlink" data-go="0">回到首屏</button></span>
         </div>
