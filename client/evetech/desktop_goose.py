@@ -139,15 +139,15 @@ class DesktopGoose(QObject):
             self._clear_preview()
         if not self.active():
             self._stop()
-            self.status.emit("Desktop pet and touch keyboard are off.")
+            self.status.emit("桌鹅和触摸键盘都已关闭。")
             return
         if not self.executable.is_file():
             self._clear_preview()
-            self.status.emit("The desktop pet helper is missing. Extract the complete EveTech Windows package.")
+            self.status.emit("缺少桌鹅组件，请解压完整的 EveTech Windows 安装包。")
             return
         if self.goose_enabled() and not self.executable.with_name("EveTechGooseMod.dll").is_file():
             self._clear_preview()
-            self.status.emit("The classroom Goose Mod is missing. Extract the complete EveTech package.")
+            self.status.emit("缺少课堂桌鹅模块，请解压完整的 EveTech 安装包。")
             return
         folder = self.settings.get("desktop_goose_folder", "") if self.goose_enabled() else ""
         if self.process.state() != QProcess.ProcessState.NotRunning and folder != self._folder:
@@ -160,7 +160,7 @@ class DesktopGoose(QObject):
             self._close_pipe()
             if not self._pipe.listen("EveTechGoose-" + uuid4().hex):
                 self._clear_preview()
-                self.status.emit("EveTech could not open the desktop pet's local connection.")
+                self.status.emit("EveTech 无法建立桌鹅的本地连接。")
                 return
             self._folder = folder
             self._output.clear()
@@ -179,13 +179,13 @@ class DesktopGoose(QObject):
                 self.process.setProgram(str(root / "GooseDesktop.exe"))
                 self.process.setWorkingDirectory(str(root))
                 self.process.setArguments([])
-                self.status.emit("Approve the original Desktop Goose Mod prompt to start the classroom goose.")
+                self.status.emit("请在官方 Desktop Goose 的 Mod 提示中允许，才能启动课堂桌鹅。")
                 self._startup_wait.start()
             else:
                 self.process.setProgram(str(self.executable))
                 self.process.setWorkingDirectory(str(self.executable.parent))
                 self.process.setArguments(["--evetech", self._pipe.serverName()])
-                self.status.emit("Starting the touch keyboard helper…")
+                self.status.emit("正在启动触摸键盘组件…")
             self.process.setProcessEnvironment(environment)
             self.process.start()
         elif self.process.state() == QProcess.ProcessState.Running:
@@ -208,18 +208,18 @@ class DesktopGoose(QObject):
 
     def preview(self, window=0):
         if not self.goose_enabled() or self._closed:
-            self.status.emit("Enable Desktop Goose, choose the extracted v0.31 folder, and save Settings first.")
+            self.status.emit("请先启用桌鹅、选择解压后的 v0.31 文件夹并保存设置。")
             return
         self._preview_window = int(window)
         self._preview_wait.start(60000)
         if self._ready:
             self._send_preview()
         else:
-            self.status.emit("Waiting for the desktop pet helper…")
+            self.status.emit("正在等待桌鹅组件…")
             self.refresh()
 
     def _send_preview(self):
-        self.status.emit("Requesting Desktop Goose preview…")
+        self.status.emit("正在请求桌鹅预览…")
         self._preview_wait.start(8000)
         self._send({"Action": "preview", "Window": self._preview_window})
 
@@ -293,7 +293,7 @@ class DesktopGoose(QObject):
                 self._ready = True
                 self._startup_wait.stop()
                 if self._preview_window is None:
-                    self.status.emit(result.get("message") or "Desktop pet helper is ready.")
+                    self.status.emit(result.get("message") or "桌鹅组件已就绪。")
                 if self._ask_pending:
                     self._ask_pending = False
                     self._open_chat()
@@ -301,11 +301,11 @@ class DesktopGoose(QObject):
                     self._send_preview()
             elif result.get("kind") == "preview" and self._preview_window is not None:
                 self._clear_preview()
-                self.status.emit(result.get("message") or "Desktop Goose answered the preview request.")
+                self.status.emit(result.get("message") or "桌鹅已响应预览请求。")
             elif result.get("kind") == "error":
                 self._reported_error = True
                 self._clear_preview()
-                self.status.emit(result.get("message") or "The desktop pet helper could not start.")
+                self.status.emit(result.get("message") or "桌鹅组件启动失败。")
             elif (result.get("kind") == "visibility" and self._preview_window is None
                   and self.goose_enabled() and isinstance(result.get("message"), str)):
                 self.status.emit(result["message"])
@@ -321,7 +321,7 @@ class DesktopGoose(QObject):
             self._ready = False
             self._reported_error = True
             self._clear_preview()
-            self.status.emit("The desktop pet helper could not start. Check the Windows .NET Framework installation.")
+            self.status.emit("桌鹅组件启动失败，请检查 Windows .NET Framework 安装。")
 
     def _finished(self, exit_code, _exit_status):
         self._read_output()
@@ -332,9 +332,9 @@ class DesktopGoose(QObject):
         self._last_config = None
         self._clear_preview()
         if not self._stopping and not self._reported_error:
-            when = "during startup" if not was_ready else "while running"
-            self.status.emit(f"The desktop pet helper exited {when} (0x{exit_code & 0xFFFFFFFF:08X}). "
-                             "Try Preview Goose again.")
+            when = "启动时" if not was_ready else "运行中"
+            self.status.emit(f"桌鹅组件已退出（{when}，0x{exit_code & 0xFFFFFFFF:08X}）。"
+                             "请再点一次「预览桌鹅」。")
 
     def _remove_runtime(self):
         self._startup_wait.stop()
