@@ -11,9 +11,9 @@ namespace ClassroomGoose
         private readonly Button shiftButton;
         private bool shifted;
 
-        internal FallbackKeyboard()
+        internal FallbackKeyboard(string title = "EveTech · 屏幕键盘")
         {
-            Text = "EveTech · 屏幕键盘";
+            Text = title;
             AccessibleName = Text;
             BackColor = Color.FromArgb(30, 38, 48);
             FormBorderStyle = FormBorderStyle.None;
