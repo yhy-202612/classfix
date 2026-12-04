@@ -363,7 +363,7 @@ body.touch-mode .slide{
       <div class="brand rv" style="--d:.02s">
         <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h14"/></svg></span>
         <span>EveTech</span>
-        <span class="ver">v1.8.2</span>
+        <span class="ver">v1.8.10</span>
       </div>
 
       <div class="hero-grid">
@@ -383,7 +383,7 @@ body.touch-mode .slide{
           <h2>下载 Windows 版</h2>
           <p class="sub">Windows 10 / 11 · x64 · 解压后双击 EveTech.exe</p>
 
-          <a class="btn btn-main" href="https://aiclass.openplays.cn/classfix/EveTech-1.8.2-Windows-x64.zip" download="EveTech-1.8.2-Windows-x64.zip">
+          <a class="btn btn-main" href="https://aiclass.openplays.cn/classfix/EveTech-1.8.10-Windows-x64.zip" download="EveTech-1.8.10-Windows-x64.zip">
             <span>
               <b>完整版 · 推荐</b>
               <small>68.8 MB · 自带 FFprobe，教室机免装 FFmpeg · 支持程序内自动更新</small>
@@ -391,7 +391,7 @@ body.touch-mode .slide{
             <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg></span>
           </a>
 
-          <p class="sub" style="margin-top:12px;line-height:1.65;color:#f0b429"><b>已是 1.5.x / 1.6.x / 1.7.x？</b>打开「设置 → 软件更新 → 检查更新」即可在线升到 1.8.2（会下完整包）（本次发布未附增量包，会下完整包）。<b>还是 1.3.x 及更早？</b>建议直接下载这里的新包覆盖安装——旧版的自动替换本身有问题（见下方更新记录）。<br><b>正卡在一个标题写着 <code>find /I "ClassFix.exe"</code> 的黑窗口上？</b>直接关掉它，别管它——然后用这里的完整包解压覆盖安装目录即可，覆盖不会丢你的设置和课件。</p>
+          <p class="sub" style="margin-top:12px;line-height:1.65;color:#f0b429"><b>已是 1.5.x / 1.6.x / 1.7.x？</b>打开「设置 → 软件更新 → 检查更新」即可在线升到 1.8.10（会下完整包）（本次发布未附增量包，会下完整包）。<b>还是 1.3.x 及更早？</b>建议直接下载这里的新包覆盖安装——旧版的自动替换本身有问题（见下方更新记录）。<br><b>正卡在一个标题写着 <code>find /I "ClassFix.exe"</code> 的黑窗口上？</b>直接关掉它，别管它——然后用这里的完整包解压覆盖安装目录即可，覆盖不会丢你的设置和课件。</p>
 
           <a class="btn btn-ghost" href="https://aiclass.openplays.cn/drop/f?id=mwihg3g9f40a17&amp;k=yhy-drop-9f3a">
             <span>
@@ -522,21 +522,22 @@ body.touch-mode .slide{
     </div>
     <div class="inner">
       <div class="head rv">
-        <h2>v1.8.2 更新记录</h2>
+        <h2>v1.8.10 更新记录</h2>
         <span class="line"></span>
       </div>
 
             <div class="log">
-        <div class="row pop" style="--d:.04s"><span class="tag g">新增</span><div><b>桌面小鹅会自己搭窝</b>：鹅窝重画成稻草与枝叶，鹅走到窝边会蹲低收脚躺进去；整只窝可以拖着走，点一下窝就把鹅唤醒，闲置 30 秒它自己回窝。</div></div>
-        <div class="row pop" style="--d:.09s"><span class="tag g">新增</span><div><b>可以用本机的 Ollama 模型</b>：装过 Ollama 的电脑可以在设置里直接选本地模型，用来和桌鹅聊文字、做诊断分析、读图回答圈屏提问，不联网也能用。</div></div>
-        <div class="row pop" style="--d:.14s"><span class="tag g">改进</span><div><b>桌鹅界面统一换新配色</b>：气泡、便签、鹅窝与圈屏统一成黑白橙黄四色，展开与退场过渡更顺，圈画时不再跳。</div></div>
-        <div class="row pop" style="--d:.19s"><span class="tag">修复</span><div><b>几处稳定性加固</b>：官方桌鹅目录校验改为比对完整文件哈希；便签投递遇到原版结构变化时给出可读错误而不是崩溃；云端诊断的每日次数上限不再被并发请求突破；短信验证码不再出现在接口返回里。</div></div>
+        <div class="row pop" style="--d:.04s"><span class="tag">修复</span><div><b>触摸屏电脑上点输入框会弹屏幕键盘</b>：1.8.5~1.8.7 把宿主、键盘服务与焦点跟随逐个补齐（32 位桌鹅进程访问不到 64 位的屏幕键盘），本版把它们串起来，点输入框就能弹。</div></div>
+        <div class="row pop" style="--d:.09s"><span class="tag">修复</span><div><b>键盘弹出之后关不掉</b>：之前键盘抢走前台后，点其他窗口、关掉设置里的开关都收不起来；现在按键盘进程直接关闭，三条路径都能立即收起。</div></div>
+        <div class="row pop" style="--d:.14s"><span class="tag g">改进</span><div><b>屏幕键盘的窗口识别改用系统级枚举</b>：不再只认单一窗口类名，换机型、换系统版本也能找到键盘。</div></div>
+        <div class="row pop" style="--d:.19s"><span class="tag g">改进</span><div><b>桌鹅设置全部中文化</b>：设置面板 17 项、托盘菜单与状态提示、安装校验的错误提示都改成中文。</div></div>
+        <div class="row pop" style="--d:.24s"><span class="tag">已知</span><div><b>桌鹅气泡暂不避让键盘</b>：键盘位置读取仍在修（不影响弹出与收起），下一版处理。</div></div>
       </div>
 
-<div class="rv prev" style="--d:.3s">上一版 v1.7.2：拖便签时桌鹅保持在便签上方、露出鹅嘴。更早的 1.7.1 让文字问答通过原版桌鹅的 Not-epad 送出；1.7.0 起改为原版桌鹅进程加载 EveTech 教室 Mod，软件更名为 EveTech（本地数据仍在 %LOCALAPPDATA%\ClassFix，覆盖升级不丢）。</div>
+<div class="rv prev" style="--d:.3s">上一版 v1.8.2：小鹅会自己搭窝、可用本机 Ollama 模型、黑白橙黄四色新界面。更早的 1.7.x 让文字问答通过原版桌鹅的 Not-epad 送出，1.7.0 起软件更名为 EveTech（本地数据仍在 %LOCALAPPDATA%\ClassFix，覆盖升级不丢）。</div>
 
       <div class="foot rv" style="--d:.46s">
-        <span>EveTech v1.8.2（原 ClassFix）· Classroom Troubleshooting Assistant</span>
+        <span>EveTech v1.8.10（原 ClassFix）· Classroom Troubleshooting Assistant</span>
         <span><a href="/drop/">文件投放站</a> · <button type="button" class="link-btn" data-modal="req">其他下载</button></span>
       </div>
     </div>
@@ -1134,7 +1135,7 @@ body.touch-mode .slide{
     req: { t: '运行要求 · 其他下载', s: '装之前先看一眼这几条。', b:
       '<ul>' +
       '<li>Windows 10 22H2 或 Windows 11，x64；课前巡检同时给出 Microsoft PowerPoint 与 WPS 演示两条结论——只装了 WPS 不算故障，「实测放映接口」在 WPS 下也会真起一次放映来验证（WPS 读不到页码与音量提示，放映时按「人工确认画面」使用）。</li>' +
-      '<li>1.4.1 起升级只下载变化的文件：差异包超过完整包一半或 24 MB、或 Python / PySide6 版本不匹配时自动改用完整包。本次 1.8.2 发布未附增量包，1.5.x 会在线上直接下完整包；后续版本可继续走增量。</li>' +
+      '<li>1.4.1 起升级只下载变化的文件：差异包超过完整包一半或 24 MB、或 Python / PySide6 版本不匹配时自动改用完整包。本次 1.8.10 发布未附增量包，1.5.x 会在线上直接下完整包；后续版本可继续走增量。</li>' +
       '<li>云端 AI 诊断需手机号验证码登录（注册送 10 积分，每天再赠 5 积分）；不想登录可以在设置里填自己的 API 密钥直连。</li>' +
       '<li>完整版已自带 FFprobe 与许可文本，无需另装 FFmpeg；免安装、免管理员权限。</li>' +
       '<li>1.2.0 起支持程序内更新：能联网的机器自动检查，教室机不能联网时用「设置 → 软件更新 → 从文件更新」。</li>' +
@@ -1144,7 +1145,7 @@ body.touch-mode .slide{
       '<a class="file" href="https://aiclass.openplays.cn/drop/f?id=mwjebbzpfdaa29&amp;k=yhy-drop-9f3a"><span>云端账号与积分说明（两条通道 / 积分规则 / 规则包怎么用）</span><em>4.8 KB</em></a>' +
       '<a class="file" href="https://aiclass.openplays.cn/drop/f?id=mwjbial8cd1bc3&amp;k=yhy-drop-9f3a"><span>1.2.0 更新机制说明（怎么升级 / 怎么发版）</span><em>4.7 KB</em></a>' +
       '<a class="file" href="https://aiclass.openplays.cn/drop/f?id=mwizasgkde4292&amp;k=yhy-drop-9f3a"><span>完整功能说明（1.1.7 归档）</span><em>26 KB</em></a>' +
-      '<a class="file" href="https://aiclass.openplays.cn/classfix/ClassFix-1.8.2-src.zip"><span>完整源码包 v1.8.2（客户端 Python + 桌鹅 C# + 打包脚本 + 服务端）</span><em>307 KB</em></a>' +
+      '<a class="file" href="https://aiclass.openplays.cn/classfix/ClassFix-1.8.10-src.zip"><span>完整源码包 v1.8.10（客户端 Python + 桌鹅 C# + 打包脚本 + 服务端）</span><em>307 KB</em></a>' +
       '<a class="file" href="https://aiclass.openplays.cn/storage/v1/object/public/classfix-files/patches/ClassFix-1.4.0-to-1.4.1.patch.zip"><span>1.4.0 → 1.4.1 增量包（历史 · 手动升级用 · 2.68 MB）</span><em>2.7 MB</em></a>' +
       '<a class="file" href="https://aiclass.openplays.cn/drop/f?id=mwihl1bm5612ee&amp;k=yhy-drop-9f3a"><span>1.1.5 → 1.1.7 增量补丁（历史）</span><em>29 KB</em></a>' +
       '<a class="file" href="https://aiclass.openplays.cn/drop/f?id=mwihl1vh15dd38&amp;k=yhy-drop-9f3a"><span>1.1.7 交付说明</span><em>9 KB</em></a>' +
