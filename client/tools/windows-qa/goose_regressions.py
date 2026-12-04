@@ -138,18 +138,14 @@ def verify_bubble(app, baseline):
     print("Escape dismissed the bubble and Circle Screen opened the selection overlay.", flush=True)
 
 
-def verify_fullscreen_nest(settings, powerpoint):
+def verify_powerpoint_nest(settings):
     instance = win32api.GetModuleHandle(None)
     klass = win32gui.WNDCLASS()
     klass.hInstance = instance
-    klass.lpszClassName = "screenClass" if powerpoint else "EveTechQaBorderlessPlayer"
+    klass.lpszClassName = "screenClass"
     klass.lpfnWndProc = win32gui.DefWindowProc
     klass.hbrBackground = win32gui.CreateSolidBrush(win32api.RGB(26, 34, 45))
     atom = win32gui.RegisterClass(klass)
-    def fixture_is_active(handle):
-        win32gui.PumpWaitingMessages()
-        return win32gui.GetForegroundWindow() == handle
-
     try:
         display = win32api.GetMonitorInfo(win32api.MonitorFromPoint((0, 0)))["Monitor"]
         handle = win32gui.CreateWindow(atom, "QA full-screen window", win32con.WS_POPUP,
@@ -159,27 +155,55 @@ def verify_fullscreen_nest(settings, powerpoint):
             win32gui.SetWindowPos(handle, win32con.HWND_TOPMOST, 0, 0, 0, 0,
                                   win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
             win32gui.UpdateWindow(handle)
-            if not powerpoint:
-                win32gui.PumpWaitingMessages()
-                mouse.click(coords=((display[0] + display[2]) // 2, (display[1] + display[3]) // 2))
-                assert wait_for(lambda: fixture_is_active(handle), 4), (
-                    "Full-screen fixture did not activate", window_description(win32gui.GetForegroundWindow()))
             nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
             assert nest and win32gui.IsWindowVisible(nest)
-            kind = "PowerPoint" if powerpoint else "full-screen"
-            assert wait_for(lambda: control(settings, f"Desktop Goose is resting in its {kind} nest."), 17)
+            assert wait_for(lambda: control(settings, "Desktop Goose is resting in its PowerPoint nest."), 17)
             left, top, right, bottom = win32gui.GetWindowRect(nest)
             assert display[0] <= left < right <= display[2] and display[1] <= top < bottom <= display[3]
-            screenshot = "preview-goose-slideshow.png" if powerpoint else "preview-goose-fullscreen.png"
-            ImageGrab.grab(include_layered_windows=True).save(report / screenshot)
+            ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-slideshow.png")
         finally:
             win32gui.DestroyWindow(handle)
         assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5)
         assert wait_for(lambda: control(settings, "Desktop Goose is visible on the primary display."), 5)
         assert not control(settings, "Desktop Goose preview is active for 30 seconds."), "Stale preview resumed"
-        print(f"The {kind} window opened the nest on its display. Exit restored normal schedule behavior.", flush=True)
+        print("The PowerPoint window opened the nest on its display. Exit restored normal schedule behavior.", flush=True)
     finally:
         win32gui.UnregisterClass(klass.lpszClassName, instance)
+
+
+def verify_fullscreen_player(settings):
+    title = "EveTech QA full-screen player"
+    source = f"""from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QWidget
+app = QApplication([])
+window = QWidget(flags=Qt.WindowType.FramelessWindowHint)
+window.setWindowTitle({title!r})
+window.setStyleSheet('background: #243446')
+window.showFullScreen()
+window.raise_()
+window.activateWindow()
+app.exec()
+"""
+    fixture = subprocess.Popen([sys.executable, "-c", source])
+    try:
+        handle = wait_for(lambda: win32gui.FindWindow(None, title), 10)
+        assert handle and win32gui.IsWindowVisible(handle), f"Player window failed to start ({fixture.poll()})"
+        player = Desktop(backend="win32").window(handle=handle)
+        player.set_focus()
+        assert wait_for(lambda: win32gui.GetForegroundWindow() == handle, 4), window_description(win32gui.GetForegroundWindow())
+        nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
+        assert nest and win32gui.IsWindowVisible(nest)
+        assert wait_for(lambda: control(settings, "Desktop Goose is resting in its full-screen nest."), 17)
+        display = win32api.GetMonitorInfo(win32api.MonitorFromWindow(handle))["Monitor"]
+        left, top, right, bottom = win32gui.GetWindowRect(nest)
+        assert display[0] <= left < right <= display[2] and display[1] <= top < bottom <= display[3]
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-fullscreen.png")
+    finally:
+        fixture.terminate()
+        fixture.wait(5)
+    assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5)
+    assert wait_for(lambda: control(settings, "Desktop Goose is visible on the primary display."), 5)
+    print("An ordinary full-screen window opened the nest on its display. Exit restored normal schedule behavior.", flush=True)
 
 
 def verify_wander_pause(app, goose):
@@ -281,8 +305,8 @@ def run(exe, server):
                 if wait_for(lambda: not bubble(), 5):
                     print("The close button still dismissed the bubble.", flush=True)
         window.set_focus()
-        verify_fullscreen_nest(window, powerpoint=True)
-        verify_fullscreen_nest(window, powerpoint=False)
+        verify_powerpoint_nest(window)
+        verify_fullscreen_player(window)
         window.set_focus()
         verify_wander_pause(app, goose)
         verify_chat_history(server)
