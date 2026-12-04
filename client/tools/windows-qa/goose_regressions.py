@@ -1,8 +1,10 @@
 """Exercise real clicks on stock Goose, the x64 keyboard bridge and slideshow transitions."""
+import ctypes
 import hashlib
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 import psutil
@@ -51,8 +53,8 @@ def verify_bubble(app, baseline):
     assert wait_for(lambda: control(chat, "Question"), 5), "Question editor never expanded"
     time.sleep(.35)
     bounds = win32gui.GetWindowRect(chat.handle)
-    keys = visible_keyboard()
-    assert keys
+    keys = wait_for(visible_keyboard, 6)
+    assert keys, "The keyboard disappeared after loading"
     keyboard_bounds = win32gui.GetWindowRect(keys[1])
     assert bounds[3] <= keyboard_bounds[1] or bounds[1] >= keyboard_bounds[3], (bounds, keyboard_bounds)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard.png")
@@ -144,6 +146,17 @@ def run(exe):
         assert not bubble()
         print("Disabling Desktop Goose stopped the stock process while the keyboard feature stayed enabled.", flush=True)
     except Exception:
+        foreground = win32gui.GetForegroundWindow()
+        print("QA foreground:", foreground, win32gui.GetWindowText(foreground), flush=True)
+        try:
+            window_thread = ctypes.windll.user32.GetWindowThreadProcessId(foreground, None)
+            print("QA GUI focus:", win32gui.GetGUIThreadInfo(window_thread), flush=True)
+        except (AttributeError, OSError):
+            pass
+        print("QA app processes:", [(p.pid, p.name()) for p in psutil.Process(app.pid).children(recursive=True)], flush=True)
+        bridge_log = Path(tempfile.gettempdir()) / "evetech-keyboard-bridge.log"
+        if bridge_log.is_file():
+            print(bridge_log.read_text(encoding="utf-8-sig", errors="replace"), flush=True)
         ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-failed.png")
         raise
     finally:

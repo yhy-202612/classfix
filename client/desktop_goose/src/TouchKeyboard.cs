@@ -262,7 +262,8 @@ namespace ClassroomGoose
         private IntPtr editor;
         private bool show;
         private int attempt;
-        private bool toggleRequested;
+        private bool nativeShowRequested;
+        private readonly Stopwatch paneVisibleFor = new Stopwatch();
         private readonly object oskGate = new object();
         private Process oskProcess;
         private bool oskStarting;
@@ -304,7 +305,8 @@ namespace ClassroomGoose
             lock (oskGate) show = visible;
             editor = owner;
             attempt = 0;
-            toggleRequested = false;
+            nativeShowRequested = false;
+            paneVisibleFor.Reset();
             retriedOsk = false;
             transition.Restart();
         }
@@ -320,10 +322,18 @@ namespace ClassroomGoose
 
             if (show && Pending)
             {
-                if (!touchBounds.IsEmpty || !oskBounds.IsEmpty || transition.ElapsedMilliseconds >= 10000)
+                if (!touchBounds.IsEmpty || !oskBounds.IsEmpty)
+                {
+                    if (!paneVisibleFor.IsRunning) paneVisibleFor.Start();
+                    if (paneVisibleFor.ElapsedMilliseconds >= 1500) transition.Reset();
+                }
+                else if (transition.ElapsedMilliseconds >= 10000)
                     transition.Reset();
                 else if (editor == Native.GetForegroundWindow())
+                {
+                    paneVisibleFor.Reset();
                     TryShow();
+                }
             }
             else if (!show && Pending)
                 TryHide(legacy, touchBounds);
@@ -335,16 +345,17 @@ namespace ClassroomGoose
         {
             if (attempt == 0)
             {
-                if (!SetWinRtVisibility(editor, true))
+                nativeShowRequested = SetWinRtVisibility(editor, true);
+                if (!nativeShowRequested)
                 {
-                    toggleRequested = TryToggle();
-                    if (!toggleRequested) StartTabTip();
+                    nativeShowRequested = TryToggle();
+                    if (!nativeShowRequested) StartTabTip();
                 }
                 attempt++;
             }
             else if (attempt == 1 && transition.ElapsedMilliseconds >= 750)
             {
-                if (!toggleRequested) TryToggle();
+                if (!nativeShowRequested) TryToggle();
                 attempt++;
             }
             else if (attempt == 2 && transition.ElapsedMilliseconds >= fallbackDelay)
