@@ -84,10 +84,13 @@ namespace ClassroomGoose
                         ticker.Start();
 
                         string line;
+                        var json = new JavaScriptSerializer { MaxJsonLength = 4096 };
                         while ((line = input.ReadLine()) != null)
                         {
-                            if (line.IndexOf("\"stop\"", StringComparison.Ordinal) >= 0) break;
-                            keyboard.Enable(line.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0);
+                            var command = json.Deserialize<KeyboardCommand>(line);
+                            if (command == null || command.action == "stop") break;
+                            if (command.action == "enable") keyboard.Enable(command.value);
+                            else if (command.action == "editor") keyboard.EditorFocused(new IntPtr(command.window));
                         }
                     }
                 }

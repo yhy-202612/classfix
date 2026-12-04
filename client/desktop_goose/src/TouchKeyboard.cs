@@ -19,6 +19,7 @@ namespace ClassroomGoose
         private volatile bool enabled;
         private Rectangle paneBounds;
         private volatile FocusReading current;
+        private IntPtr knownEditor;
         private FocusReading previous;
         private IntPtr lastEditor;
 
@@ -39,6 +40,8 @@ namespace ClassroomGoose
 
         public void Enable(bool value) { enabled = value; }
 
+        public void EditorFocused(IntPtr window) { Interlocked.Exchange(ref knownEditor, window); }
+
         private void FollowFocus(InputPane pane)
         {
             if (!enabled || stopping)
@@ -50,8 +53,18 @@ namespace ClassroomGoose
             }
 
             FocusReading focus = current;
+            IntPtr editor = Interlocked.CompareExchange(ref knownEditor, IntPtr.Zero, IntPtr.Zero);
+            IntPtr foreground = Native.GetForegroundWindow();
+            if (editor != IntPtr.Zero && Native.IsWindowVisible(editor))
+            {
+                IntPtr root = Native.GetAncestor(editor, 2);
+                int pid;
+                uint thread = Native.GetWindowThreadProcessId(root, out pid);
+                if (thread != 0 && thread == Native.GetWindowThreadProcessId(foreground, out pid))
+                    focus = new FocusReading(FocusKind.Editable, foreground, editor);
+            }
             if (focus == null || focus.Kind == FocusKind.Unknown || focus.Kind == FocusKind.Keyboard ||
-                focus.Foreground != Native.GetForegroundWindow() || focus.SameAs(previous))
+                focus.Foreground != foreground || focus.SameAs(previous))
                 return;
 
             previous = focus;

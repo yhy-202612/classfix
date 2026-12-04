@@ -78,6 +78,7 @@ namespace ClassroomGoose
             keyboard = KeyboardPane.Create();
 
             chat = new ChatWindow();
+            chat.EditorFocused += keyboard.EditorFocused;
             chat.Submitted += Submit;
             chat.CancellationRequested += CancelQuestion;
             chat.CircleRequested += () =>

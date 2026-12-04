@@ -48,6 +48,7 @@ namespace ClassroomGoose
         internal event Action CancellationRequested;
         internal event Action CircleRequested;
         internal event Action BubbleHidden;
+        internal event Action<IntPtr> EditorFocused;
 
         internal ChatWindow()
         {
@@ -90,6 +91,8 @@ namespace ClassroomGoose
             editorBox.Controls.Add(editor);
             editor.Enter += delegate { editorBox.Invalidate(); };
             editor.Leave += delegate { editorBox.Invalidate(); };
+            editor.GotFocus += delegate { NotifyEditorFocus(editor.Handle); };
+            editor.LostFocus += delegate { NotifyEditorFocus(IntPtr.Zero); };
             editorBox.Paint += (sender, e) => PaintField(e.Graphics, editorBox, editor.Focused);
 
             status = new Label { Bounds = new Rectangle(Inset, 190, 198, 45), ForeColor = GooseStyle.Muted, AutoEllipsis = true };
@@ -132,6 +135,12 @@ namespace ClassroomGoose
             Native.SetForegroundWindow(Handle);
             ActiveControl = editor;
             editor.Focus();
+            if (editor.Focused) NotifyEditorFocus(editor.Handle);
+        }
+
+        private void NotifyEditorFocus(IntPtr target)
+        {
+            if (EditorFocused != null) EditorFocused(target);
         }
 
         internal void Present(Point source, bool nearGoose, Rectangle keyboard)
@@ -286,6 +295,7 @@ namespace ClassroomGoose
             revealClock.Reset();
             sizeClock.Reset();
             Hide();
+            NotifyEditorFocus(IntPtr.Zero);
             closing = false;
             if (BubbleHidden != null) BubbleHidden();
         }
