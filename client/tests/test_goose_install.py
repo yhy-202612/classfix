@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,3 +63,28 @@ class GooseInstallTest(unittest.TestCase):
                 goose_install._official_url(url)
         with self.assertRaises(goose_install.GooseInstallError):
             goose_install._official_url("https://example.com/goose.zip", archive=True)
+
+    def test_prepare_copies_x64_keyboard_helper_next_to_the_runtime(self):
+        folder = goose_install.install_goose(self.archive)
+        tools = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tools, True)
+        mod = tools / "EveTechGooseMod.dll"
+        mod.write_bytes(b"mod")
+        (tools / "EveTechGoose.exe").write_bytes(b"x64 helper")
+        runtime = goose_install.prepare_classroom_goose(folder, mod)
+        self.addCleanup(runtime.cleanup)
+        root = Path(runtime.name)
+        self.assertEqual((root / "EveTechGoose.exe").read_bytes(), b"x64 helper")
+        self.assertTrue((root / "Assets" / "Mods" / "EveTech" / "EveTechGooseMod.dll").is_file())
+
+    def test_prepare_without_helper_still_succeeds(self):
+        folder = goose_install.install_goose(self.archive)
+        tools = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tools, True)
+        mod = tools / "EveTechGooseMod.dll"
+        mod.write_bytes(b"mod")
+        runtime = goose_install.prepare_classroom_goose(folder, mod)
+        self.addCleanup(runtime.cleanup)
+        root = Path(runtime.name)
+        self.assertFalse((root / "EveTechGoose.exe").exists())
+        self.assertTrue((root / "GooseDesktop.exe").is_file())
