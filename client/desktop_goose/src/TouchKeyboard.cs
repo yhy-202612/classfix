@@ -296,6 +296,7 @@ namespace ClassroomGoose
         private volatile bool oskStarted;
         private volatile bool oskCancelled;
         private DateTime lastOskStart;
+        private DateTime changedAt;
         private IntPtr oskEditor;
         private int oskAttempts;
         private readonly int fallbackDelay = TouchCapable() ? 1900 : 1450;
@@ -338,9 +339,13 @@ namespace ClassroomGoose
         internal void Change(IntPtr owner, bool visible)
         {
             if (visible && owner != Native.GetForegroundWindow()) return;
+            // 启动期宽限的另一半：键盘还没起来时，焦点被启动过程短暂抢走后会先来一条「隐藏」请求，
+            // 若照单执行就是「刚启动就被取消」。真正关设置仍由 Enable(false)/Dispose 兜底。
+            if (!visible && oskPid == 0 && (DateTime.UtcNow - changedAt).TotalMilliseconds < 8000) return;
             if (Pending && editor == owner && visible == show) return;
             editor = owner;
             show = visible;
+            changedAt = DateTime.UtcNow;
             attempt = 0;
             oskAttempts = 0;
             oskStarted = false;
@@ -378,7 +383,14 @@ namespace ClassroomGoose
 
             if (show)
             {
-                if ((!touchBounds.IsEmpty || !oskBounds.IsEmpty) || editor != Native.GetForegroundWindow())
+                bool focusLost = editor != Native.GetForegroundWindow();
+                // 启动期宽限：键盘还没出现时，osk/TabTip 的拉起过程本身会短暂抢前台
+                //（32 位 + cmd start 的版本甚至会弹 #32770 对话框），不能当成「用户离开输入框」，
+                // 否则启动会被自己取消（CF-189：点了记事本 12 秒内 osk 进程始终 0）。
+                if (focusLost && touchBounds.IsEmpty && oskBounds.IsEmpty &&
+                    (DateTime.UtcNow - changedAt).TotalMilliseconds < 8000)
+                    focusLost = false;
+                if ((!touchBounds.IsEmpty || !oskBounds.IsEmpty) || focusLost)
                     transition.Reset();
                 else if (attempt == 0)
                 {
@@ -487,9 +499,10 @@ namespace ClassroomGoose
             return true;
         }
 
-        // 32 位宿主里 Process.Start(UseShellExecute=true) 解析 System32\osk.exe 会抛 Win32Exception 2
-        //「系统找不到指定的文件」，CreateProcess 又会 740（osk 需要提权）。实测只有 cmd 的 start 能拉起来。
-        // cmd 的 pid 不是 osk 的，真实 pid 由 Update 在 OSKMainClass 出现时按窗口 pid 认领。
+        // 宿主按 x64 编译后，ShellExecute 能直接解析 System32\osk.exe：不需要 cmd 中转。
+        // cmd /c start 在部分机器上会弹 #32770 错误对话框（标题就是 osk.exe 路径），
+        // 抢走前台焦点后被判成「用户离开编辑器」，启动反而被自己取消（CF-189 实测）。
+        // 仍保留 WOW64 关闭：Mod DLL 这类 32 位兜底形态也走同一份代码。
         // 放到线程池执行：避免 ShellExecute 在 UI 线程泵消息、重入 90ms 的 Timer tick（曾致进程风暴与栈溢出）。
         private void LaunchOsk()
         {
@@ -518,27 +531,33 @@ namespace ClassroomGoose
             if (file == null) { oskStarting = false; return; }
             try
             {
-                var info = new ProcessStartInfo("cmd.exe", "/c start \"\" \"" + file + "\"");
-                info.UseShellExecute = false;   // 不需要提权，只是为了拉起 osk
-                info.CreateNoWindow = true;
-                info.WindowStyle = ProcessWindowStyle.Hidden;
-                using (Process launcher = Process.Start(info)) { }
-
-                // osk 冷启动慢（实测窗口可达 4.7s）：在这里等窗口出现并顺手认领真实 pid，
-                // 这样即使 UI 线程还没来得及 Update，关闭时也能按 pid 精确 Kill。
-                for (int i = 0; i < 80 && !oskCancelled; i++)
+                var info = new ProcessStartInfo(file);
+                info.UseShellExecute = true;
+                using (Process launcher = Process.Start(info))
                 {
-                    IntPtr window = Native.FindWindow("OSKMainClass", null);
-                    if (window != IntPtr.Zero)
+                    if (launcher != null)
                     {
-                        int pid;
-                        if (Native.GetWindowThreadProcessId(window, out pid) != 0 && pid != 0)
-                        {
-                            if (!oskCancelled) oskPid = pid;
-                            break;
-                        }
+                        try { if (!oskCancelled) oskPid = launcher.Id; }
+                        catch (InvalidOperationException) { }
                     }
-                    Thread.Sleep(100);
+
+                    // osk 冷启动慢（实测窗口可达 4.7s）：等窗口出现并按窗口 pid 校正。
+                    // ShellExecute 返回的进程偶尔只是中间宿主，OSKMainClass 所在进程才是要关的那个；
+                    // 这样即使 UI 线程还没来得及 Update，关闭时也能按 pid 精确 Kill。
+                    for (int i = 0; i < 80 && !oskCancelled; i++)
+                    {
+                        IntPtr window = Native.FindWindow("OSKMainClass", null);
+                        if (window != IntPtr.Zero)
+                        {
+                            int pid;
+                            if (Native.GetWindowThreadProcessId(window, out pid) != 0 && pid != 0)
+                            {
+                                if (!oskCancelled) oskPid = pid;
+                                break;
+                            }
+                        }
+                        Thread.Sleep(100);
+                    }
                 }
             }
             catch (System.ComponentModel.Win32Exception) { }
@@ -655,14 +674,19 @@ namespace ClassroomGoose
 
         private static void StartTabTip()
         {
-            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
-                                       @"Microsoft Shared\Ink\TabTip.exe");
+            // 32 位进程的 SpecialFolder.CommonProgramFiles 会落到 Program Files (x86)，
+            // 而 TabTip.exe 只在 64 位目录；x64 宿主下两者一致，这里统一优先取 64 位路径。
+            string common = Environment.GetEnvironmentVariable("CommonProgramW6432");
+            if (common == null || common.Length == 0)
+                common = Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles);
+            string file = Path.Combine(common, @"Microsoft Shared\Ink\TabTip.exe");
             if (!File.Exists(file)) return;
             try
             {
                 using (Process.Start(file)) { }
             }
             catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
         }
 
         private static object CreateComObject(Guid clsid)
