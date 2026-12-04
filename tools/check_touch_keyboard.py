@@ -79,7 +79,14 @@ need("build.ps1 调用 build 目标", "EveTechGoose.exe" in build)
 # 7) 桌鹅设置面板中文化（用户 2026-12-04 要求）
 need("设置面板无英文按钮残留", not re.search(r'"\s*(Save|Cancel|Apply|Close)\s*"', prefs), "面板中文化后不应再出现英文按钮")
 
-total = 27
+# 8) helper 必须自己驱动采样（CF-194：只读 Bounds 永远为空矩形）
+need("helper 调 keyboard.Update", "keyboard.Update()" in prog, "helper 只读 Bounds 时 bounds 恒 0")
+need("bounds 带来源标记", r'\"s\":' in prog and "BoundsSource" in cs)
+need("按进程名找 osk 窗口兜底", "OskWindowByProcess" in cs)
+need("Update 实现接口方法", "public Rectangle Update()" in cs)
+need("RemoteKeyboard 有 Update", "public Rectangle Update()" in bridge)
+
+total = 32
 print("")
 print("%d/%d 通过" % (total - len(failures), total))
 sys.exit(1 if failures else 0)
