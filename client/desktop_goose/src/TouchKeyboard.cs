@@ -72,8 +72,12 @@ namespace ClassroomGoose
             using (var pane = new InputPane())
             using (var timer = new System.Windows.Forms.Timer { Interval = 90 })
             {
+                bool ticking = false;
                 timer.Tick += delegate
                 {
+                    // Windows COM and shell activation can pump messages on this STA.
+                    if (ticking) return;
+                    ticking = true;
                     try
                     {
                         FollowFocus(pane);
@@ -85,6 +89,7 @@ namespace ClassroomGoose
                     catch (NotImplementedException) { }
                     catch (TypeLoadException) { }
                     catch (InvalidOperationException) { }
+                    finally { ticking = false; }
                     if (stopping && !pane.Pending) System.Windows.Forms.Application.ExitThread();
                 };
                 timer.Start();
@@ -580,7 +585,7 @@ namespace ClassroomGoose
             if (!File.Exists(file)) return;
             try
             {
-                using (Process.Start(file)) { }
+                using (Process.Start(new ProcessStartInfo(file) { UseShellExecute = false })) { }
             }
             catch (System.ComponentModel.Win32Exception) { }
             catch (InvalidOperationException) { }

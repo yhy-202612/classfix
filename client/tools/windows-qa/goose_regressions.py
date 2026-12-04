@@ -127,13 +127,13 @@ def run(exe):
         window.maximize()
         control(window, "设置").click_input()
         window.set_focus()
-        preview = scroll_to_button(window, "预览桌鹅")
         assert wait_for(lambda: control(window, "Desktop Goose is paused. Clear Pause Desktop Goose in the tray.")
                         or control(window, "Outside the school schedule. Use Preview Goose to see it for 30 seconds.")
                         or control(window, "Desktop Goose is visible on the primary display."), 15), "Goose Mod not ready"
         # Keep the host in view. Find orange beak pixels only against a frame without the pet.
         goose = win32gui.FindWindow(None, "EveTech · Desktop Goose")
         win32gui.ShowWindow(goose, win32con.SW_HIDE)
+        preview = scroll_to_button(window, "预览桌鹅")
         time.sleep(.25)
         before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
         win32gui.ShowWindow(goose, win32con.SW_SHOWNOACTIVATE)
@@ -154,7 +154,7 @@ def run(exe):
             print("QA GUI focus:", win32gui.GetGUIThreadInfo(window_thread), flush=True)
         except (AttributeError, OSError):
             pass
-        print("QA app processes:", [(p.pid, p.name()) for p in psutil.Process(app.pid).children(recursive=True)], flush=True)
+        print("QA app processes:", [(p.pid, p.name()) for p in psutil.Process(app.pid).children(recursive=True)][:30], flush=True)
         bridge_log = Path(tempfile.gettempdir()) / "evetech-keyboard-bridge.log"
         if bridge_log.is_file():
             print(bridge_log.read_text(encoding="utf-8-sig", errors="replace"), flush=True)
