@@ -94,6 +94,10 @@ def main():
     check("转发端断开时通知 helper 退出",
           "stop" in bridge and "Dispose" in bridge,
           "鹅关闭后 helper 不能继续持有 osk/TabTip")
+    server = body_of(program, "private static void RunKeyboardServer")
+    check("x64 helper 自己驱动 FollowFocus",
+          "FollowFocus()" in server and "Thread.Sleep" in server,
+          "FollowFocus 是 Request 的唯一入口；helper 里没有 GooseApplication 的 180ms policy 循环，不自驱则 osk 永不启动（CF-192）")
     check("转发端连接在后台线程（不阻塞 UI）",
           "new Thread" in bridge and "Connect(name)" in bridge and "Connect(2000)" not in bridge.replace("client.Connect(2000)", ""),
           "GooseApplication 构造在 UI 线程上，同步 Connect(5000) 会把桌鹅卡住 5 秒（CF-191 现场）")
