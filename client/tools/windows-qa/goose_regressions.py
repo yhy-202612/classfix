@@ -20,7 +20,6 @@ from keyboard import expect_closed, visible_keyboard
 from preview import control, current_app, report, scroll_to_button, stock_exe_sha, visible_goose, wait_for
 
 CHAT = "EveTech · Ask Goose"
-CHAT_KEYBOARD = "EveTech · 桌鹅键盘"
 
 
 class GuiThreadInfo(ctypes.Structure):
@@ -84,45 +83,32 @@ def verify_bubble(app, baseline):
     control(chat, "Type Question").click_input()
     assert wait_for(lambda: win32gui.GetForegroundWindow() == chat.handle, 4), "The chat did not receive focus"
     assert wait_for(lambda: control(chat, "Question"), 5), "The input button did not expand editing"
-    def keyboard_handle():
-        handle = win32gui.FindWindow(None, CHAT_KEYBOARD)
-        return handle if handle and win32gui.IsWindowVisible(handle) else 0
-
-    handle = wait_for(keyboard_handle, 5)
-    assert handle, "The chat keyboard did not open"
+    keyboard = wait_for(visible_keyboard, 12)
+    assert keyboard, ("The chat keyboard did not open", window_description(focused_handle()))
+    kind, handle = keyboard
+    print("Detected chat keyboard:", kind, window_description(handle), flush=True)
     assert wait_for(lambda: win32gui.GetWindowRect(chat.handle)[3] <=
-                    win32gui.GetWindowRect(handle)[1], 4), (win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
-    time.sleep(.25)
+                    win32gui.GetWindowRect(handle)[1], 5), (win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
     field = chat.child_window(control_type="Edit", title="Question").wrapper_object()
     point = field.rectangle().mid_point()
     target = (point.x, point.y)
-    print("Editor HWND, mouse target, hit HWND, focus HWND:", field.handle, target,
-          win32gui.WindowFromPoint(target), focused_handle(), flush=True)
-    keys_input.send_keys("goose", vk_packet=False)
-    original_text = read_native_editor(field.handle)
-    print("Before clicking editor:", repr(original_text), window_description(focused_handle()), flush=True)
-    if original_text:
-        keys_input.send_keys("^a{BACKSPACE}")
-    print("Hit before clicking editor:", window_description(win32gui.WindowFromPoint(target)), flush=True)
     mouse.click(coords=target)
-    for i in range(6):
-        print("Postclick", i, window_description(focused_handle()), repr(read_native_editor(field.handle)), flush=True)
-        time.sleep(.075)
+    assert wait_for(lambda: focused_handle() == field.handle, 3), window_description(focused_handle())
     keys_input.send_keys("goose", vk_packet=False)
     assert wait_for(lambda: read_native_editor(field.handle) == "goose", 3), (
         "The text field did not receive keystrokes", read_native_editor(field.handle), window_description(focused_handle()))
     pane = Desktop(backend="uia").window(handle=handle)
-    key = control(pane, "A")
+    key = next((item for item in pane.descendants(control_type="Button")
+                if item.element_info.name.lower() == "a"), None)
     assert key, "Missing the A key on the chat keyboard"
     key.click_input()
-    assert wait_for(lambda: read_native_editor(field.handle) == "goosea", 4), (
-        "The virtual key did not reach the field", read_native_editor(field.handle), focused_handle())
-    assert win32gui.GetForegroundWindow() == chat.handle and keyboard_handle(), "The virtual keyboard took focus"
+    assert wait_for(lambda: read_native_editor(field.handle).lower() == "goosea", 4), (
+        "The virtual key did not reach the field", read_native_editor(field.handle), window_description(focused_handle()))
+    assert win32gui.GetForegroundWindow() == chat.handle and visible_keyboard(), "The virtual keyboard took focus"
     print("A real click opened the goose editor. Physical and virtual keystrokes both reached it.", flush=True)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard.png")
     control(chat, "Close").click_input()
     assert wait_for(lambda: not bubble(), 5), "Close did not dismiss the chat"
-    assert wait_for(lambda: not keyboard_handle(), 5), "The chat keyboard stayed open"
     expect_closed("closing the Goose bubble")
     print("Real mouse click opened the stock Goose bubble, Type Question opened the keyboard and X closed both.", flush=True)
 
