@@ -18,8 +18,8 @@ namespace ClassroomGoose
         private volatile bool stopping;
         private volatile bool enabled;
         private Rectangle paneBounds;
-        // 诊断用：最近一次采样是从哪个来源拿到 osk 窗口（owned 进程对象 / proc 进程名 / none）。
-        private string boundsSource = "none";
+        // ControlPane 里创建的窗口逻辑实例；helper 模式靠 Update() 转发给它做采样。
+        private InputPane sharedPane;
         private PaneRequest paneRequest;
         private volatile FocusReading current;
         private FocusReading previous;
@@ -42,7 +42,18 @@ namespace ClassroomGoose
 
         public string BoundsSource
         {
-            get { return boundsSource; }
+            get
+            {
+                InputPane pane = sharedPane;
+                return pane == null ? "none" : pane.Source;
+            }
+        }
+
+        // IKeyboardPane.Update：helper 进程里没有鹅的 UI 定时器，由调用方驱动采样。
+        public Rectangle Update()
+        {
+            InputPane pane = sharedPane;
+            return pane == null ? Rectangle.Empty : pane.Update();
         }
 
         public void Enable(bool value)
@@ -85,35 +96,46 @@ namespace ClassroomGoose
 
         private void ControlPane()
         {
-            using (var pane = new InputPane())
-            using (var timer = new System.Windows.Forms.Timer { Interval = 90 })
+            var pane = new InputPane();
+            // helper 模式下没有鹅的 ControlPane 定时器，外部要靠 Update() 自己采样；
+            // 把 pane 提升为字段，才能把采样转发给真正的窗口逻辑。
+            sharedPane = pane;
+            try
             {
-                timer.Tick += delegate
+                using (var timer = new System.Windows.Forms.Timer { Interval = 90 })
                 {
-                    PaneRequest request;
-                    lock (paneLock)
+                    timer.Tick += delegate
                     {
-                        request = paneRequest;
-                        paneRequest = null;
-                    }
-                    try
-                    {
-                        if (request != null) pane.Change(request.Owner, request.Show);
-                        if (enabled || stopping || pane.Pending)
+                        PaneRequest request;
+                        lock (paneLock)
                         {
-                            Rectangle bounds = pane.Update();
-                            lock (paneLock) paneBounds = bounds;
+                            request = paneRequest;
+                            paneRequest = null;
                         }
-                    }
-                    catch (ExternalException) { }
-                    catch (EntryPointNotFoundException) { }
-                    catch (NotImplementedException) { }
-                    catch (TypeLoadException) { }
-                    catch (InvalidOperationException) { }
-                    if (stopping && !pane.Pending) System.Windows.Forms.Application.ExitThread();
-                };
-                timer.Start();
-                System.Windows.Forms.Application.Run();
+                        try
+                        {
+                            if (request != null) pane.Change(request.Owner, request.Show);
+                            if (enabled || stopping || pane.Pending)
+                            {
+                                Rectangle bounds = pane.Update();
+                                lock (paneLock) paneBounds = bounds;
+                            }
+                        }
+                        catch (ExternalException) { }
+                        catch (EntryPointNotFoundException) { }
+                        catch (NotImplementedException) { }
+                        catch (TypeLoadException) { }
+                        catch (InvalidOperationException) { }
+                        if (stopping && !pane.Pending) System.Windows.Forms.Application.ExitThread();
+                    };
+                    timer.Start();
+                    System.Windows.Forms.Application.Run();
+                }
+            }
+            finally
+            {
+                sharedPane = null;
+                pane.Dispose();
             }
         }
 
@@ -283,6 +305,8 @@ namespace ClassroomGoose
 
     internal sealed class InputPane : IDisposable
     {
+        // 诊断用：最近一次采样从哪个来源拿到 osk 窗口（owned 进程对象 / proc 进程名 / none）。
+        internal string Source = "none";
         private readonly Guid inputPaneInteropId = new Guid("75CF2C57-9195-4931-8332-F0B409E916AF");
         private readonly Guid inputPane2Id = new Guid("8a6b3f26-7090-4793-944c-c3f2cde26276");
         private readonly Guid windowPaneClass = new Guid("D5120AA3-46BA-44C5-822D-CA8092C1FC72");
@@ -394,7 +418,14 @@ namespace ClassroomGoose
             // osk 不一定是自己拉起来的（系统 InputPane / 用户手动点），FindWindow 也可能取不到；
             // 再按进程名兜一层，用 osk 自己的 MainWindowHandle（真机实测非 0）。
             if (osk == IntPtr.Zero) osk = OskWindowByProcess();
-            boundsSource = owned != null && osk != IntPtr.Zero ? "owned" : (osk != IntPtr.Zero ? "proc" : "none");
+            // 兜底找到的窗口若是我们自己启动的那只 osk（oskStarted 只是本周期拉过），认领其 pid，
+            // 让 Owns() 成立——否则「osk 抢前台 → 把焦点还给编辑器」那段逻辑不会执行（CF-195 遗留）。
+            if (osk != IntPtr.Zero && oskPid == 0 && oskStarted)
+            {
+                int windowPid;
+                if (Native.GetWindowThreadProcessId(osk, out windowPid) != 0 && windowPid != 0) oskPid = windowPid;
+            }
+            Source = owned != null && osk != IntPtr.Zero ? "owned" : (osk != IntPtr.Zero ? "proc" : "none");
             Rectangle touchBounds = TouchBounds(legacy);
             Rectangle oskBounds = WindowBounds(osk);
             if (!oskBounds.IsEmpty && Owns(osk))
@@ -508,21 +539,62 @@ namespace ClassroomGoose
         }
 
         // 按进程名找 osk 主窗口：不依赖窗口类名，也不需要是我们自己启动的（只读，不用于 Kill）。
+        // 真机（CF-195）实测：外部 Get-Process 能看到非 0 MainWindowHandle，但进程内直接读可能是 0
+        // （刚建窗口 / 属子窗口），所以先 Refresh 再读，仍为 0 就 EnumWindows 按 pid 找可见顶层窗口。
         private static IntPtr OskWindowByProcess()
         {
             Process[] all;
             try { all = Process.GetProcessesByName("osk"); }
             catch (InvalidOperationException) { return IntPtr.Zero; }
-            IntPtr found = IntPtr.Zero;
-            foreach (Process p in all)
+            try
             {
-                try
+                foreach (Process p in all)
                 {
-                    if (found == IntPtr.Zero) found = p.MainWindowHandle;
+                    try
+                    {
+                        p.Refresh();
+                        if (p.MainWindowHandle != IntPtr.Zero) return p.MainWindowHandle;
+                    }
+                    catch (InvalidOperationException) { }
                 }
-                catch (InvalidOperationException) { }
-                finally { p.Dispose(); }
+                foreach (Process p in all)
+                {
+                    int pid;
+                    try { pid = p.Id; }
+                    catch (InvalidOperationException) { continue; }
+                    IntPtr window = WindowByPid(pid);
+                    if (window != IntPtr.Zero) return window;
+                }
             }
+            finally
+            {
+                foreach (Process p in all)
+                {
+                    try { p.Dispose(); }
+                    catch (InvalidOperationException) { }
+                }
+            }
+            return IntPtr.Zero;
+        }
+
+        private static IntPtr WindowByPid(int pid)
+        {
+            IntPtr found = IntPtr.Zero;
+            try
+            {
+                Native.EnumWindows(delegate(IntPtr window, IntPtr param)
+                {
+                    int owner;
+                    if (Native.GetWindowThreadProcessId(window, out owner) == 0 || owner != pid) return true;
+                    if (!Native.IsWindowVisible(window)) return true;
+                    Native.Rect rect;
+                    if (!Native.GetWindowRect(window, out rect)) return true;
+                    if (rect.Right - rect.Left < 60 || rect.Bottom - rect.Top < 60) return true;
+                    found = window;
+                    return false;
+                }, IntPtr.Zero);
+            }
+            catch (EntryPointNotFoundException) { }
             return found;
         }
 
