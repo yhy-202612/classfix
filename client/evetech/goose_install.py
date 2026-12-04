@@ -35,7 +35,7 @@ def prepare_classroom_goose(original, mod):
     original = Path(original)
     mod = Path(mod)
     if not original_goose_available(original):
-        raise GooseInstallError("Choose the extracted official Desktop Goose v0.31 folder.")
+        raise GooseInstallError("请选择解压后的官方 Desktop Goose v0.31 文件夹。")
     base = data_directory() / "desktop-goose"
     runtime = None
     try:
@@ -70,7 +70,7 @@ def prepare_classroom_goose(original, mod):
     except OSError as error:
         if runtime is not None:
             runtime.cleanup()
-        raise GooseInstallError("EveTech could not prepare its Desktop Goose Mod folder.") from error
+        raise GooseInstallError("EveTech 无法准备桌鹅运行目录。") from error
 
 
 def original_goose_available(folder):
@@ -108,13 +108,13 @@ def _official_url(url, *, archive=False):
     host = target.hostname or ""
     if (target.scheme != "https" or target.port not in (None, 443)
             or target.username is not None or target.password is not None):
-        raise GooseInstallError("The download link is invalid.")
+        raise GooseInstallError("下载链接无效。")
     if not archive and host == "samperson.itch.io" and target.path.startswith("/desktop-goose/"):
         return target.geturl()
     if archive and (host.endswith(".itch.zone") or (
             host.startswith("itchio-mirror.") and host.endswith(".r2.cloudflarestorage.com"))):
         return target.geturl()
-    raise GooseInstallError("itch.io returned an unexpected download link.")
+    raise GooseInstallError("itch.io 返回了意外的下载链接。")
 
 
 class _ItchRedirect(urllib.request.HTTPRedirectHandler):
@@ -134,7 +134,7 @@ def download_archive():
         payload = None
         if csrf is not None:
             if not csrf:
-                raise GooseInstallError("itch.io did not open its download form.")
+                raise GooseInstallError("itch.io 没有打开下载表单。")
             payload = urllib.parse.urlencode({"csrf_token": csrf}).encode("ascii")
             headers.update(Referer=referer, Origin="https://samperson.itch.io")
             headers["X-Requested-With"] = "XMLHttpRequest"
@@ -154,7 +154,7 @@ def download_archive():
         with downloads.open(url, timeout=25) as response:
             return response.read(_GOOSE_SIZE + 1)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise GooseInstallError("Could not download from itch.io. Try again or import the official Windows ZIP.") from error
+        raise GooseInstallError("无法从 itch.io 下载，请重试或导入官方 Windows ZIP。") from error
 
 
 def install_goose(archive=None):
@@ -169,13 +169,13 @@ def install_goose(archive=None):
         else:
             content = download_archive()
         if len(content) != _GOOSE_SIZE or hashlib.sha256(content).hexdigest() != _GOOSE_SHA256:
-            raise GooseInstallError("This is not the official Desktop Goose v0.31 Windows ZIP. Download it from itch.io again.")
+            raise GooseInstallError("这不是官方的 Desktop Goose v0.31 Windows ZIP，请重新从 itch.io 下载。")
         base.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="goose-", dir=base) as staging:
             unpack(io.BytesIO(content), staging)
             original = Path(staging) / _ARCHIVE_ROOT
             if not original_goose_available(original):
-                raise GooseInstallError("The extracted archive is missing the Desktop Goose files.")
+                raise GooseInstallError("解压后的压缩包缺少桌鹅文件。")
             if target.exists():
                 if original_goose_available(target):
                     return target
@@ -187,4 +187,4 @@ def install_goose(archive=None):
                     return target
                 raise
     except (OSError, BadZipFile, UpdateError) as error:
-        raise GooseInstallError("Could not install Desktop Goose in the EveTech data folder.") from error
+        raise GooseInstallError("无法把桌鹅安装到 EveTech 数据目录。") from error
