@@ -6,6 +6,7 @@
 
 用法：python3 tools/check_touch_keyboard.py [TouchKeyboard.cs 路径]
 """
+import os
 import re
 import sys
 
@@ -58,9 +59,20 @@ def main():
           "KillOwnedOsk(" in dispose or "CloseOwnedOnScreenKeyboard(" in dispose)
     check("关闭键盘功能时即使没有记录输入框也投隐藏请求",
           "if (!value)" in enable and "Request(lastEditor, false)" in enable)
-    check("osk 经 cmd start 启动（32 位 ShellExecuteEx 路径解析失败）",
-          "cmd.exe" in launch and "start" in launch and "osk.exe" in launch,
-          "Process.Start(UseShellExecute=true) 在 32 位宿主抛 Win32Exception 2、CreateProcess 抛 740，实测只有 cmd start 可行")
+    check("osk 直接 ShellExecute 启动（宿主 x64，不经 cmd）",
+          "UseShellExecute = true" in launch and "cmd.exe" not in launch,
+          "1.8.5 起宿主按 x64 编译，ShellExecute 可直接解析 System32；cmd start 会弹 #32770 抢焦点导致启动被取消")
+    goose_dir = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+    build_path = os.path.join(goose_dir, "build.ps1")
+    build = open(build_path, encoding="utf-8-sig").read() if os.path.exists(build_path) else ""
+    check("宿主编译为 x64",
+          "/platform:x64" in build and "/target:winexe" in build,
+          "csc 对 exe 默认 anycpu32bitpreferred，64 位系统上也跑成 32 位 → osk/TabTip/ITipInvocation 全是 64 位组件，调用必败")
+    check("TabTip 启动优先取 64 位 Common Files", "CommonProgramW6432" in src,
+          "32 位进程的 CommonProgramFiles 指向 Program Files (x86)，TabTip 只在 64 位目录")
+    check("启动期焦点宽限（8 秒内不把焦点抖动当隐藏请求）",
+          "changedAt" in ctrl and "8000" in ctrl and "focusLost" in ctrl,
+          "osk/TabTip 拉起过程会短暂抢前台，曾被判成用户离开输入框 → 启动被自己取消")
     check("osk.exe 存在性判断在禁用 WOW64 重定向区间内",
           "Wow64DisableWow64FsRedirection" in launch and "File.Exists" in launch,
           "32 位宿主里 System32\\osk.exe 会被重定向到 SysWOW64，File.Exists 恒为假")
