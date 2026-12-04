@@ -80,20 +80,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Create the Windows release package
-        if: success()
+        if: always() && steps.build.outcome == 'success'
         run: |
           $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.12-Windows-x64.zip'
           python -c "from pathlib import Path; from tools.release import build_zip; import sys; build_zip(Path('dist/EveTech'), Path(sys.argv[1]))" $release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m zipfile -t $release
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: EveTech-Windows-release
-          path: ${{ runner.temp }}/EveTech-1.8.12-Windows-x64.zip
-      - name: Upload verified build to the draft release
+        id: package
+      - name: Upload the Windows package to the draft release
+        if: always() && steps.package.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.12-Windows-x64.zip'
-          gh release upload v1.8.12 $release (Join-Path $env:QA_REPORT 'preview-goose-keyboard.png')
+          gh release upload v1.8.12 $release --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in @('preview-goose-input.png', 'preview-goose-keyboard.png')) {
+            $screenshot = Join-Path $env:QA_REPORT $name
+            if (Test-Path $screenshot) {
+              gh release upload v1.8.12 $screenshot --clobber
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }

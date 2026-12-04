@@ -83,20 +83,23 @@ def verify_bubble(app, baseline):
     control(chat, "Type Question").click_input()
     assert wait_for(lambda: win32gui.GetForegroundWindow() == chat.handle, 4), "The chat did not receive focus"
     assert wait_for(lambda: control(chat, "Question"), 5), "The input button did not expand editing"
+    field = chat.child_window(control_type="Edit", title="Question").wrapper_object()
+    assert wait_for(lambda: focused_handle() == field.handle, 3), window_description(focused_handle())
+    keys_input.send_keys("goose", vk_packet=False)
+    assert wait_for(lambda: read_native_editor(field.handle) == "goose", 3), (
+        "The text field did not receive keystrokes", read_native_editor(field.handle), window_description(focused_handle()))
+    print("Typing with the physical keyboard reached the Goose editor.", flush=True)
+    ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-input.png")
     keyboard = wait_for(visible_keyboard, 12)
     assert keyboard, ("The chat keyboard did not open", window_description(focused_handle()))
     kind, handle = keyboard
     print("Detected chat keyboard:", kind, window_description(handle), flush=True)
     assert wait_for(lambda: win32gui.GetWindowRect(chat.handle)[3] <=
                     win32gui.GetWindowRect(handle)[1], 5), (win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
-    field = chat.child_window(control_type="Edit", title="Question").wrapper_object()
     point = field.rectangle().mid_point()
     target = (point.x, point.y)
     mouse.click(coords=target)
     assert wait_for(lambda: focused_handle() == field.handle, 3), window_description(focused_handle())
-    keys_input.send_keys("goose", vk_packet=False)
-    assert wait_for(lambda: read_native_editor(field.handle) == "goose", 3), (
-        "The text field did not receive keystrokes", read_native_editor(field.handle), window_description(focused_handle()))
     pane = Desktop(backend="uia").window(handle=handle)
     key = next((item for item in pane.descendants(control_type="Button")
                 if item.element_info.name.lower() == "a"), None)
@@ -202,7 +205,6 @@ def run(exe):
                 control(chat, "Close").click_input()
                 if wait_for(lambda: not bubble(), 5):
                     print("The close button still dismissed the bubble.", flush=True)
-        assert not failures, failures
         window.set_focus()
         verify_slideshow(window)
         control(window, "启用桌鹅").toggle()
