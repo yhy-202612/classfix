@@ -18,6 +18,8 @@ namespace ClassroomGoose
         private volatile bool stopping;
         private volatile bool enabled;
         private Rectangle paneBounds;
+        // 诊断用：最近一次采样是从哪个来源拿到 osk 窗口（owned 进程对象 / proc 进程名 / none）。
+        private string boundsSource = "none";
         private PaneRequest paneRequest;
         private volatile FocusReading current;
         private FocusReading previous;
@@ -36,6 +38,11 @@ namespace ClassroomGoose
         public Rectangle Bounds
         {
             get { lock (paneLock) return enabled ? paneBounds : Rectangle.Empty; }
+        }
+
+        public string BoundsSource
+        {
+            get { return boundsSource; }
         }
 
         public void Enable(bool value)
@@ -357,7 +364,7 @@ namespace ClassroomGoose
             transition.Restart();
         }
 
-        internal Rectangle Update()
+        public Rectangle Update()
         {
             IntPtr legacy = Native.FindWindow("IPTip_Main_Window", null);
             // 自己启动的 osk 用进程句柄定位主窗口：FindWindow 按类名在部分机器/时序下取不到，
@@ -384,6 +391,10 @@ namespace ClassroomGoose
                 catch (InvalidOperationException) { oskProcess = null; oskPid = 0; }
             }
             if (osk == IntPtr.Zero) osk = Native.FindWindow("OSKMainClass", null);
+            // osk 不一定是自己拉起来的（系统 InputPane / 用户手动点），FindWindow 也可能取不到；
+            // 再按进程名兜一层，用 osk 自己的 MainWindowHandle（真机实测非 0）。
+            if (osk == IntPtr.Zero) osk = OskWindowByProcess();
+            boundsSource = owned != null && osk != IntPtr.Zero ? "owned" : (osk != IntPtr.Zero ? "proc" : "none");
             Rectangle touchBounds = TouchBounds(legacy);
             Rectangle oskBounds = WindowBounds(osk);
             if (!oskBounds.IsEmpty && Owns(osk))
@@ -494,6 +505,25 @@ namespace ClassroomGoose
                     return area;
             }
             return Rectangle.Empty;
+        }
+
+        // 按进程名找 osk 主窗口：不依赖窗口类名，也不需要是我们自己启动的（只读，不用于 Kill）。
+        private static IntPtr OskWindowByProcess()
+        {
+            Process[] all;
+            try { all = Process.GetProcessesByName("osk"); }
+            catch (InvalidOperationException) { return IntPtr.Zero; }
+            IntPtr found = IntPtr.Zero;
+            foreach (Process p in all)
+            {
+                try
+                {
+                    if (found == IntPtr.Zero) found = p.MainWindowHandle;
+                }
+                catch (InvalidOperationException) { }
+                finally { p.Dispose(); }
+            }
+            return found;
         }
 
         private bool StartOnScreenKeyboard(IntPtr existing)
