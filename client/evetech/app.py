@@ -290,17 +290,17 @@ def wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_setti
         if enabled and not original_goose_available(window.settings_values.get("desktop_goose_folder", "")):
             action.setChecked(desktop_goose.goose_enabled())
             open_goose_settings()
-            preferences.goose_status.setText("Choose the extracted Desktop Goose v0.31 folder and click Save Settings.")
+            preferences.goose_status.setText("请选择解压后的 Desktop Goose v0.31 文件夹，再点「保存设置」。")
             return
         value = "1" if enabled else "0"
         if not window.save_settings({"desktop_goose_enabled": value}):
             action.setChecked(desktop_goose.goose_enabled())
-            tray.showMessage("Desktop Goose", "Could not save the Desktop Goose setting.",
+            tray.showMessage("桌鹅", "未能保存桌鹅设置。",
                              QSystemTrayIcon.MessageIcon.Warning)
             return
         window.settings_values["desktop_goose_enabled"] = value
         preferences.goose_enabled.setChecked(enabled)
-        preferences.goose_status.setText("Desktop Goose is enabled." if enabled else "Desktop Goose is off.")
+        preferences.goose_status.setText("桌鹅已启用。" if enabled else "桌鹅已关闭。")
         desktop_goose.refresh()
 
     action.setChecked(desktop_goose.goose_enabled())
