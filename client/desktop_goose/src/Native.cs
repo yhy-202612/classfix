@@ -50,6 +50,9 @@ namespace ClassroomGoose
         internal static extern IntPtr GetDesktopWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr FindWindow(string className, string name);
+        internal delegate bool EnumWindowsProc(IntPtr window, IntPtr param);
+        [DllImport("user32.dll")]
+        internal static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string name);
         [DllImport("user32.dll")]
