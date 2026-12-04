@@ -39,6 +39,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from evetech.storage import Store,data_directory; Store(data_directory()).update_settings({'startup_prompted':'1','monitor_enabled':'0','update_check':'0','theme':'dark','desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'1','ai_provider':'ollama','ollama_url':'http://127.0.0.1:11434','ollama_model':'qa-local','ai_url':'https://api.deepseek.com/chat/completions','ai_model':'deepseek-flash'})"
       - name: Build the native Windows distribution
+        id: build
         run: |
           $gooseFolder = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
           $ffmpeg = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
@@ -79,11 +80,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Create the Windows release package
+        if: always() && steps.build.outcome == 'success'
         run: |
           $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.11-Windows-x64.zip'
           python -c "from pathlib import Path; from tools.release import build_zip; import sys; build_zip(Path('dist/EveTech'), Path(sys.argv[1]))" $release
           python -m zipfile -t $release
       - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome == 'success'
         with:
           name: EveTech-Windows-release
           path: ${{ runner.temp }}/EveTech-1.8.11-Windows-x64.zip

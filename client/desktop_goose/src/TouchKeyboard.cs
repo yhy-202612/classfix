@@ -583,7 +583,8 @@ namespace ClassroomGoose
             {
                 try
                 {
-                    if (!process.HasExited && !process.CloseMainWindow()) process.Kill();
+                    if (!process.HasExited && (!process.CloseMainWindow() || !process.WaitForExit(250)))
+                        process.Kill();
                 }
                 catch (System.ComponentModel.Win32Exception) { }
                 catch (InvalidOperationException) { }

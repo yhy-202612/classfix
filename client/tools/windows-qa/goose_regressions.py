@@ -144,6 +144,7 @@ def run(exe):
             verify_bubble(app, before)
         except Exception as error:
             failures.append(str(error))
+            print("Bubble verification:", type(error).__name__, str(error), flush=True)
             ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard-failed.png")
             chat = bubble()
             if chat:
@@ -152,8 +153,8 @@ def run(exe):
                     print("The close button still dismissed the bubble.", flush=True)
         window.set_focus()
         verify_slideshow(window)
-        control(window, "启用桌鹅").click_input()
-        control(window, "保存设置").click_input()
+        control(window, "启用桌鹅").toggle()
+        control(window, "保存设置").invoke()
         assert wait_for(lambda: not win32gui.FindWindow(None, "EveTech · Desktop Goose"), 8)
         assert not bubble()
         print("Disabling Desktop Goose stopped the stock process while the keyboard feature stayed enabled.", flush=True)
