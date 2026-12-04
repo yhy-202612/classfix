@@ -1,0 +1,8 @@
+{
+  "resolution": {
+    "type": "dropdown",
+    "text": "极光渲染精度",
+    "value": 0,
+    "items": ["自适应 · 目标 30 FPS", "原生分辨率 · 最高 4K"]
+  }
+}
