@@ -15,6 +15,9 @@ namespace ClassroomGoose
         void Enable(bool value);
         Rectangle Bounds { get; }
         void FollowFocus();
+        // 采样一次键盘状态并返回当前应避让的矩形。谁驱动谁负责：helper 侧没有鹅的 UI
+        // 定时器，只读 Bounds 会永远是空矩形（CF-194：bounds 恒 0）。
+        Rectangle Update();
     }
 
     internal static class KeyboardPane
@@ -74,6 +77,12 @@ namespace ClassroomGoose
         public Rectangle Bounds
         {
             get { lock (gate) return boundsValue; }
+        }
+
+        // 32 位一侧没有键盘本体，采样就是读 helper 最近回传的那份矩形。
+        public Rectangle Update()
+        {
+            return Bounds;
         }
 
         public void Enable(bool value)
