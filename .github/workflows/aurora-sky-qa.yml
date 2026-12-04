@@ -1,0 +1,39 @@
+name: Aurora Sky Windows rendering
+on:
+  push:
+    branches: [codex/aurora-sky-qa]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: windows-2025
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Extract the released wallpaper and start Windows Edge
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'AuroraSky-Lively.zip'
+          Invoke-WebRequest 'https://github.com/yhy-202612/classfix/releases/download/aurora-sky-v1.0.0/AuroraSky-Lively.zip' -OutFile $zip
+          $dir = Join-Path $env:RUNNER_TEMP aurora
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $profile = Join-Path $env:RUNNER_TEMP aurora-edge
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          $process = Start-Process $edge -ArgumentList '--headless=new','--no-first-run','--disable-background-networking','--remote-debugging-port=18736',"--user-data-dir=$profile",'about:blank' -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              try { Invoke-RestMethod 'http://127.0.0.1:18736/json/version' | Out-Null; break } catch { Start-Sleep -Seconds 1 }
+            }
+            $url = [uri]::new((Join-Path $dir 'index.html')).AbsoluteUri
+            node aurora-windows-check.mjs $url report 2560 1440
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-windows-render-check
+          path: |
+            report.json
+            windows.jpg
