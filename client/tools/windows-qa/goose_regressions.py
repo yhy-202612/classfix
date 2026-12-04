@@ -49,6 +49,7 @@ def verify_bubble(app, baseline):
     time.sleep(.25)
     ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-chat.png")
     control(chat, "Type Question").click_input()
+    print("QA after Type Question:", win32gui.GetWindowText(win32gui.GetForegroundWindow()), flush=True)
     expect_open("original Goose's chat editor via x64 keyboard helper")
     assert wait_for(lambda: control(chat, "Question"), 5), "Question editor never expanded"
     time.sleep(.35)
@@ -138,7 +139,17 @@ def run(exe):
         before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
         win32gui.ShowWindow(goose, win32con.SW_SHOWNOACTIVATE)
         preview.click_input()
-        verify_bubble(app, before)
+        failures = []
+        try:
+            verify_bubble(app, before)
+        except Exception as error:
+            failures.append(str(error))
+            ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard-failed.png")
+            chat = bubble()
+            if chat:
+                control(chat, "Close").click_input()
+                if wait_for(lambda: not bubble(), 5):
+                    print("The close button still dismissed the bubble.", flush=True)
         window.set_focus()
         verify_slideshow(window)
         control(window, "启用桌鹅").click_input()
@@ -146,6 +157,7 @@ def run(exe):
         assert wait_for(lambda: not win32gui.FindWindow(None, "EveTech · Desktop Goose"), 8)
         assert not bubble()
         print("Disabling Desktop Goose stopped the stock process while the keyboard feature stayed enabled.", flush=True)
+        assert not failures, failures
     except Exception:
         foreground = win32gui.GetForegroundWindow()
         print("QA foreground:", foreground, win32gui.GetWindowText(foreground), flush=True)
