@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
@@ -31,6 +32,7 @@ namespace ClassroomGoose
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--keyboard") { RunKeyboardServer(args[1]); return; }
             if (args.Length != 2 || args[0] != "--evetech") return;
             using (var pipe = new NamedPipeClientStream(".", args[1], PipeDirection.InOut, PipeOptions.Asynchronous))
             {
@@ -39,6 +41,55 @@ namespace ClassroomGoose
                 catch (IOException) { return; }
                 Run(pipe);
             }
+        }
+
+        // 32 位 mod 的键盘代理进程入口：只跑 TouchKeyboard（x64 才能真正启动 osk/TabTip），
+        // 每 200ms 把键盘矩形回传给 mod，用于聊天气泡避开键盘。
+        private static void RunKeyboardServer(string name)
+        {
+            Native.SetProcessDPIAware();
+            try
+            {
+                using (var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                                                              PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+                {
+                    // 客户端 10 秒内没连上就退出，避免残留一个没有宿主的键盘 helper。
+                    var pending = server.WaitForConnectionAsync();
+                    if (!pending.Wait(10000)) return;
+                    using (var input = new StreamReader(server, Encoding.UTF8, false, 1024, true))
+                    using (var output = new StreamWriter(server, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
+                    using (var keyboard = new TouchKeyboard())
+                    {
+                        var ticker = new Thread(delegate()
+                        {
+                            // 客户端断开（mod 退出/鹅关闭）后写管道会抛异常，线程随之结束；
+                            // 这是 background 线程，进程退出时也不会拦住清理。
+                            while (true)
+                            {
+                                Rectangle area = keyboard.Bounds;
+                                try
+                                {
+                                    output.WriteLine("{\"kind\":\"bounds\",\"l\":" + area.Left + ",\"t\":" + area.Top +
+                                                     ",\"r\":" + area.Right + ",\"b\":" + area.Bottom + "}");
+                                }
+                                catch (IOException) { break; }
+                                catch (ObjectDisposedException) { break; }
+                                Thread.Sleep(200);
+                            }
+                        }) { IsBackground = true, Name = "EveTech keyboard bounds" };
+                        ticker.Start();
+
+                        string line;
+                        while ((line = input.ReadLine()) != null)
+                        {
+                            if (line.IndexOf("\"stop\"", StringComparison.Ordinal) >= 0) break;
+                            keyboard.Enable(line.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0);
+                        }
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (InvalidOperationException) { }
         }
 
         private static void Run(Stream pipe)
