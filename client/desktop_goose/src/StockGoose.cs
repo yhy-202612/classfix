@@ -24,7 +24,10 @@ namespace ClassroomGoose
             random.Clear();
             random.Add(API.TaskDatabase.getTaskIndexByID("Wander"));
 
-            var form = (Form)stock.GetType("GooseDesktop.Program", true).GetField("mainForm").GetValue(null);
+            var program = stock.GetType("GooseDesktop.Program", true);
+            var form = (Form)program.GetField("mainForm").GetValue(null);
+            var idle = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler),
+                program.GetMethod("HandleApplicationIdle", BindingFlags.NonPublic | BindingFlags.Static));
             var config = stock.GetType("GooseDesktop.GooseConfig", true).GetField("settings").GetValue(null);
             config.GetType().GetField("FirstWanderTimeSeconds").SetValue(config, 20f);
             config.GetType().GetField("MinWanderingTimeSeconds").SetValue(config, 20f);
@@ -33,7 +36,7 @@ namespace ClassroomGoose
             attach = entity =>
             {
                 InjectionPoints.PreTickEvent -= attach;
-                var goose = new StockGoose(entity, form);
+                var goose = new StockGoose(entity, form, idle);
                 Program.StartMod(pipe, goose, form);
             };
             InjectionPoints.PreTickEvent += attach;
@@ -87,6 +90,7 @@ namespace ClassroomGoose
         private readonly GooseEntity goose;
         private readonly Form form;
         private readonly Control canvas;
+        private readonly EventHandler stockIdle;
         private readonly DesktopWindow desktopWindow;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
@@ -100,10 +104,11 @@ namespace ClassroomGoose
         public event Action<Point> Tapped;
         public event Action Frame;
 
-        internal StockGoose(GooseEntity goose, Form form)
+        internal StockGoose(GooseEntity goose, Form form, EventHandler stockIdle)
         {
             this.goose = goose;
             this.form = form;
+            this.stockIdle = stockIdle;
             canvas = form.Controls[0];
             honkPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
                 @"Assets\Sound\NotEmbedded\Honk1.mp3");
@@ -184,12 +189,20 @@ namespace ClassroomGoose
 
         public void AllowClicks(bool value)
         {
+            if (allowClicks == value) return;
             allowClicks = value;
             desktopWindow.ChatOpen = !value;
-            if (!value) SetClickThrough(true);
+            if (!value)
+            {
+                // The stock idle handler raises the full-screen canvas on every pass.
+                // Pause it while the chat holds the goose in place.
+                Application.Idle -= stockIdle;
+                SetClickThrough(true);
+            }
             // WS_EX_TRANSPARENT controls hit testing, but a disabled overlay also
             // cannot become the foreground window while the user edits the chat.
             form.Enabled = value;
+            if (value) Application.Idle += stockIdle;
         }
 
         private void RenderFrame(GooseEntity entity)
