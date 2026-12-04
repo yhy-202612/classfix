@@ -1,4 +1,4 @@
-# EveTech 1.8.8
+# EveTech 1.8.9
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.9
+
+- 修好 1.8.8 遗留的「键盘位置回传恒为 0」：helper 只读了 `Bounds`，而真正采样窗口矩形的 `Update()` 只有鹅的 UI 定时器在调，helper 进程里没人调，于是回传永远为空矩形。现在 helper 自己按 200ms 驱动采样；`osk` 窗口的定位也加了按进程名取 `MainWindowHandle` 的兜底（真机实测该句柄非 0，而按窗口类名查找会失败）。
+- bounds 回传附带来源标记（`owned` / `proc` / `none`），便于下次定位到底是进程对象没拿到还是窗口没找到。
 
 ### 1.8.8
 
