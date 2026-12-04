@@ -65,6 +65,7 @@ namespace ClassroomGoose
         Point Position { get; }
         Point Beak { get; }
         bool Visible { get; }
+        Form Window { get; }
         event Action<Point> Tapped;
         event Action Frame;
         void TargetScreen(Rectangle area);
@@ -74,6 +75,7 @@ namespace ClassroomGoose
         void Wander();
         void Show();
         void Hide();
+        void AllowClicks(bool value);
         void DrawNestPose(Graphics graphics, bool hideFeet);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
@@ -93,6 +95,7 @@ namespace ClassroomGoose
         private bool audioOpen;
         private bool shown;
         private bool clickThrough = true;
+        private bool allowClicks = true;
         private Point origin;
         public event Action<Point> Tapped;
         public event Action Frame;
@@ -123,6 +126,7 @@ namespace ClassroomGoose
         public Point Position { get { return ScreenPoint(goose.position); } }
         public Point Beak { get { return ScreenPoint(goose.rig.head2EndPoint); } }
         public bool Visible { get { return shown; } }
+        public Form Window { get { return form; } }
 
         public void TargetScreen(Rectangle area)
         {
@@ -169,7 +173,18 @@ namespace ClassroomGoose
             API.Goose.setTaskRoaming(goose);
         }
         public void Show() { shown = true; }
-        public void Hide() { shown = false; goose.velocity = Vector2.zero; }
+        public void Hide()
+        {
+            shown = false;
+            goose.velocity = Vector2.zero;
+            SetClickThrough(true);
+        }
+
+        public void AllowClicks(bool value)
+        {
+            allowClicks = value;
+            if (!value) SetClickThrough(true);
+        }
 
         private void RenderFrame(GooseEntity entity)
         {
@@ -178,17 +193,21 @@ namespace ClassroomGoose
             Point beak = Beak;
             var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
                 Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            bool pass = !shown || !body.Contains(Cursor.Position);
-            if (pass != clickThrough)
+            SetClickThrough(!allowClicks || !shown || !body.Contains(Cursor.Position));
+        }
+
+        private void SetClickThrough(bool value)
+        {
+            if (value != clickThrough)
             {
-                clickThrough = pass;
-                Native.SetGooseWindowStyle(form.Handle, pass);
+                clickThrough = value;
+                Native.SetGooseWindowStyle(form.Handle, value);
             }
         }
 
         private void Click(object sender, MouseEventArgs e)
         {
-            if (shown && !clickThrough && e.Button == MouseButtons.Left && Tapped != null) Tapped(Beak);
+            if (allowClicks && shown && !clickThrough && e.Button == MouseButtons.Left && Tapped != null) Tapped(Beak);
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet)

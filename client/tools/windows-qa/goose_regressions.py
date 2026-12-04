@@ -1,0 +1,158 @@
+"""Exercise real clicks on stock Goose, the x64 keyboard bridge and slideshow transitions."""
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import psutil
+from PIL import ImageGrab
+from pywinauto import Desktop, mouse
+from pywinauto import keyboard as keys_input
+import win32api
+import win32con
+import win32gui
+
+from keyboard import expect_closed, expect_open, visible_keyboard
+from preview import control, current_app, report, scroll_to_button, stock_exe_sha, visible_goose, wait_for
+
+CHAT = "EveTech · Ask Goose"
+
+
+def bubble():
+    handle = win32gui.FindWindow(None, CHAT)
+    if handle and win32gui.IsWindowVisible(handle):
+        return Desktop(backend="uia").window(handle=handle)
+
+
+def click_pet(pid, before):
+    def click():
+        frame = visible_goose(pid, before)
+        if frame:
+            mouse.move(coords=frame[2])
+            time.sleep(.075)
+            mouse.click(coords=frame[2])
+        return bubble()
+
+    result = wait_for(click, 12)
+    assert result, "Clicking original Goose did not open the bubble"
+    return result
+
+
+def verify_bubble(app, baseline):
+    chat = click_pet(app.pid, baseline)
+    owner = win32gui.GetWindow(chat.handle, win32con.GW_OWNER)
+    assert win32gui.GetWindowText(owner) == "EveTech · Desktop Goose", "Bubble has the wrong Win32 owner"
+    assert win32gui.GetWindowLong(owner, win32con.GWL_EXSTYLE) & 0x0020, "Stock Goose still intercepts clicks"
+    time.sleep(.25)
+    ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-chat.png")
+    control(chat, "Type Question").click_input()
+    expect_open("original Goose's chat editor via x64 keyboard helper")
+    assert wait_for(lambda: control(chat, "Question"), 5), "Question editor never expanded"
+    time.sleep(.35)
+    bounds = win32gui.GetWindowRect(chat.handle)
+    keys = visible_keyboard()
+    assert keys
+    keyboard_bounds = win32gui.GetWindowRect(keys[1])
+    assert bounds[3] <= keyboard_bounds[1] or bounds[1] >= keyboard_bounds[3], (bounds, keyboard_bounds)
+    ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-keyboard.png")
+    control(chat, "Close").click_input()
+    assert wait_for(lambda: not bubble(), 5), "Close did not dismiss the chat"
+    expect_closed("closing the Goose bubble")
+    print("Real mouse click opened the stock Goose bubble, Type Question opened the keyboard and X closed both.", flush=True)
+
+    keys_input.send_keys("^%g")
+    chat = wait_for(bubble, 8)
+    assert chat
+    time.sleep(.25)
+    keys_input.send_keys("{ESC}")
+    assert wait_for(lambda: not bubble(), 5), "Escape did not close the bubble"
+    keys_input.send_keys("^%g")
+    chat = wait_for(bubble, 8)
+    assert chat
+    time.sleep(.25)
+    control(chat, "Circle Screen").click_input()
+    assert wait_for(lambda: not bubble(), 5), "Circle Screen left the bubble open"
+    overlay = wait_for(lambda: next((w for w in Desktop(backend="uia").windows(process=app.pid)
+                                     if control(w, "Use selection")), None), 8)
+    assert overlay, "Circle Screen did not open the selection overlay"
+    keys_input.send_keys("{ESC}")
+    assert wait_for(lambda: not win32gui.IsWindowVisible(overlay.handle), 5)
+    print("Escape dismissed the bubble and Circle Screen opened the selection overlay.", flush=True)
+
+
+def verify_slideshow(settings):
+    instance = win32api.GetModuleHandle(None)
+    klass = win32gui.WNDCLASS()
+    klass.hInstance = instance
+    klass.lpszClassName = "screenClass"
+    klass.lpfnWndProc = win32gui.DefWindowProc
+    klass.hbrBackground = win32gui.CreateSolidBrush(win32api.RGB(26, 34, 45))
+    atom = win32gui.RegisterClass(klass)
+    try:
+        display = win32api.GetMonitorInfo(win32api.MonitorFromPoint((0, 0)))["Monitor"]
+        handle = win32gui.CreateWindow(atom, "QA simulated PowerPoint slideshow", win32con.WS_POPUP,
+                                       0, 0, display[2], display[3], 0, 0, instance, None)
+        try:
+            win32gui.SetWindowPos(handle, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+                                  win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+            win32gui.UpdateWindow(handle)
+            nest = wait_for(lambda: win32gui.FindWindow(None, "Goose Nest"), 7)
+            assert nest and win32gui.IsWindowVisible(nest)
+            assert wait_for(lambda: control(settings, "Desktop Goose is resting in its PowerPoint nest."), 17)
+            ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-slideshow.png")
+        finally:
+            win32gui.DestroyWindow(handle)
+        assert wait_for(lambda: not win32gui.IsWindowVisible(nest), 5)
+        assert wait_for(lambda: control(settings, "Desktop Goose is visible on the primary display."), 5)
+        assert not control(settings, "Desktop Goose preview is active for 30 seconds."), "Stale preview resumed"
+        print("Simulated slideshow opened the nest, ended with the nest dismissed and restored normal schedule behavior.", flush=True)
+    finally:
+        win32gui.UnregisterClass("screenClass", instance)
+
+
+def run(exe):
+    app = subprocess.Popen([str(exe)], cwd=exe.parent)
+    try:
+        window = wait_for(lambda: current_app(app.pid), 30)
+        prompt = wait_for(lambda: next((w for w in Desktop(backend="uia").windows()
+                                        if w.window_text() == "Mod Enabler Warning"), None), 40)
+        assert window and prompt, "EveTech or the desktop goose prompt did not start"
+        control(prompt, "Yes").click_input()
+        stock = next(p for p in psutil.Process(app.pid).children() if p.name().lower() == "goosedesktop.exe")
+        assert hashlib.sha256(Path(stock.exe()).read_bytes()).hexdigest() == stock_exe_sha
+        window.set_focus()
+        window.maximize()
+        control(window, "设置").click_input()
+        preview = scroll_to_button(window, "预览桌鹅")
+        assert wait_for(lambda: control(window, "Desktop Goose is paused. Clear Pause Desktop Goose in the tray.")
+                        or control(window, "Outside the school schedule. Use Preview Goose to see it for 30 seconds.")
+                        or control(window, "Desktop Goose is visible on the primary display."), 15), "Goose Mod not ready"
+        # Keep the host in view. Find orange beak pixels only against a frame without the pet.
+        goose = win32gui.FindWindow(None, "EveTech · Desktop Goose")
+        win32gui.ShowWindow(goose, win32con.SW_HIDE)
+        time.sleep(.25)
+        before = ImageGrab.grab(include_layered_windows=True).convert("RGB")
+        win32gui.ShowWindow(goose, win32con.SW_SHOWNOACTIVATE)
+        preview.click_input()
+        verify_bubble(app, before)
+        window.set_focus()
+        verify_slideshow(window)
+        control(window, "启用桌鹅").click_input()
+        control(window, "保存设置").click_input()
+        assert wait_for(lambda: not win32gui.FindWindow(None, "EveTech · Desktop Goose"), 8)
+        assert not bubble()
+        print("Disabling Desktop Goose stopped the stock process while the keyboard feature stayed enabled.", flush=True)
+    except Exception:
+        ImageGrab.grab(include_layered_windows=True).save(report / "preview-goose-failed.png")
+        raise
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            app.wait(5)
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve())

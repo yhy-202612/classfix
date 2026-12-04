@@ -126,7 +126,7 @@ namespace ClassroomGoose
 
         internal bool IsAttached { get { return attached; } }
 
-        internal void Present(Point source, bool nearGoose, Rectangle keyboard)
+        internal void Present(Point source, bool nearGoose, Rectangle keyboard, Form owner)
         {
             bool wasVisible = Visible;
             bool opening = !wasVisible || closing;
@@ -143,9 +143,11 @@ namespace ClassroomGoose
             Place(keyboard);
             if (opening)
             {
-                if (!wasVisible) Show();
+                // The stock Goose reapplies TopMost when idle. An owned bubble stays above it.
+                if (!wasVisible) Show(owner);
                 StartReveal();
             }
+            Native.RaiseWithoutFocus(Handle);
             Activate();
             if (!wasVisible) type.Focus();
         }
