@@ -30,7 +30,6 @@ namespace ClassroomGoose
 
     internal sealed class DeepSeek : IDisposable
     {
-        internal const int QuestionLimit = 2000;
         private static readonly Uri Endpoint = new Uri("https://api.deepseek.com/chat/completions");
         private readonly HttpClient client;
 
@@ -38,33 +37,33 @@ namespace ClassroomGoose
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-            client.Timeout = TimeSpan.FromSeconds(90);
-            client.MaxResponseContentBufferSize = 512 * 1024;
+            client.Timeout = TimeSpan.FromSeconds(180);
+            client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
         }
 
-        internal async Task<Reply> Ask(string question, string key, CancellationToken cancel)
+        internal static string RequestBody(ChatMessage[] messages)
         {
-            var json = new JavaScriptSerializer();
-            var payload = new
+            return new JavaScriptSerializer().Serialize(new
             {
                 model = "deepseek-flash",
                 stream = false,
-                max_tokens = 900,
-                thinking = new { type = "disabled" },
+                max_tokens = 8192,
+                thinking = new { type = "enabled" },
+                reasoning_effort = "high",
                 safety_check = new { level = "high" },
-                messages = new[]
-                {
-                    new { role = "system", content = "Reply in English for a middle-school classroom screen. Use plain text and keep it within about 120 words. For topics unsuitable for the classroom, offer a short, helpful alternative." },
-                    new { role = "user", content = question }
-                }
-            };
+                tools = new[] { new { type = "deepseek_web_search" } },
+                messages = messages
+            });
+        }
 
+        internal async Task<Reply> Ask(ChatMessage[] messages, string key, CancellationToken cancel)
+        {
             try
             {
                 using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint))
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                    request.Content = new StringContent(json.Serialize(payload), Encoding.UTF8, "application/json");
+                    request.Content = new StringContent(RequestBody(messages), Encoding.UTF8, "application/json");
                     using (var response = await client.SendAsync(request, cancel).ConfigureAwait(false))
                     {
                         string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -106,12 +105,33 @@ namespace ClassroomGoose
 
                 string text = Field(message, "content") as string;
                 if ((finish == "stop" || finish == "length") && !String.IsNullOrWhiteSpace(text))
-                    return new Reply(text.Trim(), true);
+                    return new Reply(WithSources(text.Trim(), Field(message, "annotations") as IList), true);
             }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
 
             return new Reply("DeepSeek did not return a displayable answer. Please try again.", false);
+        }
+
+        private static string WithSources(string answer, IList annotations)
+        {
+            if (annotations == null) return answer;
+            var urls = new HashSet<string>(StringComparer.Ordinal);
+            var sources = new StringBuilder();
+            foreach (object item in annotations)
+            {
+                if (urls.Count == 4) break;
+                var annotation = item as IDictionary<string, object>;
+                if (!Equals(Field(annotation, "type"), "url_citation")) continue;
+                var citation = Field(annotation, "url_citation") as IDictionary<string, object>;
+                Uri url;
+                if (!Uri.TryCreate(Field(citation, "url") as string, UriKind.Absolute, out url) ||
+                    (url.Scheme != "https" && url.Scheme != "http") || !String.IsNullOrEmpty(url.UserInfo) ||
+                    !urls.Add(url.AbsoluteUri)) continue;
+                if (urls.Count == 1) sources.AppendLine().AppendLine().Append("Sources");
+                sources.AppendLine().Append(url.AbsoluteUri);
+            }
+            return answer + sources.ToString();
         }
 
         private static object Field(IDictionary<string, object> data, string name)

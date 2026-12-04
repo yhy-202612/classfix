@@ -18,7 +18,7 @@ namespace ClassroomGoose
             UseProxy = false
         }) { Timeout = TimeSpan.FromSeconds(180), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
 
-        internal async Task<Reply> Ask(string question, string url, string model, CancellationToken cancel)
+        internal async Task<Reply> Ask(ChatMessage[] messages, string url, string model, CancellationToken cancel)
         {
             Uri endpoint;
             if (!Uri.TryCreate(url, UriKind.Absolute, out endpoint) || endpoint.Scheme != "http" ||
@@ -30,6 +30,7 @@ namespace ClassroomGoose
             try
             {
                 var json = new JavaScriptSerializer();
+                object thinking;
                 using (var listing = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     listing.CancelAfter(TimeSpan.FromSeconds(5));
@@ -49,22 +50,17 @@ namespace ClassroomGoose
                         var metadata = ReadObject(json, await show.Content.ReadAsStringAsync().ConfigureAwait(false));
                         if (metadata == null || IsRemote(metadata))
                             return new Reply("Choose a downloaded Ollama model in EveTech AI settings.", false);
+                        thinking = ThinkingControl(metadata);
                     }
                 }
 
-                var payload = new
+                var payload = new Dictionary<string, object>
                 {
-                    model = model,
-                    stream = false,
-                    think = false,
-                    keep_alive = "30s",
-                    options = new { num_predict = 900 },
-                    messages = new[]
-                    {
-                        new { role = "system", content = "Reply in the language of the question for a middle-school classroom screen. Use plain text and keep it short. For topics unsuitable for the classroom, offer a short, helpful alternative." },
-                        new { role = "user", content = question }
-                    }
+                    { "model", model }, { "stream", false }, { "keep_alive", "30s" },
+                    { "options", new { num_predict = thinking != null ? 4096 : 900 } },
+                    { "messages", messages }
                 };
+                if (thinking != null) payload.Add("think", thinking);
                 using (var data = new StringContent(json.Serialize(payload), Encoding.UTF8, "application/json"))
                 using (var response = await client.PostAsync(new Uri(endpoint, "/api/chat"), data, cancel).ConfigureAwait(false))
                 {
@@ -100,6 +96,23 @@ namespace ClassroomGoose
             {
                 return new Reply("Ollama returned an unreadable response.", false);
             }
+        }
+
+        internal static object ThinkingControl(IDictionary<string, object> metadata)
+        {
+            var configuration = Field(metadata, "thinking") as IDictionary<string, object>;
+            var values = Field(configuration, "values") as IList;
+            if (values != null)
+            {
+                if (values.Contains("high")) return "high";
+                if (values.Contains(true)) return true;
+                return null;
+            }
+            // Older servers advertise the capability without listing the accepted values.
+            var capabilities = Field(metadata, "capabilities") as IList;
+            if (capabilities == null || !capabilities.Contains("thinking")) return null;
+            var details = Field(metadata, "details") as IDictionary<string, object>;
+            return Equals(Field(details, "family"), "gptoss") ? (object)"high" : true;
         }
 
         private static bool IsInstalled(IDictionary<string, object> data, string model)

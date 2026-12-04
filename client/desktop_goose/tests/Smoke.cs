@@ -1,6 +1,10 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Web.Script.Serialization;
 
 namespace ClassroomGoose
 {
@@ -38,6 +42,7 @@ namespace ClassroomGoose
             Check(!DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"partial\",\"refusal\":\"blocked\"},\"finish_reason\":\"stop\"}]}").CanDeliver, "refusal prevents delivery");
             Check(!DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"partial\"}}]}").CanDeliver, "unfinalized text is not displayed");
             Console.WriteLine("DeepSeek reply safety passed");
+            CheckConversation();
 
             var startupError = typeof(Program).GetMethod("StartupError", BindingFlags.NonPublic | BindingFlags.Static);
             var missing = new TargetInvocationException(new FileNotFoundException("Missing", @"C:\Goose\GooseModdingAPI.dll"));
@@ -46,6 +51,42 @@ namespace ClassroomGoose
                   diagnostic.Contains("0x80070002") && !diagnostic.Contains(@"C:\Goose"),
                   "missing dependency reports the stage, code and filename without the local path");
 
+        }
+
+        private static void CheckConversation()
+        {
+            string history = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".jsonl");
+            try
+            {
+                var conversation = new GooseConversation(history);
+                conversation.Remember("海王星的环是什么样的？", "海王星有几道暗而窄的环。");
+                conversation.Remember("Who wrote Hamlet?", "William Shakespeare.");
+                File.AppendAllText(history, Environment.NewLine + "{\"question\":");
+                for (int i = 0; i < 6; i++) conversation.Remember("Another topic " + i, "Reply " + i);
+                var historyAfterRestart = new GooseConversation(history);
+                var messages = historyAfterRestart.Messages("海王星的环叫什么？", canSearch: true);
+                Check(messages[0].content.Contains("You are a goose") &&
+                      messages[0].content.Contains("For academic questions, explain in detail"), "goose identity and reply depth");
+                Check(messages[1].content == "海王星的环是什么样的？" && messages[2].role == "assistant" &&
+                      messages[2].content == "海王星有几道暗而窄的环。", "older relevant exchange is restored");
+                Check(messages[3].content == "Another topic 0" && messages[14].content == "Reply 5" &&
+                      messages.Last().content == "海王星的环叫什么？", "recent turns remain in order after restart");
+                Check(!messages.Any(message => message.content.Contains("Hamlet")), "unrelated older exchanges stay local");
+                var json = new JavaScriptSerializer();
+                var request = json.Deserialize<Dictionary<string, object>>(DeepSeek.RequestBody(messages));
+                var webTool = (Dictionary<string, object>)((IList)request["tools"])[0];
+                Check(Equals(request["model"], "deepseek-flash") && Equals(request["reasoning_effort"], "high") &&
+                      Equals(((Dictionary<string, object>)request["thinking"])["type"], "enabled") &&
+                      Equals(webTool["type"], "deepseek_web_search") &&
+                      ((IList)request["messages"]).Count == messages.Length, "online request sends tools and conversation");
+                var thinking = json.Deserialize<Dictionary<string, object>>("{\"thinking\":{\"values\":[\"low\",\"high\"]}}");
+                Check(Equals(Ollama.ThinkingControl(thinking), "high"), "Ollama high thinking choice");
+                Reply sourced = DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"The answer\",\"reasoning_content\":\"internal\",\"annotations\":[{\"type\":\"url_citation\",\"url_citation\":{\"url\":\"https://example.org/source\"}}]},\"finish_reason\":\"stop\"}]}");
+                Check(sourced.CanDeliver && sourced.Text.Contains("https://example.org/source") &&
+                      !sourced.Text.Contains("internal"), "search citation reaches the answer without reasoning text");
+            }
+            finally { File.Delete(history); }
+            Console.WriteLine("Persistent Goose history, thinking parameters and search citations passed");
         }
 
         private static DateTime Monday(int hour, int minute)

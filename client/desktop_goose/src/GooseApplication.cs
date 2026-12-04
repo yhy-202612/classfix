@@ -21,6 +21,8 @@ namespace ClassroomGoose
         private readonly IGoose goose;
         private readonly NestWindow nest;
         private readonly ChatWindow chat;
+        private readonly GooseConversation conversation = new GooseConversation(
+            Environment.GetEnvironmentVariable("EVETECH_GOOSE_HISTORY"));
         private readonly IKeyboardPane keyboard;
         private DeepSeek api;
         private Ollama ollama;
@@ -131,6 +133,7 @@ namespace ClassroomGoose
             useOllama = value.UseOllama;
             ollamaUrl = value.OllamaUrl;
             ollamaModel = value.OllamaModel;
+            chat.SetHistoryNotice(useOllama);
             keyboard.Enable(value.Keyboard);
             if (wasEnabled != enabled)
             {
@@ -452,9 +455,11 @@ namespace ClassroomGoose
             chat.SetState(true, null);
             try
             {
-                var response = await (useOllama ? AskOllama(question, current.Token) : AskDeepSeek(question, current.Token));
+                var messages = conversation.Messages(question, canSearch: !useOllama);
+                var response = await (useOllama ? AskOllama(messages, current.Token) : AskDeepSeek(messages, current.Token));
                 if (closed || request != current || current.IsCancellationRequested) return;
                 latest = response;
+                if (response.CanDeliver) conversation.Remember(question, response.Text);
                 pendingDelivery = response.CanDeliver && mayDeliver && InSchedule && goose != null &&
                                   Work.Width >= 460 && Work.Height >= 350;
                 if (pendingDelivery && CanAppear) chat.Dismiss(true);
@@ -477,17 +482,17 @@ namespace ClassroomGoose
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private Task<Reply> AskDeepSeek(string question, CancellationToken cancellation)
+        private Task<Reply> AskDeepSeek(ChatMessage[] messages, CancellationToken cancellation)
         {
             if (api == null) api = new DeepSeek();
-            return api.Ask(question, apiKey, cancellation);
+            return api.Ask(messages, apiKey, cancellation);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private Task<Reply> AskOllama(string question, CancellationToken cancellation)
+        private Task<Reply> AskOllama(ChatMessage[] messages, CancellationToken cancellation)
         {
             if (ollama == null) ollama = new Ollama();
-            return ollama.Ask(question, ollamaUrl, ollamaModel, cancellation);
+            return ollama.Ask(messages, ollamaUrl, ollamaModel, cancellation);
         }
 
         private void CancelQuestion()

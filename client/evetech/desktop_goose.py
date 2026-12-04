@@ -12,6 +12,7 @@ from PySide6.QtNetwork import QLocalServer
 
 from .ai import AIError, ollama_base, validate_config
 from .goose_install import GooseInstallError, original_goose_available, prepare_classroom_goose
+from .storage import data_directory
 from .update import install_root
 
 
@@ -176,6 +177,7 @@ class DesktopGoose(QObject):
                     return
                 root = Path(self._runtime.name).resolve()
                 environment.insert("EVETECH_GOOSE_PIPE", self._pipe.serverName())
+                environment.insert("EVETECH_GOOSE_HISTORY", str(data_directory().resolve() / "goose-chat.jsonl"))
                 self.process.setProgram(str(root / "GooseDesktop.exe"))
                 self.process.setWorkingDirectory(str(root))
                 self.process.setArguments([])

@@ -44,6 +44,7 @@ namespace ClassroomGoose
         private bool attached;
         private bool typing;
         private bool waiting;
+        private string historyNotice = "";
         internal event Action<string> Submitted;
         internal event Action CancellationRequested;
         internal event Action CircleRequested;
@@ -83,7 +84,7 @@ namespace ClassroomGoose
             editor = new TextBox
             {
                 Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
-                MaxLength = DeepSeek.QuestionLimit, Bounds = new Rectangle(10, 9, ContentWidth - 20, 58),
+                MaxLength = GooseConversation.QuestionLimit, Bounds = new Rectangle(10, 9, ContentWidth - 20, 58),
                 AccessibleName = "Question", ForeColor = GooseStyle.Ink, BackColor = GooseStyle.Field,
                 BorderStyle = BorderStyle.None
             };
@@ -162,10 +163,17 @@ namespace ClassroomGoose
         internal void SetState(bool waiting, Reply reply)
         {
             this.waiting = waiting;
-            status.Text = waiting ? "Writing a reply…" : reply != null && !reply.CanDeliver ? reply.Text : "";
+            status.Text = waiting ? "Thinking…" : reply != null && !reply.CanDeliver ? reply.Text : historyNotice;
             string text = reply != null && reply.CanDeliver ? reply.Text : "";
             if (answer.Text != text) answer.Text = text;
             UpdateContent(Visible && !closing);
+        }
+
+        internal void SetHistoryNotice(bool local)
+        {
+            bool showingNotice = status.Text == historyNotice;
+            historyNotice = local ? "Ollama uses local chat history." : "Chat history goes to DeepSeek.";
+            if (showingNotice) status.Text = historyNotice;
         }
 
         private void UpdateContent(bool animate)

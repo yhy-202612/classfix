@@ -1,4 +1,4 @@
-# EveTech 1.8.12
+# EveTech 1.8.13
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.13
+
+- 桌鹅以鹅的身份用提问者的语言回答不同话题。日常问题简答，学术问题讲清步骤和依据。
+- DeepSeek 使用 V4.1 Flash 1017、高强度推理和官方联网搜索，回答附上引用的网址。Ollama 按当前模型的支持情况开启思考。
+- 桌鹅聊天共用一份历史，历史随应用重启保留。每次提问带上最近六轮及最多两轮相关的早期对话。历史保存在数据目录的 `goose-chat.jsonl`。使用 DeepSeek 提问会将本次问题和选中的历史片段发给 DeepSeek。
 
 ### 1.8.12
 
