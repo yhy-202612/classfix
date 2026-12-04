@@ -1,4 +1,4 @@
-# EveTech 1.8.9
+# EveTech 1.8.10
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.10
+
+- 修好 1.8.9 的编译错误（`Update()` 转发写在了内层 `InputPane` 之外）：`TouchKeyboard` 现在持有 `InputPane` 实例并转发采样，编译零 warning。
+- bounds 仍然为 0 的第二个原因：`Process.MainWindowHandle` 在进程内首次读取可能是 0（窗口刚建/属子窗口），先 `Refresh()` 再读；仍为 0 时改用 `EnumWindows` 按 pid 找可见顶层窗口（不再依赖 `FindWindow("OSKMainClass")`，真机实测类名查找返回 0）。
+- 兜底找到的 osk 窗口若确实由本次启动拉起，会认领其 pid，使 `Owns()` 成立，键盘抢前台后焦点自动还给输入框。
 
 ### 1.8.9
 
