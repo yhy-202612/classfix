@@ -515,7 +515,7 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
     <button type="button" data-go="1">它做什么</button>
     <button type="button" data-go="2">使用动画</button>
     <button type="button" data-go="3">更新报告</button>
-    <a href="https://aiclass.openplays.cn/classfix/ClassFix-1.6.3-Windows-x64.zip" download="ClassFix-1.6.3-Windows-x64.zip" class="nav-cta">下载 v1.6.3</a>
+    <a href="https://aiclass.openplays.cn/classfix/EveTech-1.8.2-Windows-x64.zip" download="EveTech-1.8.2-Windows-x64.zip" class="nav-cta">下载 v1.8.2</a>
   </nav>
 </header>
 
@@ -531,11 +531,11 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
             <span class="line" style="--d:.06s"><span>课堂上，PPT 不该</span></span>
             <span class="line" style="--d:.16s"><span>在<span class="ul" style="--du:.72s">最后一秒</span>才出错</span></span>
           </h1>
-          <p class="lead up" style="--d:.3s">ClassFix 常驻教室电脑，在 PowerPoint 打开之前就把会导致报错、白屏、提示不消失的问题拦下来。老师看见的只是「打开就能用」，看不见它在后台做了什么。</p>
+          <p class="lead up" style="--d:.3s">EveTech（原 ClassFix）常驻教室电脑，在 PowerPoint 打开之前就把会导致报错、白屏、提示不消失的问题拦下来。老师看见的只是「打开就能用」，看不见它在后台做了什么。</p>
           <div class="hero-actions up" style="--d:.4s">
-            <a class="btn btn-p" href="https://aiclass.openplays.cn/classfix/ClassFix-1.6.3-Windows-x64.zip" download="ClassFix-1.6.3-Windows-x64.zip">
+            <a class="btn btn-p" href="https://aiclass.openplays.cn/classfix/EveTech-1.8.2-Windows-x64.zip" download="EveTech-1.8.2-Windows-x64.zip">
               <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
-              下载 v1.6.3 · Windows（68.6 MB）
+              下载 v1.8.2 · Windows（68.8 MB）
             </a>
             <button type="button" class="btn btn-g" data-go="2">
               <svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>
@@ -734,27 +734,26 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
         <div class="sec-head">
           <div class="up"><span class="eyebrow"><b></b>RELEASE NOTES</span></div>
           <h2>
-            <span class="line" style="--d:.06s"><span>v1.6.3 更新报告</span></span>
-            <span class="line" style="--d:.16s"><span>七路证据<span class="ul" style="--du:.6s">一起收上来</span></span></span>
+            <span class="line" style="--d:.06s"><span>v1.8.2 更新报告</span></span>
+            <span class="line" style="--d:.16s"><span>小鹅搭窝<span class="ul" style="--du:.6s">本地模型</span></span></span>
           </h2>
           <div class="lede up" style="--d:.28s">
-            <span class="pill">3 项诊断新能力</span>
-            <span class="pill">2 项修复</span>
-            <span class="pill">内存可一键优化</span>
-            <span>基准 1.5.0 · 累计 6 条</span>
+            <span class="pill">2 项新能力</span>
+            <span class="pill">1 项改进</span>
+            <span class="pill">4 处稳定性修复</span>
+            <span>基准 1.7.2 · 累计 4 条</span>
           </div>
         </div>
 
         <div class="log" style="margin-top:clamp(12px,2.2vh,24px)">
-          <div class="row up" style="--d:.04s"><span class="num">01</span><div class="txt"><span class="tag g">新增</span><b>放映出问题，自动给一份分层诊断</b>视频一黑屏，过去只有一句「播放异常」。现在一次收齐七路证据再下结论：课件里视频是嵌入还是外链、引用还在不在；故障当刻系统音量与静音状态；出问题的是第几页哪个课件；PowerPoint 自己弹的报错原文；读取播放器状态时 COM 接口有没有报错；故障前后 10 秒内 PowerPoint 进程有没有崩溃或无响应；以及在故障窗口里抓的一小段进程过滤追踪样本。每条都标「已确认 / 未取得」。</div></div>
-          <div class="row up" style="--d:.09s"><span class="num">02</span><div class="txt"><span class="tag g">新增</span><b>提示里直接写 PowerPoint 的报错原文</b>右下角提示会写清第几页、检测依据是什么，并把 PowerPoint 弹出的报错原文附在后面。读不到就明说「未读取到」，不编原因。</div></div>
-          <div class="row up" style="--d:.14s"><span class="num">03</span><div class="txt"><span class="tag g">新增</span><b>内存紧张时提醒，并可一键优化</b>放映期间内存吃紧会提示当前占用率，可一键优化（工作集、文件缓存、已修改页、待机页、低优先级待机页、注册表整理、物理页合并），也能「1 小时内不再提醒」或直接开任务管理器。优化在短命独立进程里跑，做完即退。</div></div>
-          <div class="row up" style="--d:.19s"><span class="num">04</span><div class="txt"><span class="tag">修复</span><b>多个提示不再互相遮挡</b>音量弹窗与扫描告警同时出现时原来会互相盖掉。现在按屏幕位置排队、动画不重叠；音量滑条只在你拖完之后才自动收起。</div></div>
-          <div class="row up" style="--d:.24s"><span class="num">05</span><div class="txt"><span class="tag">修复</span><b>打开验证只关自己那份副本</b>检查结束只关它自己打开的临时副本，PowerPoint 里其它正在用的课件和你的提示偏好都保持原样。</div></div>
-          <div class="row up" style="--d:.29s"><span class="num">06</span><div class="txt"><span class="tag">上一版</span><b>v1.5.0</b>「打开验证」真的用 PowerPoint 打开一次并报页数与失败原因；安全模式对比；读事件日志与 WER 的崩溃记录；只装 WPS 不再白等 25 秒；修托盘监视开关、补 pywin32。</div></div>
+          <div class="row up" style="--d:.04s"><span class="num">01</span><div class="txt"><span class="tag g">新增</span><b>桌面小鹅会自己搭窝</b>鹅窝重画成稻草与枝叶，鹅走到窝边会蹲低收脚躺进去；整只窝可以拖着走，点一下窝就把鹅唤醒，闲置 30 秒它自己回窝。</div></div>
+          <div class="row up" style="--d:.09s"><span class="num">02</span><div class="txt"><span class="tag g">新增</span><b>可以用本机的 Ollama 模型</b>装过 Ollama 的电脑可以在设置里直接选本地模型，用来和桌鹅聊文字、做诊断分析、读图回答圈屏提问，不联网也能用。</div></div>
+          <div class="row up" style="--d:.14s"><span class="num">03</span><div class="txt"><span class="tag g">改进</span><b>桌鹅界面统一换新配色</b>气泡、便签、鹅窝与圈屏统一成黑白橙黄四色，展开与退场过渡更顺，圈画时不再跳。</div></div>
+          <div class="row up" style="--d:.19s"><span class="num">04</span><div class="txt"><span class="tag">修复</span><b>几处稳定性加固</b>官方桌鹅目录校验改为比对完整文件哈希；便签投递遇到原版结构变化时给出可读错误而不是崩溃；云端诊断的每日次数上限不再被并发请求突破；短信验证码不再出现在接口返回里。</div></div>
+          <div class="row up" style="--d:.24s"><span class="num">05</span><div class="txt"><span class="tag">上一版</span><b>v1.7.2 / 1.7.1 / 1.7.0</b>拖便签时桌鹅保持在便签上方；文字问答通过原版桌鹅的 Not-epad 送出；1.7.0 起改为原版桌鹅进程加载 EveTech 教室 Mod，软件更名为 EveTech。</div></div>
         </div>
         <div class="foot up" style="--d:.4s">
-          <span>ClassFix v1.6.3 · Classroom Troubleshooting Assistant</span>
+          <span>EveTech v1.8.2（原 ClassFix）· Classroom Troubleshooting Assistant</span>
           <span><a href="https://aiclass.openplays.cn/classfix/">
             正式页面与下载</a> · <button type="button" class="footlink" data-go="0">回到首屏</button></span>
         </div>
