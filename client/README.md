@@ -1,4 +1,4 @@
-# EveTech 1.8.16
+# EveTech 1.8.17
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,10 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.17
+
+- 调轻桌鹅驻足前的制动和摩擦。走得较快时，原版的脚步动画能多迈一步再站稳。
 
 ### 1.8.16
 
