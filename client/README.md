@@ -1,4 +1,4 @@
-# EveTech 1.8.14
+# EveTech 1.8.15
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,10 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.15
+
+- 桌鹅游荡停顿期间稳住当前位置和朝向。停顿结束后，继续由原版游荡任务选择下一段路线。
 
 ### 1.8.14
 

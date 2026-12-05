@@ -94,8 +94,8 @@ namespace ClassroomGoose
         private readonly DesktopWindow desktopWindow;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
-        private readonly int stockWander;
-        private readonly FieldInfo stockPauseDuration;
+        private readonly GooseEntity.TickFunction stockTick;
+        private readonly StockWanderPause wanderPause;
         private readonly string honkPath;
         private NotepadDelivery notepad;
         private bool audioOpen;
@@ -115,10 +115,11 @@ namespace ClassroomGoose
             honkPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
                 @"Assets\Sound\NotEmbedded\Honk1.mp3");
             classroomWalk = API.TaskDatabase.getTaskIndexByID(ClassroomWalk.Id);
-            stockWander = API.TaskDatabase.getTaskIndexByID("Wander");
-            stockPauseDuration = Assembly.GetEntryAssembly()
-                .GetType("GooseDesktop.Refactor.GooseTasks.Tasks.Wander+WanderTaskData", true)
-                .GetField("pauseDuration");
+            var wanderData = Assembly.GetEntryAssembly()
+                .GetType("GooseDesktop.Refactor.GooseTasks.Tasks.Wander+WanderTaskData", true);
+            wanderPause = new StockWanderPause(API.TaskDatabase.getTaskIndexByID("Wander"), wanderData);
+            stockTick = goose.tick;
+            goose.tick = Tick;
             draw = goose.render;
             goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
             // A walking goose can move off the pressed pixel before the button is released.
@@ -214,18 +215,17 @@ namespace ClassroomGoose
         private void RenderFrame(GooseEntity entity)
         {
             if (Frame != null) Frame();
-            if (shown && entity.currentTask == stockWander && entity.currentTaskData != null)
-            {
-                // The stock task draws a fresh 1–2 s pause when it reaches a waypoint.
-                // Only replace that fresh value, leaving the original pose and walk untouched.
-                float pause = (float)stockPauseDuration.GetValue(entity.currentTaskData);
-                if (pause >= 1f && pause <= 2f) stockPauseDuration.SetValue(entity.currentTaskData, 1f + 3f * pause);
-            }
             Point center = ScreenPoint(entity.rig.bodyCenter);
             Point beak = Beak;
             var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
                 Math.Max(center.X, beak.X) + 19, Position.Y + 7);
             SetClickThrough(!allowClicks || !shown || !body.Contains(Cursor.Position));
+        }
+
+        private void Tick(GooseEntity entity)
+        {
+            if (shown) wanderPause.Tick(entity, stockTick);
+            else stockTick(entity);
         }
 
         private void SetClickThrough(bool value)
@@ -321,6 +321,7 @@ namespace ClassroomGoose
         public void Dispose()
         {
             CloseNotepad();
+            goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
             canvas.MouseDown -= Click;
             desktopWindow.ReleaseHandle();
@@ -342,6 +343,37 @@ namespace ClassroomGoose
                     Native.KeepWindowBehindChat(message.LParam);
                 base.WndProc(ref message);
             }
+        }
+    }
+
+    internal sealed class StockWanderPause
+    {
+        private readonly int task;
+        private readonly FieldInfo pauseStartTime;
+        private readonly FieldInfo pauseDuration;
+
+        internal StockWanderPause(int task, Type dataType)
+        {
+            this.task = task;
+            pauseStartTime = dataType.GetField("pauseStartTime");
+            pauseDuration = dataType.GetField("pauseDuration");
+        }
+
+        internal void Tick(GooseEntity entity, GooseEntity.TickFunction stockTick)
+        {
+            var data = entity.currentTask == task ? entity.currentTaskData : null;
+            if (data != null && (float)pauseStartTime.GetValue(data) > 0f)
+            {
+                // Stock Wander clears velocity, then the stock tick accelerates toward the old
+                // waypoint anyway. Pin the target before that tick computes steering. When the
+                // pause expires, Wander replaces it with a new waypoint in the same stock tick.
+                entity.targetPos = entity.position;
+                entity.velocity = Vector2.zero;
+            }
+            stockTick(entity);
+            if (data == null || !ReferenceEquals(data, entity.currentTaskData)) return;
+            float duration = (float)pauseDuration.GetValue(data);
+            if (duration >= 1f && duration <= 2f) pauseDuration.SetValue(data, 1f + 3f * duration);
         }
     }
 }
