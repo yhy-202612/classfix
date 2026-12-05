@@ -126,21 +126,6 @@ internal static class WanderAngleSmoke
         Console.WriteLine("The stock feet solver carried the goose {0:F1}px while braking. It stayed still for 5.5s, then walked.", distance);
     }
 
-    private sealed class WindowFixture : NativeWindow, IDisposable
-    {
-        internal WindowFixture(string windowClass)
-        {
-            var screen = Screen.PrimaryScreen.Bounds;
-            CreateHandle(new CreateParams
-            {
-                ClassName = windowClass, Style = unchecked((int)0x90000000),
-                X = screen.Left, Y = screen.Top, Width = screen.Width, Height = screen.Height
-            });
-        }
-
-        public void Dispose() { DestroyHandle(); }
-    }
-
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WindowClass
     {
@@ -153,6 +138,13 @@ internal static class WanderAngleSmoke
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClass(ref WindowClass windowClass);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWindowEx(uint exStyle, string windowClass, string title, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(IntPtr window);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string name);
@@ -167,14 +159,21 @@ internal static class WanderAngleSmoke
             Procedure = GetProcAddress(GetModuleHandle("user32.dll"), "DefWindowProcW")
         };
         if (RegisterClass(ref thumbnail) == 0) throw new System.ComponentModel.Win32Exception();
-        using (var preview = new WindowFixture(thumbnail.Name))
-        using (var player = new Form { FormBorderStyle = FormBorderStyle.None, Bounds = Screen.PrimaryScreen.Bounds })
+        var screen = Screen.PrimaryScreen.Bounds;
+        IntPtr preview = CreateWindowEx(0, thumbnail.Name, "QA taskbar thumbnail", 0x90000000,
+            screen.X, screen.Y, screen.Width, screen.Height, IntPtr.Zero, IntPtr.Zero, thumbnail.Instance, IntPtr.Zero);
+        if (preview == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try
         {
-            player.Show();
-            if (Native.IsFullScreenWindow(preview.Handle, -1, IntPtr.Zero) ||
-                !Native.IsFullScreenWindow(player.Handle, -1, IntPtr.Zero))
-                throw new InvalidOperationException("Taskbar preview or genuine fullscreen was misclassified");
+            using (var player = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = screen })
+            {
+                player.Show();
+                if (!Native.Visible(preview) || Native.IsFullScreenWindow(preview, -1, IntPtr.Zero) ||
+                    !Native.IsFullScreenWindow(player.Handle, -1, IntPtr.Zero))
+                    throw new InvalidOperationException("Taskbar preview or genuine fullscreen was misclassified");
+            }
         }
+        finally { DestroyWindow(preview); }
         Console.WriteLine("Full-monitor taskbar thumbnail was ignored; full-monitor player was recognized.");
     }
 }
