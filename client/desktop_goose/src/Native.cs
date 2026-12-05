@@ -57,6 +57,8 @@ namespace ClassroomGoose
         internal static extern IntPtr GetAncestor(IntPtr window, uint type);
         [DllImport("user32.dll")]
         internal static extern IntPtr GetDesktopWindow();
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr FindWindow(string className, string name);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -195,27 +197,49 @@ namespace ClassroomGoose
         internal static IntPtr FullScreenWindow(int ownPid, IntPtr previewHost)
         {
             IntPtr window = GetForegroundWindow();
+            return IsFullScreenWindow(window, ownPid, previewHost) ? window : IntPtr.Zero;
+        }
+
+        internal static bool IsFullScreenWindow(IntPtr window, int ownPid, IntPtr previewHost)
+        {
             if (window == previewHost || !Visible(window) || GetPropW(window, "EveTech.CaptureOverlay") != IntPtr.Zero)
-                return IntPtr.Zero;
+                return false;
             int pid;
             GetWindowThreadProcessId(window, out pid);
-            if (pid == ownPid) return IntPtr.Zero;
-            string type = ClassName(window);
-            if (type == "Progman" || type == "WorkerW" || type == "Shell_TrayWnd" || type == "Shell_SecondaryTrayWnd")
-                return IntPtr.Zero;
+            if (pid == ownPid || IsShellSurface(window, pid)) return false;
             const int windowStyle = -16;
             const int caption = 0x00C00000;
             if (IsZoomed(window) && (GetWindowLong(window, windowStyle) & caption) == caption)
-                return IntPtr.Zero;
+                return false;
             Rect windowRect;
-            if (!GetWindowRect(window, out windowRect)) return IntPtr.Zero;
+            if (!GetWindowRect(window, out windowRect)) return false;
             Rectangle screen = Screen.FromHandle(window).Bounds;
             Rect frame;
             const int extendedFrameBounds = 9;
-            if (FitsDisplay(windowRect, screen) ||
-                (DwmGetWindowAttribute(window, extendedFrameBounds, out frame, Marshal.SizeOf(typeof(Rect))) == 0 &&
-                 FitsDisplay(frame, screen))) return window;
-            return IntPtr.Zero;
+            return FitsDisplay(windowRect, screen) ||
+                   (DwmGetWindowAttribute(window, extendedFrameBounds, out frame, Marshal.SizeOf(typeof(Rect))) == 0 &&
+                    FitsDisplay(frame, screen));
+        }
+
+        private static bool IsShellSurface(IntPtr window, int pid)
+        {
+            string windowClass = ClassName(window);
+            if (IsTaskbarSurface(windowClass)) return true;
+            const uint rootOwner = 3;
+            IntPtr owner = GetAncestor(window, rootOwner);
+            if (owner != IntPtr.Zero && owner != window && IsTaskbarSurface(ClassName(owner))) return true;
+
+            int shellPid;
+            GetWindowThreadProcessId(GetShellWindow(), out shellPid);
+            // Keep real File Explorer windows eligible for F11 while excluding shell-hosted previews.
+            return shellPid != 0 && pid == shellPid && windowClass != "CabinetWClass" && windowClass != "ExploreWClass";
+        }
+
+        private static bool IsTaskbarSurface(string windowClass)
+        {
+            return windowClass == "Progman" || windowClass == "WorkerW" ||
+                   windowClass == "Shell_TrayWnd" || windowClass == "Shell_SecondaryTrayWnd" ||
+                   windowClass == "TaskListThumbnailWnd" || windowClass == "TaskbarThumbnailWindow";
         }
 
         private static bool FitsDisplay(Rect window, Rectangle screen)

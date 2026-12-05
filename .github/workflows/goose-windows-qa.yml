@@ -1,0 +1,139 @@
+name: Desktop Goose Windows QA
+
+on:
+  push:
+    branches:
+      - codex/goose-chat-1816-qa
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: client
+    env:
+      QT_ACCESSIBILITY: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Install Windows build and GUI test dependencies
+        run: |
+          python -m pip install -r requirements-build.txt pillow pywinauto
+      - name: Set up the official Goose
+        run: |
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'eve-goose-qa'
+          $env:QA_REPORT = Join-Path $env:RUNNER_TEMP 'eve-goose-report'
+          "EVETECH_DATA_DIR=$env:EVETECH_DATA_DIR" >> $env:GITHUB_ENV
+          "QA_REPORT=$env:QA_REPORT" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force $env:QA_REPORT | Out-Null
+          python goose_setup.py --yes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from evetech.storage import Store,data_directory; Store(data_directory()).update_settings({'startup_prompted':'1','monitor_enabled':'0','update_check':'0','theme':'dark','desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'1','ai_provider':'ollama','ollama_url':'http://127.0.0.1:11434','ollama_model':'qa-local','ai_url':'https://api.deepseek.com/chat/completions','ai_model':'deepseek-flash'})"
+      - name: Build the native Windows distribution
+        id: build
+        run: |
+          $gooseFolder = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
+          $ffmpeg = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $bundle = Join-Path $env:RUNNER_TEMP 'ffprobe-bundle'
+          Invoke-WebRequest 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-24-12-41/ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-shared-8.1.zip' -OutFile $ffmpeg
+          Expand-Archive -LiteralPath $ffmpeg -DestinationPath $bundle
+          .\build-exe.ps1 -Python python.exe -DesktopGooseFolder $gooseFolder -FFprobeBundle $bundle
+          @'
+          FFprobe from FFmpeg n8.1.3-41-ga8029b6528-win64-lgpl-shared-8.1.
+          See FFmpeg-LICENSE.txt in this directory.
+          Binary build: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-24-12-41
+          FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/a8029b6528
+          Build recipes: https://github.com/FFmpeg-Builds/FFmpeg-Builds
+          '@ | Set-Content -Encoding UTF8 dist/EveTech/tools/FFmpeg-SOURCE.txt
+      - name: Measure the angle of stock Goose during the pause
+        run: |
+          $stock = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
+          $api = Join-Path $stock 'GooseModdingAPI.dll'
+          $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319'
+          $source = @(Get-ChildItem ./desktop_goose/src -Filter '*.cs' | ForEach-Object FullName)
+          $source += (Resolve-Path ./tools/windows-qa/WanderAngleSmoke.cs).Path
+          $test = Join-Path $env:RUNNER_TEMP 'WanderAngleSmoke.exe'
+          Copy-Item -LiteralPath $api -Destination $env:RUNNER_TEMP
+          & "$framework\csc.exe" /nologo /langversion:5 /platform:x86 /target:exe /main:WanderAngleSmoke "/out:$test" "/r:$api" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll "/r:$framework\WPF\UIAutomationClient.dll" "/r:$framework\WPF\UIAutomationTypes.dll" "/r:$framework\WPF\WindowsBase.dll" @source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $test $stock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test persistent chat, reasoning parameters and citations
+        run: |
+          & .\desktop_goose\dist\Smoke.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify the original Goose and its keyboard in the packaged app
+        run: |
+          Get-Process -Id $PID | Select-Object ProcessName,SessionId
+          python tools/windows-qa/goose_regressions.py dist/EveTech/EveTech.exe
+      - name: Export desktop screenshot for review
+        if: always()
+        run: |
+          Get-ChildItem -LiteralPath $env:QA_REPORT -Filter '*-trace.txt' | ForEach-Object {
+            Write-Output $_.Name
+            Get-Content -LiteralPath $_.FullName
+          }
+          Get-ChildItem -LiteralPath $env:QA_REPORT -Filter 'preview-*' | ForEach-Object {
+            $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            for ($offset = 0; $offset -lt $encoded.Length; $offset += 4096) {
+              $length = [Math]::Min(4096, $encoded.Length - $offset)
+              Write-Output ('QA_SCREENSHOT ' + $_.Name + ' ' + $encoded.Substring($offset, $length))
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-goose-preview-evidence
+          path: ${{ runner.temp }}/eve-goose-report
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Create and verify the 1.8.15 to 1.8.16 incremental package
+        if: success()
+        run: |
+          $oldZip = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.14-Windows-x64.zip'
+          $oldDir = Join-Path $env:RUNNER_TEMP 'evetech-base'
+          $output = Join-Path $env:RUNNER_TEMP 'evetech-delta'
+          Invoke-WebRequest 'https://github.com/yhy-202612/classfix/releases/download/v1.8.14/EveTech-1.8.14-Windows-x64.zip' -OutFile $oldZip
+          if ((Get-FileHash -LiteralPath $oldZip -Algorithm SHA256).Hash -ne 'BF9C443603D1B41EAFD163E9F6D680E51EDF33DBC0950F4183579B573999A93A') {
+            throw 'Published EveTech 1.8.14 base ZIP checksum mismatch'
+          }
+          python -m zipfile -e $oldZip $oldDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $priorPatch = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.14-to-1.8.15-patch.zip'
+          Invoke-WebRequest 'https://github.com/yhy-202612/classfix/releases/download/v1.8.15/EveTech-1.8.14-to-1.8.15-patch.zip' -OutFile $priorPatch
+          if ((Get-FileHash -LiteralPath $priorPatch -Algorithm SHA256).Hash -ne 'A632F86F811508DBC8FC235DFC3554CF9E6B855BD31A9920270B8477D579B0C3') {
+            throw 'Published EveTech 1.8.15 patch checksum mismatch'
+          }
+          python -c "from pathlib import Path; import sys, shutil; from evetech import delta, update; patch, root = map(Path, sys.argv[1:]); inner, _ = update.stage_patch(patch, '1.8.15', root=root, current_version='1.8.14'); shutil.copytree(inner, root, dirs_exist_ok=True); [(root / name).unlink(missing_ok=True) for name in delta.delete_paths(delta.read_patch_meta(patch))]" $priorPatch (Join-Path $oldDir 'EveTech')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/make_delta.py --old (Join-Path $oldDir 'EveTech') --new dist/EveTech --out $output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch = Join-Path $output '1.8.15-to-1.8.16.zip'
+          python tools/verify_delta.py --old (Join-Path $oldDir 'EveTech') --new dist/EveTech --patch $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -LiteralPath $patch -Destination (Join-Path $env:RUNNER_TEMP 'EveTech-1.8.15-to-1.8.16-patch.zip')
+        id: package
+      - name: Upload the Windows package to the draft release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.15-to-1.8.16-patch.zip'
+          gh release upload v1.8.16 $release --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in @('preview-goose-input.png', 'preview-goose-keyboard.png', 'preview-goose-fullscreen.png')) {
+            $screenshot = Join-Path $env:QA_REPORT $name
+            if (Test-Path $screenshot) {
+              gh release upload v1.8.16 $screenshot --clobber
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
