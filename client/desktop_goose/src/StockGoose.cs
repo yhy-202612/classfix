@@ -348,7 +348,8 @@ namespace ClassroomGoose
 
     internal sealed class StockWanderPause
     {
-        private const float BrakingSeconds = 0.36f;
+        private const float BrakingAcceleration = 110f;
+        private const float SpeedFriction = 2.4f;
         private readonly int task;
         private readonly FieldInfo pauseStartTime;
         private readonly FieldInfo pauseDuration;
@@ -356,7 +357,9 @@ namespace ClassroomGoose
         private readonly FieldInfo wanderDuration;
         private GooseTaskData currentPause;
         private float currentPauseStart;
-        private Vector2 arrivalVelocity;
+        private Vector2 brakingDirection;
+        private float brakingSpeed;
+        private float lastBrakeTime;
 
         internal StockWanderPause(int task, Type dataType)
         {
@@ -382,39 +385,30 @@ namespace ClassroomGoose
             {
                 currentPause = data;
                 currentPauseStart = start;
-                arrivalVelocity = entity.velocity;
+                brakingSpeed = Vector2.Magnitude(entity.velocity);
+                brakingDirection = Vector2.Normalize(entity.velocity);
+                lastBrakeTime = start;
                 float duration = (float)pauseDuration.GetValue(data);
                 if (duration >= 1f && duration <= 2f)
-                {
-                    float wait = 1f + 3f * duration;
-                    if (Vector2.Magnitude(arrivalVelocity) > 0f) wait += BrakingSeconds;
-                    pauseDuration.SetValue(data, wait);
-                    // The stock task checks its own expiry before it checks the current pause.
-                    float untilPauseEnds = start + wait + 0.12f - (float)wanderStartTime.GetValue(data);
-                    if ((float)wanderDuration.GetValue(data) < untilPauseEnds)
-                        wanderDuration.SetValue(data, untilPauseEnds);
-                }
+                    pauseDuration.SetValue(data, 1f + 3f * duration);
+                KeepWanderUntil(data, start + (float)pauseDuration.GetValue(data));
             }
 
-            float elapsed = Math.Max(0f, Time.time - start);
-            if (elapsed < BrakingSeconds && Vector2.Magnitude(arrivalVelocity) > 0f)
+            if (brakingSpeed > 0f)
             {
-                float t = elapsed / BrakingSeconds;
-                entity.velocity = arrivalVelocity * (1f - t * t * (3f - 2f * t));
-                // Keep the stock feet solver. This temporary point is beyond Wander's
-                // arrival radius and directly ahead, so it neither restarts the pause
-                // nor turns toward the waypoint we just reached.
-                entity.targetPos = entity.position + Vector2.GetFromAngleDegrees(entity.direction) * 32f;
-                float acceleration = entity.currentAcceleration;
-                entity.currentAcceleration = 0f;
-                pauseStartTime.SetValue(data, -1f);
-                try { stockTick(entity); }
-                finally
+                float elapsed = Math.Max(0f, Math.Min(0.1f, Time.time - lastBrakeTime));
+                lastBrakeTime = Time.time;
+                float deceleration = BrakingAcceleration + SpeedFriction * brakingSpeed;
+                brakingSpeed = Math.Max(0f, brakingSpeed - deceleration * elapsed);
+                if (brakingSpeed > 0f)
                 {
-                    pauseStartTime.SetValue(data, start);
-                    if (ReferenceEquals(data, entity.currentTaskData)) entity.currentAcceleration = acceleration;
+                    KeepWanderUntil(data, Time.time);
+                    BrakeWithStockSteps(entity, stockTick, data, start);
+                    return;
                 }
-                return;
+                currentPauseStart = Time.time;
+                pauseStartTime.SetValue(data, currentPauseStart);
+                KeepWanderUntil(data, currentPauseStart + (float)pauseDuration.GetValue(data));
             }
 
             // The paused stock tick must not steer toward the old waypoint. At the end
@@ -422,6 +416,32 @@ namespace ClassroomGoose
             entity.targetPos = entity.position;
             entity.velocity = Vector2.zero;
             stockTick(entity);
+        }
+
+        private void KeepWanderUntil(GooseTaskData data, float end)
+        {
+            // The stock task checks its own expiry before it checks the current pause.
+            float untilPauseEnds = end + 0.12f - (float)wanderStartTime.GetValue(data);
+            if ((float)wanderDuration.GetValue(data) < untilPauseEnds)
+                wanderDuration.SetValue(data, untilPauseEnds);
+        }
+
+        private void BrakeWithStockSteps(GooseEntity entity, GooseEntity.TickFunction stockTick,
+            GooseTaskData data, float start)
+        {
+            entity.velocity = brakingDirection * brakingSpeed;
+            // The temporary waypoint is beyond Wander's arrival radius and directly ahead.
+            // The stock tick moves the original feet without turning toward the old waypoint.
+            entity.targetPos = entity.position + Vector2.GetFromAngleDegrees(entity.direction) * 32f;
+            float acceleration = entity.currentAcceleration;
+            entity.currentAcceleration = 0f;
+            pauseStartTime.SetValue(data, -1f);
+            try { stockTick(entity); }
+            finally
+            {
+                pauseStartTime.SetValue(data, start);
+                if (ReferenceEquals(data, entity.currentTaskData)) entity.currentAcceleration = acceleration;
+            }
         }
     }
 }
