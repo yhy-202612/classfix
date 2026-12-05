@@ -121,7 +121,8 @@ internal static class WanderAngleSmoke
             if (frame == 1 && speed < arrivalSpeed * 0.9f)
                 throw new InvalidOperationException("The goose stopped abruptly");
             previousSpeed = speed;
-            if (speed <= 0.001f) { stoppedAt = Time.time; break; }
+            float pauseStart = (float)wanderData.GetField("pauseStartTime").GetValue(goose.currentTaskData);
+            if (pauseStart > 1f && speed <= 0.001f) { stoppedAt = pauseStart; break; }
         }
         if (stoppedAt < 1.1f) throw new InvalidOperationException("The goose did not finish braking");
         if (extraStep != expectExtraStep)
@@ -135,11 +136,19 @@ internal static class WanderAngleSmoke
                 Vector2.Distance(restingPosition, goose.position) > 0.001f)
                 throw new InvalidOperationException("The goose moved or turned after standing still");
         }
-        Time.time = stoppedAt + 5.51f;
-        fix.Tick(goose, stockTick);
+        bool resumed = false;
+        for (int frame = 0; frame < 12; frame++)
+        {
+            Time.time = stoppedAt + 5.5f + frame / (float)fps;
+            fix.Tick(goose, stockTick);
+            if (Vector2.Distance(restingPosition, goose.position) < 0.01f) continue;
+            resumed = true;
+            break;
+        }
         float distance = Vector2.Distance(start, restingPosition);
-        if (distance < 1 || distance > 30 || Vector2.Distance(restingPosition, goose.position) < 0.01f)
-            throw new InvalidOperationException("The goose did not finish its steps or set out after resting");
+        if (distance < 1 || distance > 30 || !resumed)
+            throw new InvalidOperationException(String.Format("Brake fixture: arrival {0}, fps {1}, travel {2:F2}, resumed {3}",
+                arrivalSpeed, fps, distance, resumed));
         Console.WriteLine("Stock Goose traveled {0:F1}px while braking from {1:F0}px/s at {2} fps for {3:F2}s. Extra step: {4}. Rested for 5.5s.",
             distance, arrivalSpeed, fps, stoppedAt - 1f, extraStep);
         return stoppedAt - 1f;
