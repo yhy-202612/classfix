@@ -348,8 +348,8 @@ namespace ClassroomGoose
 
     internal sealed class StockWanderPause
     {
-        private const float BrakingAcceleration = 110f;
-        private const float SpeedFriction = 2.4f;
+        private const float BrakingAcceleration = 65f;
+        private const float SpeedFriction = 1.15f;
         private readonly int task;
         private readonly FieldInfo pauseStartTime;
         private readonly FieldInfo pauseDuration;
