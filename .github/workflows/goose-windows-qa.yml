@@ -96,20 +96,31 @@ jobs:
           path: ${{ runner.temp }}/eve-goose-report
           if-no-files-found: warn
           retention-days: 7
-      - name: Create the Windows release package
+      - name: Create and verify the 1.8.14 to 1.8.15 incremental package
         if: success()
         run: |
-          $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.15-Windows-x64.zip'
-          python -c "from pathlib import Path; from tools.release import build_zip; import sys; build_zip(Path('dist/EveTech'), Path(sys.argv[1]))" $release
+          $oldZip = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.14-Windows-x64.zip'
+          $oldDir = Join-Path $env:RUNNER_TEMP 'evetech-base'
+          $output = Join-Path $env:RUNNER_TEMP 'evetech-delta'
+          Invoke-WebRequest 'https://github.com/yhy-202612/classfix/releases/download/v1.8.14/EveTech-1.8.14-Windows-x64.zip' -OutFile $oldZip
+          if ((Get-FileHash -LiteralPath $oldZip -Algorithm SHA256).Hash -ne 'BF9C443603D1B41EAFD163E9F6D680E51EDF33DBC0950F4183579B573999A93A') {
+            throw 'Published EveTech 1.8.14 base ZIP checksum mismatch'
+          }
+          python -m zipfile -e $oldZip $oldDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m zipfile -t $release
+          python tools/make_delta.py --old (Join-Path $oldDir 'EveTech') --new dist/EveTech --out $output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch = Join-Path $output '1.8.14-to-1.8.15.zip'
+          python tools/verify_delta.py --old (Join-Path $oldDir 'EveTech') --new dist/EveTech --patch $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -LiteralPath $patch -Destination (Join-Path $env:RUNNER_TEMP 'EveTech-1.8.14-to-1.8.15-patch.zip')
         id: package
       - name: Upload the Windows package to the draft release
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.15-Windows-x64.zip'
+          $release = Join-Path $env:RUNNER_TEMP 'EveTech-1.8.14-to-1.8.15-patch.zip'
           gh release upload v1.8.15 $release --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($name in @('preview-goose-input.png', 'preview-goose-keyboard.png', 'preview-goose-fullscreen.png')) {

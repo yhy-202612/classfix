@@ -135,12 +135,26 @@ def verify_bubble(app, baseline):
     time.sleep(.25)
     control(chat, "Circle Screen").click_input()
     assert wait_for(lambda: not bubble(), 5), "Circle Screen left the bubble open"
+    verify_capture_overlay(app, "Use selection")
+    print("Escape dismissed the bubble and Circle Screen opened the selection overlay.", flush=True)
+
+
+def verify_capture_overlay(app, selection_label):
     overlay = wait_for(lambda: next((w for w in Desktop(backend="uia").windows(process=app.pid)
-                                     if control(w, "Use selection")), None), 8)
-    assert overlay, "Circle Screen did not open the selection overlay"
+                                     if control(w, selection_label)), None), 8)
+    assert overlay, "The capture selection overlay did not open"
+    assert wait_for(lambda: win32gui.GetForegroundWindow() == overlay.handle, 3)
+    get_property = ctypes.windll.user32.GetPropW
+    get_property.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+    get_property.restype = wintypes.HANDLE
+    assert get_property(overlay.handle, "EveTech.CaptureOverlay"), "The capture overlay is missing its native marker"
+    for _ in range(10):
+        assert win32gui.GetForegroundWindow() == overlay.handle
+        assert not visible_nest(), "The capture overlay triggered the Goose nest"
+        time.sleep(.12)
     keys_input.send_keys("{ESC}")
     assert wait_for(lambda: not win32gui.IsWindowVisible(overlay.handle), 5)
-    print("Escape dismissed the bubble and Circle Screen opened the selection overlay.", flush=True)
+    print(f"The {selection_label} overlay stayed in front without opening the Goose nest.", flush=True)
 
 
 def verify_powerpoint_nest(settings):
@@ -314,6 +328,8 @@ def run(exe, server):
                 if wait_for(lambda: not bubble(), 5):
                     print("The close button still dismissed the bubble.", flush=True)
         window.set_focus()
+        control(window, "截图问 AI").click_input()
+        verify_capture_overlay(app, "使用此区域")
         verify_powerpoint_nest(window)
         verify_fullscreen_player(window)
         window.set_focus()
