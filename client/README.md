@@ -1,4 +1,4 @@
-# EveTech 1.8.17
+# EveTech 1.8.18
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -177,6 +177,10 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.18
+
+- 桌鹅驻足时，制动逐渐减小到零。收脚时间随入停速度变化，约为 1–1.5 秒。
 
 ### 1.8.17
 
