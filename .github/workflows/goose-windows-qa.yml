@@ -60,9 +60,10 @@ jobs:
           $api = Join-Path $stock 'GooseModdingAPI.dll'
           $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319'
           $source = @(Get-ChildItem ./desktop_goose/src -Filter '*.cs' | ForEach-Object FullName)
+          $source += (Resolve-Path ./tools/windows-qa/WanderAngleSmoke.cs).Path
           $test = Join-Path $env:RUNNER_TEMP 'WanderAngleSmoke.exe'
           Copy-Item -LiteralPath $api -Destination $env:RUNNER_TEMP
-          & "$framework\csc.exe" /nologo /langversion:5 /platform:x86 /target:exe /main:WanderAngleSmoke "/out:$test" "/r:$api" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll "/r:$framework\WPF\UIAutomationClient.dll" "/r:$framework\WPF\UIAutomationTypes.dll" "/r:$framework\WPF\WindowsBase.dll" @source ./tools/windows-qa/WanderAngleSmoke.cs
+          & "$framework\csc.exe" /nologo /langversion:5 /platform:x86 /target:exe /main:WanderAngleSmoke "/out:$test" "/r:$api" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll "/r:$framework\WPF\UIAutomationClient.dll" "/r:$framework\WPF\UIAutomationTypes.dll" "/r:$framework\WPF\WindowsBase.dll" @source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $test $stock
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
