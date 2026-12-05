@@ -1,6 +1,7 @@
 """Select and annotate a screen region, then ask a configured vision model."""
 
 import ctypes
+from ctypes import wintypes
 import math
 import sys
 from urllib.parse import urlsplit
@@ -25,6 +26,7 @@ TOP_WINDOW = Qt.WindowType.WindowStaysOnTopHint
 SMOOTH = Qt.TransformationMode.SmoothTransformation
 ASPECT = Qt.AspectRatioMode.KeepAspectRatio
 MAX_IMAGE_EDGE = 1600
+CAPTURE_WINDOW_PROPERTY = "EveTech.CaptureOverlay"
 
 
 def motion_enabled():
@@ -106,6 +108,11 @@ class RegionPicker(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if sys.platform == "win32":
+            mark = ctypes.windll.user32.SetPropW
+            mark.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE)
+            mark.restype = wintypes.BOOL
+            mark(int(self.winId()), CAPTURE_WINDOW_PROPERTY, 1)
         if self.shade_animation is not None:
             self.shade_animation.start()
 
