@@ -37,8 +37,10 @@ internal static class WanderAngleSmoke
             var fix = new StockWanderPause(0, wanderData);
             CheckPause(220, 270, 70, fix);
             CheckPause(620, 270, -165, fix);
-            CheckBraking(220, 270, 25, fix);
-            CheckBraking(620, 270, -165, fix);
+            float slowStop = CheckBraking(220, 270, 25, 30, fix);
+            float fastStop = CheckBraking(620, 270, -165, 80, fix);
+            if (fastStop <= slowStop + 0.1f)
+                throw new InvalidOperationException("The braking time did not respond to the arrival speed");
             CheckFullscreenWindows();
         }
     }
@@ -94,36 +96,45 @@ internal static class WanderAngleSmoke
         return Math.Abs((a - b + 540f) % 360f - 180f);
     }
 
-    private static void CheckBraking(float x, float y, float angle, StockWanderPause fix)
+    private static float CheckBraking(float x, float y, float angle, float arrivalSpeed, StockWanderPause fix)
     {
         var goose = CreateGoose(x, y, angle);
         var start = goose.position;
-        goose.velocity = Vector2.GetFromAngleDegrees(angle) * 80;
+        goose.velocity = Vector2.GetFromAngleDegrees(angle) * arrivalSpeed;
         wanderData.GetField("pauseDuration").SetValue(goose.currentTaskData, 1.5f);
         wanderData.GetField("wanderingDuration").SetValue(goose.currentTaskData, 0.1f);
-        float previousSpeed = 80f;
-        var restingPosition = start;
-        for (int frame = 1; frame < 700; frame++)
+        float previousSpeed = arrivalSpeed;
+        float stoppedAt = 0f;
+        for (int frame = 1; frame <= 120; frame++)
         {
             Time.time = 1f + frame / 120f;
             fix.Tick(goose, stockTick);
             float speed = Vector2.Magnitude(goose.velocity);
             if (speed > previousSpeed + 0.01f || AngleBetween(goose.direction, angle) > 0.06f)
-                throw new InvalidOperationException("The goose accelerated or turned during braking or rest");
-            if ((frame == 1 && speed < 75f) || (frame == 21 && (speed < 25f || speed > 55f)) ||
-                (frame >= 44 && speed > 0.01f))
-                throw new InvalidOperationException("The goose did not decelerate smoothly");
-            if (frame == 44) restingPosition = goose.position;
-            if (frame > 44 && Vector2.Distance(restingPosition, goose.position) > 0.001f)
-                throw new InvalidOperationException("The goose moved after standing still");
+                throw new InvalidOperationException("The goose accelerated or turned while braking");
+            if (frame == 1 && speed < arrivalSpeed * 0.9f)
+                throw new InvalidOperationException("The goose stopped abruptly");
             previousSpeed = speed;
+            if (speed <= 0.001f) { stoppedAt = Time.time; break; }
         }
-        Time.time = 6.88f;
+        if (stoppedAt < 1.1f) throw new InvalidOperationException("The goose did not finish braking");
+        var restingPosition = goose.position;
+        for (int frame = 1; frame < 660; frame++)
+        {
+            Time.time = stoppedAt + frame / 120f;
+            fix.Tick(goose, stockTick);
+            if (AngleBetween(goose.direction, angle) > 0.06f ||
+                Vector2.Distance(restingPosition, goose.position) > 0.001f)
+                throw new InvalidOperationException("The goose moved or turned after standing still");
+        }
+        Time.time = stoppedAt + 5.51f;
         fix.Tick(goose, stockTick);
         float distance = Vector2.Distance(start, restingPosition);
-        if (distance < 10 || distance > 18 || Vector2.Distance(restingPosition, goose.position) < 0.01f)
+        if (distance < 2 || distance > 22 || Vector2.Distance(restingPosition, goose.position) < 0.01f)
             throw new InvalidOperationException("The goose did not finish its steps or set out after resting");
-        Console.WriteLine("The stock feet solver carried the goose {0:F1}px while braking. It stayed still for 5.5s, then walked.", distance);
+        Console.WriteLine("Stock Goose traveled {0:F1}px while braking from {1:F0}px/s for {2:F2}s; it stood still for 5.5s, then walked.",
+            distance, arrivalSpeed, stoppedAt - 1f);
+        return stoppedAt - 1f;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
