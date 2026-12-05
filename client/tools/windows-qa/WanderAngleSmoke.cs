@@ -17,7 +17,10 @@ internal static class WanderAngleSmoke
     {
         var stock = Assembly.LoadFrom(Path.Combine(paths[0], "GooseDesktop.exe"));
         var config = stock.GetType("GooseDesktop.GooseConfig", true);
-        config.GetField("settings").SetValue(null, Activator.CreateInstance(config.GetNestedType("ConfigSettings")));
+        var configType = config.GetNestedType("ConfigSettings");
+        var settings = Activator.CreateInstance(configType);
+        configType.GetField("SilenceSounds").SetValue(settings, true);
+        config.GetField("settings").SetValue(null, settings);
         var wanderType = stock.GetType("GooseDesktop.Refactor.GooseTasks.Tasks.Wander", true);
         wander = (GooseTaskInfo)Activator.CreateInstance(wanderType);
         wanderData = wanderType.GetNestedType("WanderTaskData");
