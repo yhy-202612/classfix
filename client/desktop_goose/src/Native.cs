@@ -59,6 +59,8 @@ namespace ClassroomGoose
         internal static extern IntPtr GetDesktopWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr FindWindow(string className, string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern IntPtr GetPropW(IntPtr window, string name);
         internal delegate bool EnumWindowsProc(IntPtr window, IntPtr param);
         [DllImport("user32.dll")]
         internal static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
@@ -193,7 +195,8 @@ namespace ClassroomGoose
         internal static IntPtr FullScreenWindow(int ownPid, IntPtr previewHost)
         {
             IntPtr window = GetForegroundWindow();
-            if (window == previewHost || !Visible(window)) return IntPtr.Zero;
+            if (window == previewHost || !Visible(window) || GetPropW(window, "EveTech.CaptureOverlay") != IntPtr.Zero)
+                return IntPtr.Zero;
             int pid;
             GetWindowThreadProcessId(window, out pid);
             if (pid == ownPid) return IntPtr.Zero;
