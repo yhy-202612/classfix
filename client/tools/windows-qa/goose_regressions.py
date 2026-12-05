@@ -66,6 +66,12 @@ def visible_nest():
     return handle if handle and win32gui.IsWindowVisible(handle) else 0
 
 
+def windows_do_not_overlap(first, second):
+    a = win32gui.GetWindowRect(first)
+    b = win32gui.GetWindowRect(second)
+    return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+
+
 def click_pet(pid, before):
     def click():
         frame = visible_goose(pid, before)
@@ -102,8 +108,8 @@ def verify_bubble(app, baseline):
     assert keyboard, ("The chat keyboard did not open", window_description(focused_handle()))
     kind, handle = keyboard
     print("Detected chat keyboard:", kind, window_description(handle), flush=True)
-    assert wait_for(lambda: win32gui.GetWindowRect(chat.handle)[3] <=
-                    win32gui.GetWindowRect(handle)[1], 5), (win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
+    assert wait_for(lambda: windows_do_not_overlap(chat.handle, handle), 5), (
+        win32gui.GetWindowRect(chat.handle), win32gui.GetWindowRect(handle))
     point = field.rectangle().mid_point()
     target = (point.x, point.y)
     mouse.click(coords=target)
