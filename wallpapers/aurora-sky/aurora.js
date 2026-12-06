@@ -15,155 +15,183 @@ const starField = document.getElementById('stars');
 const message = document.getElementById('error');
 const interval = 1000 / 30;
 const maxDimension = 3840;
-// The path is the lower rim. Each row rises along a curved magnetic field
-// line, and the view-dependent fold angle brightens the edge of the sheet.
+// Lower edges in 16:9 scene coordinates, from the distant glow to the
+// foreground arc. The main bend sits just right of centre.
 const curtains = [
-    { rim: [[-.30,.82],[.00,.73],[.25,.68],[.47,.55],[.57,.37],[.42,.16]], shape: [.49,-.15,.90,.79], color: [0,.67,.12] },
-    { rim: [[-.16,1.06],[.08,.88],[.31,.83],[.55,.72],[.68,.56],[.59,.36]], shape: [.44,-.17,2.10,.76], color: [.08,.76,-.31] },
-    { rim: [[.47,.98],[.59,.94],[.71,.86],[.77,.89],[.89,.74],[1.12,.85]], shape: [.38,-.04,4.27,.67], color: [1,.63,.82] },
-    { rim: [[-.13,.48],[.04,.42],[.20,.33],[.33,.25],[.46,.12],[.65,.03]], shape: [.43,-.085,3.15,.73], color: [.20,.54,.44] },
+    {
+        rim: [[.55,1.07],[.64,.99],[.72,.91],[.79,.84],[.88,.84],[.97,.73],[1.10,.67],[1.20,.71],[1.30,.67],[1.42,.62]],
+        shape: [.28,-.028,2.1,.48], color: [1.,.18,.14], events: [2.8,12.2,20.2],
+    },
+    {
+        rim: [[-.24,.22],[-.11,.23],[.05,.31],[.17,.37],[.31,.36],[.48,.28],[.61,.22],[.77,.22],[.87,.26],[1.02,.24]],
+        shape: [.38,.035,4.4,.36], color: [.3,.12,.07], events: [6.5,17.2,21.5],
+    },
+    {
+        rim: [[-.25,.20],[.05,.24],[.26,.29],[.46,.38],[.61,.38],[.65,.44],[.53,.52],[.39,.62],[.46,.75],[.84,.86]],
+        shape: [.68,.053,2.7,.36], color: [.04,.49,.73], events: [23.8,8.3,16.8],
+    },
+    {
+        rim: [[-.25,.25],[.05,.28],[.26,.35],[.45,.43],[.61,.424],[.655,.48],[.525,.554],[.387,.647],[.43,.768],[.87,.95]],
+        shape: [.65,.087,1.1,1.], color: [0.,.49,1.], events: [22.7,6.8,15.6],
+    },
 ];
-
 for (const curtain of curtains) curtain.rim = Float32Array.from(curtain.rim.flat());
 
 const vertexSource = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 point;
 uniform float time;
-uniform vec2 framing;
-uniform vec2 rim[6];
+uniform vec2 framing, sceneCenter;
+uniform vec2 rim[10];
 uniform vec4 shape;
+uniform vec3 color;
 out vec2 uv;
-out vec4 emission;
+out float depth;
 const float TAU = 6.28318530718;
 
 vec2 onRim(float u) {
-    float k = clamp(u, 0., .999999)*5.;
+    float k = clamp(u,0.,.999999)*9.;
     int i = int(k);
     float f = fract(k);
-    vec2 a = rim[max(0,i-1)], b = rim[i], c = rim[i+1], d = rim[min(5,i+2)];
-    return .5*((2.*b)+(-a+c)*f+(2.*a-5.*b+4.*c-d)*f*f+(-a+3.*b-3.*c+d)*f*f*f);
+    vec2 a = rim[max(0,i-1)], b = rim[i], c = rim[i+1], d = rim[min(9,i+2)];
+    return b + .5*f*((c-a) + f*((2.*a-5.*b+4.*c-d) + f*(-a+3.*b-3.*c+d)));
 }
 
 void main() {
     float u = point.x;
-    float h = point.y * 1.77 - .43;
-    float rise = max(0., h);
-    float t = time * TAU / 24.;
+    float h = point.y*1.45 - .30;
+    float rise = max(0.,h);
+    float t = time*TAU/24.;
     float seed = shape.z;
     vec2 base = onRim(u);
-    float wave = sin(u*TAU*1.48 - t + seed + .54*sin(u*TAU+t));
-    float ripple = sin(24.*u + .9*wave + 2.*t + seed);
-    float shear = sin(12.*u - t*2. + seed + .8*wave);
-    float packet = sin(t*2. - u*17.0 + seed);
-    float pulse = smoothstep(.12, .97, packet) * (.69 + .31*sin(u*19.4 - t + seed));
-    float height = shape.x*(.85 + .28*wave + .14*ripple + .19*pulse);
-    float lean = shape.y + .15*sin(9.4*u + t + seed);
-    float x = base.x + .047*wave + .023*ripple + rise*lean
-                        + .079*rise*rise*shear + .028*rise*sin(19.*u + t);
-    float y = base.y + .039*shear + .016*ripple - h*height;
-    y -= rise*rise*.072*sin(8.*u+t+seed);
-    float edge = .23 + .77*pow(.5+.5*sin(12.*u+t+seed + .67*wave),2.);
-    float section = .38 + .35*sin(u*11.9 + seed + t) + .18*sin(u*26.5 - t*2. + .7*wave);
-    float opacity = smoothstep(.0,.18,u) * (1.-smoothstep(.77,1.,u));
-    emission = vec4(edge, pulse, clamp(section, 0., 1.), opacity);
-    uv = vec2(u, h);
-    vec2 p = ((vec2(x,y)-.5) / framing) + .5;
-    gl_Position = vec4(p.x*2.-1., 1.-p.y*2., 0., 1.);
+    float bend = sin(11.9*u - t + seed);
+    float ripple = sin(32.*u - t*2. + .52*bend + seed);
+    float focusDistance = (u-color.y)*3.6;
+    float focus = exp(-focusDistance*focusDistance);
+    float stretch = shape.x*(.49+.43*focus+.16*sin(19.*u+seed)+.074*ripple);
+    float curvature = .077*sin(10.*u + seed) + .019*bend;
+    float lean = shape.y + .085*focus + .054*sin(u*10.+seed);
+    float fold = .012*sin(24.*u+seed) + .005*sin(57.*u+seed);
+    // The field line direction varies across the view, with the brightest
+    // section opening out toward the magnetic zenith above the bend.
+    vec2 p = base + vec2(.010*bend + .0039*ripple+fold,
+                         .009*bend + .0034*ripple);
+    p += vec2(rise*(lean + rise*curvature - .20*rise*rise*focus), -h*stretch);
+    uv = vec2(u,h);
+    depth = focus;
+    p = (p-sceneCenter)/framing + .5;
+    gl_Position = vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);
 }`;
 
 const fragmentSource = `#version 300 es
 precision highp float;
 in vec2 uv;
-in vec4 emission;
+in float depth;
 uniform sampler2D grain;
 uniform float time;
-uniform vec3 color;
+uniform vec3 color, events;
 uniform vec4 shape;
 uniform vec2 projectedSize;
 out vec4 pixel;
+const float TAU = 6.28318530718;
+
+float bell(float x) { return exp(-x*x); }
+
+// Each brightening travels along the lower rim, ramps up, then leaves a
+// dimmer trailing region. Offsetting successive bursts makes the pauses
+// between them as noticeable as the fast sections.
+vec2 surge(float u, float stamp, float origin, float speed, float width) {
+    float age = mod(time-stamp+24.,24.);
+    float signedDistance = (u-origin-age*speed)*sign(speed);
+    float life = smoothstep(.0,.85,age)*(1.-smoothstep(3.7,7.2,age));
+    float profile = bell(signedDistance/(signedDistance>0. ? width : width*2.55));
+    return life*vec2(profile, bell((signedDistance+.064)/.14));
+}
 
 void main() {
     float u = uv.x;
     float h = uv.y;
-    float rise = max(h,0.);
-    float t = time * 6.28318530718 / 24.;
-    // Displace only within the field lines. The large folds and the tiny
-    // filaments move on different time scales.
-    float bent = u + .007*sin(u*32. + h*2.2 + t*2.)
-                   + .0022*sin(u*102. - h*3.4 + t*3.);
-    vec3 ray = texture(grain, vec2(5.25*bent+.08*sin(t),.42*rise+.13*sin(t+u*6.))).rgb;
-    vec3 cloud = texture(grain, vec2(u*.79+.13*sin(t+1.1),h*.34+.071*cos(t*2.))).rgb;
-    float strands = .45 + .52*ray.r + .29*ray.g + .26*ray.b*emission.y;
-    float height = .65 + .42*cloud.g + .22*emission.y;
-    float structure = smoothstep(.10,.89,cloud.r + .27*emission.z);
-    float fade = 1. - smoothstep(.30, 1.15, rise / height);
-    float lower = smoothstep(-.15,.05,h);
-    float rimDistance = (h-.038)/(.051+.037*cloud.r);
-    float skirtDistance = (h+.025)/(.14+.12*cloud.g);
-    float edge = exp(-rimDistance*rimDistance);
-    float skirt = exp(-skirtDistance*skirtDistance);
-    float vein = edge * (.47 + .53*structure) * (.34 + .66*emission.x);
-    float shaft = lower * fade * exp(-1.65*rise) * strands * (.25 + .75*structure);
-    float top = smoothstep(.28,.79,rise);
-    vec3 foot = mix(vec3(.30,1.,.46),vec3(.94,.29,.66),color.x);
-    vec3 mid = mix(vec3(.060,.75,1.),vec3(.52,.22,.79),color.x);
-    vec3 tip = mix(vec3(.21,.24,.74),vec3(.26,.24,.63),color.x);
-    vec3 tint = mix(foot, mid, smoothstep(.035,.45,rise + color.z*.13));
-    tint = mix(tint,tip,.68*top);
-    vec3 pearl = mix(foot, vec3(.73,1.,.93),(.28+.31*emission.x)*(1.-.64*color.x));
-    float packet = .77 + .58*emission.y;
-    vec3 radiance = (tint*(.79*shaft + .19*skirt*(.50+emission.z)) +
-                     pearl * vein * (.73 + .36*strands)) * packet;
-    // A sheet viewed edge on collapses abruptly in screen space. Attenuate
-    // the compressed area to give the projected fold a soft silhouette.
+    float rise = max(0.,h);
+    float t = time*TAU/24.;
+    float seed = shape.z;
+    float accent = color.x;
+    vec2 activity = surge(u,events.x,.12,.066,.050)
+                  + surge(u,events.y,.76,-.079,.044)*.83
+                  + surge(u,events.z,.30,.084,.072)*.86;
+    // Long rays have unique ignition heights and gaps. Their brightness is
+    // carried upwards along the ray; the ray's position changes very little.
+    float rayU = u + .0024*sin(81.*u + h*3.9) + .0016*sin(173.*u - h*4.3 + seed);
+    vec3 thread = texture(grain,vec2(rayU*6.3+seed,.18+h*.14)).rgb;
+    vec3 clump = texture(grain,vec2(u*.78+seed,.22+h*.16)).rgb;
+    float needle = smoothstep(.44,.97,thread.b*.80 + thread.r*.34);
+    float cluster = smoothstep(.25,.86,thread.r*.70 + clump.g*.42);
+    float gaps = smoothstep(.18,.57,clump.r + .60*activity.x);
+    float ignition = pow(.5+.5*sin(TAU*(2.*u-2.6*h) + 3.*t + thread.g*3.6 + seed),5.);
+    float threshold = .39 + .56*clump.g + .32*thread.g + .34*activity.y;
+    float tail = 1.-smoothstep(.26,1.05,rise/threshold);
+    float bottom = -.014 + .043*(thread.g-.48) + .065*(clump.r-.52)
+                   + .022*sin(50.*u+seed-t);
+    float sheath = bell((h-bottom)/(.071+.026*clump.g));
+    float core = bell((h-bottom)/(.017+.018*clump.r));
+    float filament = smoothstep(-.06,.08,h)*tail*exp(-1.72*rise);
+    float rayEnergy = .24 + cluster*.60 + needle*(.38+.78*ignition);
+    float stream = filament*rayEnergy*(.82 + activity.y*(.91+.26*ignition));
+    vec3 green = mix(vec3(.12,.89,.39),vec3(.87,.19,.51),accent);
+    vec3 halo = mix(vec3(.042,.57,.71),vec3(.39,.16,.69),accent);
+    vec3 upper = mix(vec3(.22,.13,.47),vec3(.27,.14,.53),accent);
+    float altitude = rise + .19*(clump.g-.5) + .08*(thread.g-.5);
+    vec3 tint = mix(green,halo,smoothstep(.07,.51,altitude));
+    tint = mix(tint,upper,.72*smoothstep(.35,.84,altitude));
+    vec3 pale = mix(vec3(.81,1.,.56),vec3(1.,.43,.70),accent);
+    float focus = mix(.54,.34 + .95*depth*depth,color.z);
+    float flicker = .68 + .38*clump.g + activity.x * .55;
+    float coreGaps = .18 + .82*smoothstep(.28,.83,.58*clump.r + .46*thread.r + .32*activity.x);
+    vec3 radiance = tint*(stream*1.14 + sheath*(.30+.22*activity.y))
+                  + pale*core*coreGaps*(.35+.55*cluster+.42*needle) * (.69 + .61*activity.x);
+    float edge = smoothstep(.0,.15,u)*(1.-smoothstep(.77,1.,u));
     float compression = dot(abs(vec2(dFdx(u),dFdy(u))),projectedSize);
-    radiance *= 1.-smoothstep(8.,30.,compression);
-    radiance *= emission.w * color.y * shape.w;
-    radiance *= smoothstep(-.43,-.16,h) * (1.-smoothstep(1.1,1.34,h));
-    pixel = vec4(radiance, max(max(radiance.r,radiance.g),radiance.b));
+    radiance *= (1.-.98*smoothstep(4.8,16.,compression)) * smoothstep(-.30,-.07,h)
+              * edge * shape.w * focus * flicker * (.61+.39*gaps);
+    radiance /= 1. + .33*max(max(radiance.r,radiance.g),radiance.b);
+    pixel = vec4(radiance,max(max(radiance.r,radiance.g),radiance.b));
 }`;
 
-// The distant atmospheric veil is kept soft while its light redistributes
-// across the shape. The detailed curtains are rendered in front of this pass.
-const veilVertex = `#version 300 es
+const opticsVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 point;
-uniform vec2 framing;
-uniform float time;
-out vec2 nearUV, farUV, screenUV;
-out vec2 intensity;
+uniform vec2 framing, sceneCenter;
+out vec2 screenUV, sceneUV;
 void main() {
-    gl_Position = vec4(point * 2. - 1., 0., 1.);
+    gl_Position = vec4(point*2.-1.,0.,1.);
     screenUV = point;
-    vec2 p = (vec2(point.x, 1.-point.y) - .5) * framing + .5;
-    float t = time * 6.28318530718 / 24.;
-    float fold = sin(7.1*p.x + 5.7*p.y - t);
-    float shear = sin(12.9*p.y - 7.6*p.x + t*2. + 1.25*fold);
-    vec2 base = (p-.5)*.92+.5;
-    nearUV = base + vec2(.038*fold+.029*shear, .03*sin(p.x*7. + p.y*3. + t) + .014*shear);
-    farUV = base + vec2(.026*sin(p.y*6.+t),.016*cos(p.x*5.-2.*t));
-    intensity = vec2(.55 + .13*sin(p.x*15. + p.y*6. + 1.7*fold - t*3.),
-                     .44 + .17*sin(p.x*14.4 - p.y*6.9 + t*2.));
+    sceneUV = (vec2(point.x,1.-point.y)-.5)*framing + sceneCenter;
 }`;
-const veilFragment = `#version 300 es
+
+const opticsFragment = `#version 300 es
 precision highp float;
-in vec2 nearUV, farUV, screenUV;
-in vec2 intensity;
-uniform sampler2D nearLight, farLight, curtainLight;
+in vec2 screenUV, sceneUV;
+uniform sampler2D curtainLight;
 uniform vec2 diffusion;
 out vec4 pixel;
 void main() {
-    vec3 light = texture(nearLight,nearUV).rgb*intensity.x
-               + texture(farLight,farUV).rgb*intensity.y;
-    // Mix a crisp core with nearby light scattered into the surrounding air.
-    vec3 curtain = texture(curtainLight,screenUV).rgb*.32;
-    for (int i=0; i<8; i++) {
-        float angle = float(i)*.785398;
-        vec2 offset = vec2(cos(angle),sin(angle))*diffusion;
-        curtain += texture(curtainLight,screenUV+offset).rgb*.085;
+    vec3 light = texture(curtainLight,screenUV).rgb*.60;
+    for (int y=-1; y<=1; y++) {
+        for (int x=-1; x<=1; x++) {
+            vec2 offset = vec2(float(x),float(y))*diffusion;
+            light += texture(curtainLight,screenUV+offset).rgb*.043;
+        }
     }
-    light += curtain*(1.-light);
+    vec2 scatter = diffusion*6.;
+    vec3 bloom = texture(curtainLight,screenUV+vec2(scatter.x,0.)).rgb
+               + texture(curtainLight,screenUV-vec2(scatter.x,0.)).rgb
+               + texture(curtainLight,screenUV+vec2(0.,scatter.y)).rgb
+               + texture(curtainLight,screenUV-vec2(0.,scatter.y)).rgb;
+    light += bloom*.023;
+    vec2 dome = (sceneUV-vec2(.33,.88))*vec2(1.75,3.1);
+    vec3 airglow = vec3(.015,.040,.050)*exp(-dot(dome,dome));
+    vec2 upper = (sceneUV-vec2(.13,.04))*vec2(2.4,4.1);
+    airglow += vec3(.022,.031,.069)*exp(-dot(upper,upper));
+    light += airglow*(1.-light);
     pixel = vec4(light,max(max(light.r,light.g),light.b));
 }`;
 
@@ -242,37 +270,21 @@ function createProgram(gl,vertex,fragment) {
     return program;
 }
 
-function loadPlate(gl,image,unit) {
-    gl.activeTexture(gl.TEXTURE0+unit);
-    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    gl.generateMipmap(gl.TEXTURE_2D);
-}
-
-function createScene(gl,images) {
+function createScene(gl) {
     const program = createProgram(gl,vertexSource,fragmentSource);
-    const veil = createProgram(gl,veilVertex,veilFragment);
-    const positions = grid(gl, 192, 20);
-    const veilPositions = grid(gl, 32, 20);
+    const optics = createProgram(gl,opticsVertex,opticsFragment);
+    const positions = grid(gl, 320, 24);
+    const screen = grid(gl, 1, 1);
     const uniforms = {};
-    for (const name of ['time','framing','rim[0]','shape','color','projectedSize']) {
+    for (const name of ['time','framing','sceneCenter','rim[0]','shape','color','events','projectedSize']) {
         uniforms[name] = gl.getUniformLocation(program,name);
     }
-    const veilTime = gl.getUniformLocation(veil,'time');
-    const veilFraming = gl.getUniformLocation(veil,'framing');
-    const diffusion = gl.getUniformLocation(veil,'diffusion');
+    const opticsFraming = gl.getUniformLocation(optics,'framing');
+    const opticsCenter = gl.getUniformLocation(optics,'sceneCenter');
+    const diffusion = gl.getUniformLocation(optics,'diffusion');
     const curtainTarget = gl.createFramebuffer();
     const curtainLight = gl.createTexture();
-    gl.useProgram(veil);
-    images.forEach((image,index) => {
-        loadPlate(gl,image,index+1);
-        gl.uniform1i(gl.getUniformLocation(veil,index ? 'farLight' : 'nearLight'),index+1);
-    });
-    gl.activeTexture(gl.TEXTURE3);
+    gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,curtainLight);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -280,7 +292,8 @@ function createScene(gl,images) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER,curtainTarget);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,curtainLight,0);
-    gl.uniform1i(gl.getUniformLocation(veil,'curtainLight'),3);
+    gl.useProgram(optics);
+    gl.uniform1i(gl.getUniformLocation(optics,'curtainLight'),1);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.activeTexture(gl.TEXTURE0);
     makeGrain(gl);
@@ -293,17 +306,20 @@ function createScene(gl,images) {
             canvas.height = height;
             lightWidth = Math.max(1,Math.round(width*.75));
             lightHeight = Math.max(1,Math.round(height*.75));
-            gl.activeTexture(gl.TEXTURE3);
+            gl.activeTexture(gl.TEXTURE1);
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,lightWidth,lightHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
             gl.activeTexture(gl.TEXTURE0);
             const fx = Math.min(1, Math.pow(aspect/(16/9),0.61));
             const fy = Math.min(1, (16/9)/aspect);
+            const centerX = .5 + .052*(1.-fx);
             starField.style.transform = 'scale(' + 1/fx + ',' + 1/fy + ')';
-            gl.useProgram(veil);
-            gl.uniform2f(veilFraming,fx,fy);
-            gl.uniform2f(diffusion,.0058/fx,.0103/fy);
+            gl.useProgram(optics);
+            gl.uniform2f(opticsFraming,fx,fy);
+            gl.uniform2f(opticsCenter,centerX,.5);
+            gl.uniform2f(diffusion,.0031/fx,.0055/fy);
             gl.useProgram(program);
             gl.uniform2f(uniforms.framing,fx,fy);
+            gl.uniform2f(uniforms.sceneCenter,centerX,.5);
             gl.uniform2f(uniforms.projectedSize,lightWidth*fx,lightHeight*fy);
         },
         draw(seconds) {
@@ -317,31 +333,23 @@ function createScene(gl,images) {
                 gl.uniform2fv(uniforms['rim[0]'],curtain.rim);
                 gl.uniform4fv(uniforms.shape,curtain.shape);
                 gl.uniform3fv(uniforms.color,curtain.color);
+                gl.uniform3fv(uniforms.events,curtain.events);
                 gl.drawElements(gl.TRIANGLES,positions.count,gl.UNSIGNED_SHORT,0);
             }
             gl.bindFramebuffer(gl.FRAMEBUFFER,null);
             gl.viewport(0,0,canvas.width,canvas.height);
             gl.clear(gl.COLOR_BUFFER_BIT);
-            gl.useProgram(veil);
-            gl.uniform1f(veilTime,seconds % 24);
-            gl.bindVertexArray(veilPositions.vao);
-            gl.drawElements(gl.TRIANGLES,veilPositions.count,gl.UNSIGNED_SHORT,0);
+            gl.useProgram(optics);
+            gl.bindVertexArray(screen.vao);
+            gl.drawElements(gl.TRIANGLES,screen.count,gl.UNSIGNED_SHORT,0);
         }
     };
-}
-
-async function loadImage(url) {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    return image;
 }
 
 async function start() {
     const gl = canvas.getContext('webgl2',{alpha:true, premultipliedAlpha:true, antialias:false,
         stencil:false, depth:false, powerPreference:'low-power'});
     if (!gl) throw Error('WebGL 2 unavailable');
-    const images = await Promise.all([loadImage(emissionPlates.near),loadImage(emissionPlates.far)]);
     let scene, pending = 0, last = null, due = 0, seconds = 0, slowSamples = 0;
     let effectScale = 1;
     const gpu = gl.getExtension('WEBGL_debug_renderer_info');
@@ -390,7 +398,7 @@ async function start() {
         if (!pending && !document.hidden && !gl.isContextLost()) pending = requestAnimationFrame(frame);
     }
     function initialise() {
-        scene = createScene(gl,images);
+        scene = createScene(gl);
         resize();
         resume();
     }
