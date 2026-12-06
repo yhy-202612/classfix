@@ -1,7 +1,7 @@
 {
   "AppVersion": "2.0.0.0",
-  "Title": "Aurora Sky 2.1 · 极光天幕",
-  "Desc": "保留 2.0 的 S 形光弧，局部卷曲沿弧传播，绿色尾迹缓慢淡出。最高 4K，目标 30 FPS。",
+  "Title": "Aurora Sky 2.2 · 极光天幕",
+  "Desc": "沿用 2.0 的 S 形构图。亮区沿弧传播，细光柱依次显现，绿光逐渐淡出。最高 4K，目标 30 FPS。",
   "Type": 1,
   "FileName": "index.html",
   "Thumbnail": "thumbnail.jpg",

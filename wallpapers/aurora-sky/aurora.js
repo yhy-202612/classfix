@@ -16,13 +16,14 @@ const message = document.getElementById('error');
 const interval = 1000 / 30;
 const maxDimension = 3840;
 const cycle = 28;
-// The path is the lower rim. Each row rises along a curved magnetic field
-// line, and the view-dependent fold angle brightens the edge of the sheet.
+// Each arc defines the base of a stationary set of projected field lines.
+// Motion is carried by the emission along those lines.
 const curtains = [
-    { rim: [[-.30,.82],[.00,.73],[.25,.68],[.47,.55],[.57,.37],[.42,.16]], shape: [.49,-.15,.90,.72], color: [0,.68,.12], motion: [2,-.034,.94,.72] },
-    { rim: [[-.16,1.06],[.08,.88],[.31,.83],[.55,.72],[.68,.56],[.59,.36]], shape: [.44,-.17,2.10,.86], color: [.04,.82,-.31], motion: [0,-.033,.98,1.] },
-    { rim: [[.47,.98],[.59,.94],[.71,.86],[.77,.89],[.89,.74],[1.12,.85]], shape: [.38,-.04,4.27,.61], color: [1,.57,.82], motion: [13,.025,.21,.51] },
-    { rim: [[-.13,.48],[.04,.42],[.20,.33],[.33,.25],[.46,.12],[.65,.03]], shape: [.43,-.085,3.15,.64], color: [.15,.49,.44], motion: [17,.027,.14,.28] },
+    { rim: [[-.30,.82],[.00,.73],[.25,.68],[.47,.55],[.57,.37],[.42,.16]], shape: [.49,-.15,.90,.72], color: [0,.68,.12,.52], motion: [4.2,-.043,.94,.70] },
+    { rim: [[-.16,1.06],[.08,.88],[.31,.83],[.55,.72],[.68,.56],[.59,.36]], shape: [.44,-.17,2.10,.86], color: [.04,.86,-.31,.50], motion: [1.5,-.047,1.03,1.] },
+    { rim: [[.47,.98],[.59,.94],[.71,.86],[.77,.89],[.89,.74],[1.12,.85]], shape: [.38,-.04,4.27,.61], color: [1,.54,.82,.48], motion: [13,.028,.18,.51] },
+    { rim: [[-.13,.48],[.04,.42],[.20,.33],[.33,.25],[.46,.12],[.65,.03]], shape: [.43,-.085,3.15,.64], color: [.15,.49,.44,.37], motion: [19,.038,.10,.43] },
+    { rim: [[-.09,.99],[.14,.91],[.30,.85],[.46,.75],[.57,.64],[.68,.43]], shape: [.48,-.13,5.16,.48], color: [.08,.62,.11,0], motion: [9.6,-.047,.82,.62] },
 ];
 
 for (const curtain of curtains) curtain.rim = Float32Array.from(curtain.rim.flat());
@@ -30,7 +31,6 @@ for (const curtain of curtains) curtain.rim = Float32Array.from(curtain.rim.flat
 // One event has a short leading front, a longer green wake, and a quiet
 // interval. Each arc starts at a different position and time.
 const eventSource = `
-const float TAU = 6.28318530718;
 const float CYCLE = ${cycle}.;
 float bell(float x) { return exp(-x*x); }
 float eventAge(float time, float start) { return mod(time-start+CYCLE,CYCLE); }
@@ -68,26 +68,13 @@ void main() {
     float age = eventAge(time,motion.x);
     float activity = eventLife(age)*motion.w;
     vec2 base = onRim(u);
-    vec2 tangent = normalize(onRim(u+.004)-onRim(u-.004));
-    vec2 normal = vec2(-tangent.y,tangent.x);
-    float t = time*TAU/CYCLE;
     float seed = shape.z;
     float distance = (u-frontPosition(age,motion))*sign(motion.y);
-    float foldU = distance*9.1;
-    float envelope = bell(foldU);
-    // Only the front and its shoulder fold. The surrounding arc keeps
-    // its shape and the field-aligned part stays steady above the rim.
-    float lobe = sin(foldU*3.4)*envelope*activity;
-    float shoulder = cos(foldU*3.1)*envelope*activity;
-    vec2 bend = tangent*(.023*lobe) + normal*(.052*shoulder);
-    float drift = .004*sin(t+seed+5.*u)+.003*sin(2.*t+seed+19.*u);
-    float detail = .005*sin(26.*u+seed) + .004*sin(47.*u+seed+.8*lobe);
-    float height = shape.x*(.91 + .13*sin(16.2*u+seed) + .026*shoulder);
-    float lean = shape.y + .093*sin(9.4*u+seed);
-    float x = base.x + drift + detail + rise*lean + .077*rise*rise*sin(12.*u+seed)
-                        + bend.x*(1.-.44*smoothstep(.0,.96,rise));
-    float y = base.y + .7*drift + detail - h*height + bend.y
-                        - rise*rise*.052*sin(8.*u+seed);
+    float detail = .004*sin(26.*u+seed) + .003*sin(47.*u+seed);
+    float height = shape.x*(.90+.13*sin(16.2*u+seed));
+    float lean = shape.y+.065*sin(9.4*u+seed);
+    float x = base.x + detail + rise*lean + .025*rise*rise*sin(12.*u+seed);
+    float y = base.y + detail - h*height;
     float opacity = smoothstep(.0,.18,u) * (1.-smoothstep(.77,1.,u));
     emission = vec3(distance,activity,opacity);
     uv = vec2(u, h);
@@ -100,7 +87,7 @@ precision highp float;
 in vec2 uv;
 in vec3 emission;
 uniform sampler2D grain;
-uniform vec3 color;
+uniform vec4 color;
 uniform vec4 shape;
 uniform vec2 projectedSize;
 out vec4 pixel;
@@ -111,16 +98,20 @@ void main() {
     float rise = max(h,0.);
     float distance = emission.x;
     float activity = emission.y;
-    float front = activity*exp(-pow(abs(distance-.019)/.043,2.));
-    float wakeWidth = distance < -.057 ? .162 : .054;
-    float wake = activity*exp(-pow(abs(distance+.057)/wakeWidth,2.));
-    float beamU = u + .0035*sin(u*43. + h*2.2)
-                   + .0012*sin(u*141. - h*3.4);
-    vec3 ray = texture(grain, vec2(5.25*beamU+shape.z,.42*rise+.11)).rgb;
-    vec3 cloud = texture(grain, vec2(u*.82+shape.z,h*.32)).rgb;
-    float strands = .43 + .53*ray.r + .19*ray.g + .51*ray.b*front;
+    vec3 ray = texture(grain,vec2(5.25*u+shape.z,.11+rise*.10)).rgb;
+    vec3 cloud = texture(grain,vec2(u*.82+shape.z,h*.32)).rgb;
+    // Closely spaced rays respond with slightly different delays and intensities.
+    float delay = .041*(ray.g-.5)+.027*(cloud.r-.5);
+    float frontDistance = (distance-.019+delay)/(.032+.018*cloud.g);
+    float front = activity*exp(-frontDistance*frontDistance);
+    float wakeWidth = distance < -.060 ? .188 : .056;
+    float wakeDistance = (distance+.060+delay*.58)/wakeWidth;
+    float wake = activity*exp(-wakeDistance*wakeDistance);
+    float needles = smoothstep(.44,.96,.56*ray.b+.56*ray.r);
+    float rays = .26 + .64*ray.r + .16*ray.g + .56*needles;
+    float outburst = front*smoothstep(.23,.73,ray.r*.65+cloud.g*.47);
     float structure = smoothstep(.08,.87,cloud.r+.14*ray.g+.26*wake);
-    float height = .45 + .54*cloud.g + .22*ray.g + .22*front;
+    float height = .33+.54*cloud.g+.34*ray.g+.43*outburst;
     float fade = 1. - smoothstep(.18,1.12,rise/height);
     float lower = smoothstep(-.079,.035,h);
     float rimAltitude = .020 + .047*(cloud.g-.48) + .030*(ray.r-.48);
@@ -128,18 +119,18 @@ void main() {
     float skirtDistance = (h+.025)/(.13+.12*cloud.g);
     float edge = exp(-rimDistance*rimDistance);
     float skirt = exp(-skirtDistance*skirtDistance);
-    float vein = edge*(.24+.76*structure)*(.40+.34*ray.r+.24*front);
-    float shaft = lower*fade*exp(-1.87*rise)*strands*(.25+.75*structure);
+    float vein = edge*(.21+.79*structure)*(.23+.45*ray.r+.29*outburst);
+    float shaft = lower*fade*exp(-1.72*rise)*rays*(.26+.74*structure);
     vec3 foot = mix(vec3(.23,.97,.43),vec3(.90,.26,.62),color.x);
     vec3 mid = mix(vec3(.048,.66,.74),vec3(.47,.18,.65),color.x);
     vec3 tint = mix(foot,mid,smoothstep(.068,.48,rise+color.z*.10));
     tint = mix(tint,vec3(.32,.16,.42),.25*smoothstep(.40,.94,rise));
     vec3 pearl = mix(foot,vec3(.77,1.,.74),.49*(1.-.61*color.x));
     float promptAltitude = (h+.045)/(.023+.017*ray.g);
-    float promptLight = exp(-promptAltitude*promptAltitude)*front*front*(.31+.69*ray.r);
+    float promptLight = exp(-promptAltitude*promptAltitude)*outburst*outburst*(.31+.69*ray.r);
     vec3 radiance = (tint*(.83*shaft+.15*skirt) + pearl*vein)
-                 * (.55+.99*wake+.31*front)
-                 + vec3(.50,.22,.48)*promptLight*.43*(1.-.65*color.x);
+                 * (color.w+1.14*wake+1.32*outburst)
+                 + vec3(.50,.22,.48)*promptLight*.30*(1.-.65*color.x);
     // A sheet viewed edge on collapses abruptly in screen space. Attenuate
     // the compressed area to give the projected fold a soft silhouette.
     float compression = dot(abs(vec2(dFdx(u),dFdy(u))),projectedSize);
@@ -150,8 +141,8 @@ void main() {
     pixel = vec4(radiance,max(max(radiance.r,radiance.g),radiance.b));
 }`;
 
-// A small curl advects the painted near light around the bending front.
-// The outer parts of both plates retain the 2.0 composition.
+// The light plates supply the broad washes behind the individual rays.
+// The same scene coordinates are sampled throughout the cycle.
 const veilVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 point;
@@ -167,30 +158,23 @@ precision highp float;
 in vec2 screenUV, sceneUV;
 uniform sampler2D nearLight, farLight, curtainLight;
 uniform vec2 diffusion;
-uniform vec4 curl;
 uniform float time;
 out vec4 pixel;
 ${eventSource}
 
 void main() {
-    const float aspect = 16./9.;
-    vec2 offset = (sceneUV-curl.xy)*vec2(aspect,1.);
-    float distance = length(offset);
-    float spin = -curl.z*bell(distance/.195);
-    float c = cos(spin), s = sin(spin);
-    vec2 flowed = curl.xy + mat2(c,s,-s,c)*offset/vec2(aspect,1.);
-    vec2 nearUV = (flowed-.5)*.92+.5;
-    vec2 farUV = (sceneUV-.5)*.92+.5;
-    vec3 near = texture(nearLight,nearUV).rgb;
-    float heat = bell((offset.x-.043)/.187)*bell((offset.y+.049)/.142)*curl.w;
-    float green = dot(near,vec3(.13,.76,.11));
-    near = mix(near,green*vec3(.30,1.04,.56),heat*.62);
-    float leading = bell((offset.x+.064-.58*offset.y)/.055)*bell((offset.y-.032)/.095);
-    float briefViolet = leading*smoothstep(.34,.76,near.g)*curl.z;
+    vec2 plateUV = (sceneUV-.5)*.92+.5;
+    float age = eventAge(time,1.5);
+    float progress = smoothstep(0.,19.8,age);
+    vec2 center = vec2(.653-.55*progress,.55+.34*progress-.04*sin(progress*3.141593));
+    vec2 shift = sceneUV-center;
+    float glow = eventLife(age)*bell((shift.x-.056)/.174)*bell((shift.y+.059)/.153);
+    vec3 near = texture(nearLight,plateUV,.65).rgb;
+    // The active area adds green light to the existing texture.
+    vec3 light = near*.44 + near.g*vec3(.16,.94,.43)*(.36*glow);
     float farAge = eventAge(time,13.);
     float farPulse = eventLife(farAge)*bell((sceneUV.x-.63-farAge*.014)/.145);
-    vec3 light = near*(.49+.36*heat) + vec3(.31,.19,.42)*briefViolet*.34
-               + texture(farLight,farUV).rgb*(.37+.18*farPulse);
+    light += texture(farLight,plateUV).rgb*(.32+.17*farPulse);
     // Mix a crisp core with nearby light scattered into the surrounding air.
     vec3 curtain = texture(curtainLight,screenUV).rgb*.32;
     for (int i=0; i<8; i++) {
@@ -201,11 +185,6 @@ void main() {
     light += curtain*(1.-light);
     pixel = vec4(light,max(max(light.r,light.g),light.b));
 }`;
-
-function smoothstep(start, end, value) {
-    const t = Math.max(0, Math.min(1,(value-start)/(end-start)));
-    return t*t*(3-2*t);
-}
 
 function compile(gl, type, source) {
     const shader = gl.createShader(type);
@@ -304,7 +283,6 @@ function createScene(gl,images) {
     }
     const veilTime = gl.getUniformLocation(veil,'time');
     const veilFraming = gl.getUniformLocation(veil,'framing');
-    const curl = gl.getUniformLocation(veil,'curl');
     const diffusion = gl.getUniformLocation(veil,'diffusion');
     const curtainTarget = gl.createFramebuffer();
     const curtainLight = gl.createTexture();
@@ -358,7 +336,7 @@ function createScene(gl,images) {
             for (const curtain of curtains) {
                 gl.uniform2fv(uniforms['rim[0]'],curtain.rim);
                 gl.uniform4fv(uniforms.shape,curtain.shape);
-                gl.uniform3fv(uniforms.color,curtain.color);
+                gl.uniform4fv(uniforms.color,curtain.color);
                 gl.uniform4fv(uniforms.motion,curtain.motion);
                 gl.drawElements(gl.TRIANGLES,positions.count,gl.UNSIGNED_SHORT,0);
             }
@@ -367,14 +345,6 @@ function createScene(gl,images) {
             gl.clear(gl.COLOR_BUFFER_BIT);
             gl.useProgram(veil);
             gl.uniform1f(veilTime,time);
-            const age = (time + cycle - 1.4) % cycle;
-            const progress = Math.min(1, age/20);
-            const life = smoothstep(.7,4.2,age)*(1-smoothstep(15,22,age));
-            const cx = .614 - .48*progress**1.23 + .071*Math.sin(progress*Math.PI);
-            const cy = .336 + .48*progress + .044*Math.sin(progress*Math.PI);
-            // The green wake takes longer to fade than the roll itself.
-            const wake = smoothstep(1.2,6,age)*(1-smoothstep(19,25,age));
-            gl.uniform4f(curl,cx,cy,1.32*life,wake);
             gl.bindVertexArray(veilPositions.vao);
             gl.drawElements(gl.TRIANGLES,veilPositions.count,gl.UNSIGNED_SHORT,0);
         }
