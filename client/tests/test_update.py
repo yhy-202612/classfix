@@ -10,8 +10,10 @@ import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from evetech import VERSION
+from evetech import update
 from evetech.update import (PACKAGE_META, UpdateError, check_url, cleanup_scripts, download,
                              fetch_manifest, install_root, is_newer, last_update_failure,
                              launch_updater, local_package_info, package_root, parse_manifest,
@@ -133,6 +135,14 @@ class NetworkTests(unittest.TestCase):
         manifest = fetch_manifest(self.base + "/update.json")
         self.assertEqual(manifest["version"], NEW)
         self.assertTrue(manifest["available"])
+
+    def test_default_manifest_uses_github_then_legacy(self):
+        with patch.object(update, "MANIFEST_URL", self.base + "/update.json"), \
+             patch.object(update, "LEGACY_MANIFEST_URL", self.base + "/broken.bin"):
+            self.assertEqual(fetch_manifest()["version"], NEW)
+        with patch.object(update, "MANIFEST_URL", self.base + "/broken.bin"), \
+             patch.object(update, "LEGACY_MANIFEST_URL", self.base + "/update.json"):
+            self.assertEqual(fetch_manifest()["version"], NEW)
 
     def test_fetch_manifest_http_error(self):
         _Handler.status = 500

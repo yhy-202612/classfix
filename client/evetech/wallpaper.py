@@ -1,0 +1,172 @@
+"""Launch supported Windows wallpaper hosts and export the bundled Aurora scene."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import psutil
+
+LIVELY_SITE = "https://www.rocksdanister.com/lively/"
+BING_SITE = "https://www.microsoft.com/zh-cn/download/details.aspx?id=101202"
+WINDOWS_BACKGROUND = "ms-settings:personalization-background"
+LIVELY_UNINSTALL_KEY = (
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E3E43E1B-DEC8-44BF-84A6-243DBA3F2CB1}_is1"
+)
+FILES = ("index.html", "aurora.js", "emission.js", "stars.webp",
+         "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg", "README.md")
+
+
+class WallpaperError(Exception):
+    """An actionable wallpaper error."""
+
+
+def aurora_source():
+    base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+    source = base / "wallpapers" / "aurora-sky"
+    if any(not (source / name).is_file() for name in FILES):
+        raise WallpaperError("极光资源不完整。请重新解压 EveTech，或在源码仓库内运行。")
+    return source
+
+
+def export_aurora(destination):
+    source = aurora_source()
+    destination = Path(destination)
+    with tempfile.TemporaryDirectory(prefix="evetech-wallpaper-", dir=destination.parent) as staging:
+        archive = Path(staging) / "AuroraSky-Lively.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+            for name in FILES:
+                package.write(source / name, name)
+        archive.replace(destination)
+
+
+def _windows_user_data():
+    if sys.platform != "win32" or not os.environ.get("LOCALAPPDATA"):
+        raise WallpaperError("桌面壁纸需在已登录的 Windows 会话中应用。")
+    return Path(os.environ["LOCALAPPDATA"])
+
+
+def lively_executable(local):
+    import winreg
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, LIVELY_UNINSTALL_KEY, 0, winreg.KEY_READ | view) as key:
+                    root = Path(winreg.QueryValueEx(key, "InstallLocation")[0])
+            except (OSError, TypeError):
+                continue
+            exe = root / "Lively.exe"
+            if exe.is_absolute() and exe.is_file():
+                return exe
+    parents = [local / "Programs"]
+    parents.extend(Path(os.environ[key]) for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+                   if os.environ.get(key))
+    return next((exe for root in parents if (exe := root / "Lively Wallpaper" / "Lively.exe").is_file()), None)
+
+
+def _read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def lively_library(data):
+    settings = _read_json(data / "Settings.json")
+    configured = settings.get("WallpaperDir") if isinstance(settings, dict) else None
+    library = Path(configured) if isinstance(configured, str) else None
+    return (library if library and library.is_absolute() else data / "Library") / "wallpapers"
+
+
+def install_aurora(library):
+    source = aurora_source()
+    # Each shipped revision has its own folder so Lively can keep a running
+    # wallpaper and the user can keep library presets attached to it.
+    digest = hashlib.sha256()
+    for name in FILES:
+        digest.update((source / name).read_bytes())
+    library.mkdir(parents=True, exist_ok=True)
+    destination = library / ("EveTech-AuroraSky-" + digest.hexdigest()[:12])
+    if destination.is_dir():
+        if all((destination / name).is_file() for name in FILES):
+            return destination
+        raise WallpaperError("Lively 壁纸库中的极光资源不完整。可使用导出的 ZIP 重新导入。")
+    with tempfile.TemporaryDirectory(prefix="evetech-wallpaper-", dir=library.parent) as staging:
+        copied = Path(staging) / "aurora"
+        copied.mkdir()
+        for name in FILES:
+            shutil.copyfile(source / name, copied / name)
+        try:
+            copied.rename(destination)
+        except FileExistsError:
+            if not all((destination / name).is_file() for name in FILES):
+                raise
+    return destination
+
+
+def _launch(exe, *arguments):
+    subprocess.Popen([str(exe), *map(str, arguments)], cwd=exe.parent,
+                     creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def _lively_host():
+    local = _windows_user_data()
+    exe = lively_executable(local)
+    if not exe:
+        raise WallpaperError("未找到 Lively 桌面安装版。可从官网下载，或导出 ZIP 后在商店版的壁纸库导入。")
+    return exe, local / "Lively Wallpaper"
+
+
+def apply_aurora():
+    exe, data = _lively_host()
+    destination = install_aurora(lively_library(data))
+    _launch(exe, "setwp", "--file", destination)
+    for _ in range(24):
+        layout = _read_json(data / "WallpaperLayout.json")
+        if isinstance(layout, list):
+            for record in layout:
+                info_path = record.get("LivelyInfoPath") if isinstance(record, dict) else None
+                if isinstance(info_path, str) and Path(info_path) == destination:
+                    return "Lively 已选用极光天幕。"
+        time.sleep(.5)
+    return "已向 Lively 发送应用指令。若桌面没变化，可在 Lively 壁纸库选择极光天幕。"
+
+
+def open_lively():
+    exe, _data = _lively_host()
+    _launch(exe, "app", "--showApp", "true")
+    return "已请求打开 Lively。可在其中暂停极光或切换壁纸。"
+
+
+def launch_bing():
+    local = _windows_user_data()
+    if any((p.info.get("name") or "").casefold() == "bingwallpaperapp.exe"
+           for p in psutil.process_iter(["name"])):
+        return "Bing 壁纸已在运行。"
+    exe = local / "Microsoft" / "BingWallpaperApp" / "BingWallpaperApp.exe"
+    if exe.is_file():
+        _launch(exe)
+        return "已启动 Bing 壁纸。每日图片由微软应用更新。"
+
+    # Resolve the actual Start-menu app ID for the Microsoft Store edition.
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-StartApps | Where-Object { $_.AppID -like 'Microsoft.BingWallpaper_8wekyb3d8bbwe!*' } | "
+             "Select-Object -First 1 -ExpandProperty AppID"],
+            capture_output=True, text=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired as error:
+        raise WallpaperError("查找微软商店版 Bing 壁纸超时。可稍后重试，或从开始菜单启动。") from error
+    app_id = result.stdout.strip()
+    if re.fullmatch(r"Microsoft\.BingWallpaper_8wekyb3d8bbwe![A-Za-z0-9._-]+", app_id, re.IGNORECASE):
+        os.startfile("shell:AppsFolder\\" + app_id)
+        return "已请求启动微软商店版 Bing 壁纸。"
+    raise WallpaperError("未找到 Bing 壁纸。可从微软官网下载，或在 Windows 背景设置里启用 Windows 聚焦。")

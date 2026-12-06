@@ -1,4 +1,4 @@
-# EveTech 1.8.18
+# EveTech 1.8.19
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -96,6 +96,12 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 - Choose a downloaded Ollama model in EveTech AI settings, or use **Configure DeepSeek…** to enter a session-only key. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
 - **Show the touch keyboard when editing text** works independently. It follows writable text fields that expose UI Automation or a native Windows caret, including in other applications. Moving focus to a button, read-only field, or another non-editable area hides it. If the touch keyboard does not open, EveTech tries the Windows On-Screen Keyboard. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
 
+### 桌面壁纸
+
+在「设置 → 桌面壁纸」选择「应用极光」，由已安装的 Lively 桌面版播放随包提供的极光 2.3。若使用 Lively 的微软商店版，可导出 ZIP 后拖进壁纸库。要在放映时暂停渲染，可在 Lively 的性能设置里选择全屏时暂停。
+
+「启动 Bing 壁纸」会打开已安装的微软 Bing 壁纸应用，由该应用更新每日图片。可选在 EveTech 随 Windows 登录时启动它。也可从同一页面打开 Windows 的背景设置并启用 Windows 聚焦。
+
 ## 构建 EXE
 
 在 Windows 的源码目录运行以下命令。脚本生成 PyInstaller **目录式**应用，`dist\EveTech\EveTech.exe` 与同级 `_internal` 需一起使用。
@@ -121,7 +127,7 @@ To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGo
   --source dist\EveTech --output release --notes release-notes.md
 ```
 
-`tools\release.py` 会把目录打成 `EveTech-<版本>-Windows-x64.zip`、计算 SHA256、生成 `update.json`（含版本、下载地址、SHA256、大小、更新说明）。把 zip 与 `update.json` 放到同一个公开目录即可；`update.json` 里的下载地址由 `--base-url` 决定，默认指向班级网站的站点目录。
+`tools\release.py` 会把目录打成 `EveTech-<版本>-Windows-x64.zip`、计算 SHA256 并生成 `update.json`。GitHub 发布时，将 ZIP 和清单都上传到标记为最新的 EveTech Release，使用 `--base-url` 指定该版本的 GitHub 下载目录。旧官网的清单继续作为 GitHub 访问失败时的备用通道。
 
 用户侧的三种升级方式：
 
@@ -177,6 +183,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.19
+
+- 在设置中添加极光天幕 2.3、Lively 壁纸导出、Bing 壁纸启动和 Windows 聚焦入口。
+- 启动时的自动更新检查优先读取 EveTech 的 GitHub 发布清单。
 
 ### 1.8.18
 

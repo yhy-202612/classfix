@@ -23,7 +23,8 @@ from pathlib import Path
 from . import VERSION
 from . import delta
 
-MANIFEST_URL = "https://aiclass.openplays.cn/classfix/update.json"
+MANIFEST_URL = "https://github.com/yhy-202612/classfix/releases/latest/download/update.json"
+LEGACY_MANIFEST_URL = "https://aiclass.openplays.cn/classfix/update.json"
 MANIFEST_TIMEOUT = 6
 DOWNLOAD_TIMEOUT = 30
 CHUNK = 1 << 16
@@ -129,7 +130,16 @@ def parse_manifest(raw, current_version=None):
 
 def fetch_manifest(url=None, timeout=MANIFEST_TIMEOUT, opener=None):
     """读取线上清单。任何网络异常都抛 UpdateError，由调用方决定是否提示。"""
-    url = check_url(url or MANIFEST_URL)
+    if url is not None:
+        return _fetch_manifest(url, timeout, opener)
+    try:
+        return _fetch_manifest(MANIFEST_URL, timeout, opener)
+    except UpdateError:
+        return _fetch_manifest(LEGACY_MANIFEST_URL, timeout, opener)
+
+
+def _fetch_manifest(url, timeout, opener):
+    url = check_url(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
     open_method = (opener or urllib.request.urlopen)
     try:

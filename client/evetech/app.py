@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from . import VERSION
 from . import cloud
+from .wallpaper import launch_bing
 from .ai import AIConfig, AIError, validate_config
 from .audio import inspect_audio
 from .desktop_goose import DesktopGoose, original_goose_available
@@ -452,6 +453,13 @@ def main():
     background = "--background" in sys.argv
     if not background:
         window.show()
+    elif window.settings_values.get("wallpaper_bing_at_login") == "1":
+        def start_bing():
+            if window.settings_values.get("wallpaper_bing_at_login") == "1":
+                run_job(launch_bing, preferences.wallpaper_status.setText,
+                        lambda _name: preferences.wallpaper_status.setText("登录时未能启动 Bing 壁纸。"))
+
+        QTimer.singleShot(7500, start_bing)
     if window.settings_values.get("monitor_enabled", "1") != "0":
         window.watcher.start()
     if desktop_goose.active():
