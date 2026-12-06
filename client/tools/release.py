@@ -81,7 +81,7 @@ def main(argv=None):
     if args.version != VERSION:
         print("提示：清单版本 %s 与源码 VERSION %s 不一致，包内元数据仍写 %s。" % (args.version, VERSION, VERSION))
     notes = read_notes(args.notes)
-    write_meta(source, "\n".join(notes))
+    write_meta(source, "\n".join(notes), preserve_runtime=True)
     archive = output / ("EveTech-%s-Windows-x64.zip" % args.version)
     if archive.exists():
         archive.unlink()

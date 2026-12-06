@@ -32,16 +32,21 @@ def runtime_fingerprint():
     }
 
 
-def write_meta(directory, notes=""):
+def write_meta(directory, notes="", *, preserve_runtime=False):
     directory = Path(directory)
+    target = directory / PACKAGE_META
+    runtime = runtime_fingerprint()
+    if preserve_runtime and target.is_file():
+        previous = json.loads(target.read_text(encoding="utf-8"))
+        if isinstance(previous.get("runtime"), dict):
+            runtime = previous["runtime"]
     payload = {
         "version": VERSION,
         "built": datetime.now().isoformat(timespec="seconds"),
         "ffprobe": (directory / "tools" / "ffprobe.exe").is_file(),
-        "runtime": runtime_fingerprint(),
+        "runtime": runtime,
         "notes": notes,
     }
-    target = directory / PACKAGE_META
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return target
 
