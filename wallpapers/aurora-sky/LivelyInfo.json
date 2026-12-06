@@ -1,7 +1,7 @@
 {
   "AppVersion": "2.0.0.0",
-  "Title": "Aurora Sky · 极光天幕",
-  "Desc": "青绿极光和紫色远光在银河前实时流动。最高 4K，目标 30 FPS。",
+  "Title": "Aurora Sky 2.0 · 极光天幕",
+  "Desc": "四道光幕在银河前独立卷曲，细光丝与亮区沿光幕流动。最高 4K，目标 30 FPS。",
   "Type": 1,
   "FileName": "index.html",
   "Thumbnail": "thumbnail.jpg",
