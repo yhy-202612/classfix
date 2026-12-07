@@ -65,8 +65,13 @@ namespace ClassroomGoose
                 for (int i = 0; i < 6; i++) conversation.Remember("Another topic " + i, "Reply " + i);
                 var historyAfterRestart = new GooseConversation(history);
                 var messages = historyAfterRestart.Messages("海王星的环叫什么？", canSearch: true);
-                Check(messages[0].content.Contains("You are a goose") &&
-                      messages[0].content.Contains("For academic questions, explain in detail"), "goose identity and reply depth");
+                string prompt = messages[0].content;
+                Check(prompt.Contains("You are a goose") && prompt.Contains("answer with that character alone") &&
+                      prompt.Contains("show every necessary step") && prompt.Contains("reply with exactly why") &&
+                      prompt.Contains("Once the task is clear, write"), "goose identity and response rules");
+                string localPrompt = historyAfterRestart.Messages("写篇作文")[0].content;
+                Check(prompt.StartsWith(localPrompt, StringComparison.Ordinal) && !localPrompt.Contains("Use web search"),
+                      "Ollama shares the reply rules without web search");
                 Check(messages[1].content == "海王星的环是什么样的？" && messages[2].role == "assistant" &&
                       messages[2].content == "海王星有几道暗而窄的环。", "older relevant exchange is restored");
                 Check(messages[3].content == "Another topic 0" && messages[14].content == "Reply 5" &&
