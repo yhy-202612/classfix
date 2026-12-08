@@ -1,9 +1,8 @@
 import ctypes
-import sys
 import unittest
 from unittest.mock import patch
 
-from evetech.powerpoint_errors import read_powerpoint_media_errors
+from evetech.powerpoint_errors import read_powerpoint_errors
 
 
 class PowerPointMediaErrorTest(unittest.TestCase):
@@ -11,24 +10,33 @@ class PowerPointMediaErrorTest(unittest.TestCase):
         message = "PowerPoint 无法播放媒体。\n可能缺少所需的编解码器。"
         english = "Cannot play media."
         with patch("evetech.powerpoint_errors._native_dialogs",
-                   return_value=[("Microsoft PowerPoint", message, "确定"),
-                                 ("Microsoft PowerPoint", english, "OK"), ("", message)]) as read:
-            self.assertEqual(read_powerpoint_media_errors(110), (message, english))
-        read.assert_called_once_with(110)
+                   return_value=[(1, 10, "Microsoft PowerPoint", [message]),
+                                 (2, 10, "Microsoft PowerPoint", [english])]):
+            errors = read_powerpoint_errors()
+        self.assertEqual(tuple(item.text for item in errors), (message, english))
+        self.assertTrue(all(item.media for item in errors))
 
-    def test_never_uses_unrelated_open_errors_or_merely_media_labels(self):
+    def test_records_open_save_print_and_unknown_text_but_not_ordinary_prompts(self):
         with patch("evetech.powerpoint_errors._native_dialogs",
-                   return_value=[("插入视频", "无法打开此演示文稿。", "视频文件", "取消"),
-                                 ("Microsoft PowerPoint", "正在播放媒体。"),
-                                 ("Microsoft PowerPoint", "You are in Protected View.")]):
-            self.assertEqual(read_powerpoint_media_errors(), ())
+                   return_value=[(1, 10, "插入视频", ["无法打开此演示文稿。", "视频文件"]),
+                                 (2, 10, "Microsoft PowerPoint", ["Cannot save the presentation."]),
+                                 (3, 10, "Microsoft PowerPoint", ["无法打印此文件。"]),
+                                 (4, 10, "Microsoft PowerPoint", ["出现了意外错误。", "0x80004005"]),
+                                 (5, 10, "Microsoft PowerPoint", ["是否保存更改？", "不保存则更改会丢失。"]),
+                                 (6, 10, "Microsoft PowerPoint", ["You are in Protected View."]),
+                                 (7, 10, "Microsoft PowerPoint", ["正在播放媒体。"])]):
+            errors = read_powerpoint_errors()
+        self.assertEqual([e.hwnd for e in errors], [1, 2, 3, 4])
+        self.assertFalse(any(e.media for e in errors))
+        self.assertIn("保存", errors[1].title)
+        self.assertIn("打印", errors[2].title)
+        self.assertEqual(errors[3].text, "出现了意外错误。\n0x80004005")
 
     def test_inaccessible_native_windows_have_no_evidence(self):
         with patch("evetech.powerpoint_errors._native_dialogs", side_effect=OSError(5, "Access denied")):
-            self.assertEqual(read_powerpoint_media_errors(19), ())
+            self.assertEqual(read_powerpoint_errors(), ())
 
-    @unittest.skipUnless(sys.platform == "win32", "Win32 callbacks are only available on Windows")
-    def test_native_scan_only_reads_visible_labels_in_the_expected_powerpoint_process(self):
+    def test_native_scan_only_reads_visible_labels_in_powerpoint_processes(self):
         labels_read = []
         # HWND 10 is the slide show, 20 its process's modal dialog, 30 a
         # second PowerPoint process and 40 another application altogether.
@@ -75,12 +83,15 @@ class PowerPointMediaErrorTest(unittest.TestCase):
                 copied._obj.value = len(message)
                 return 1
 
-        with patch("evetech.powerpoint_errors._user32", return_value=FakeUser32()), \
+        with patch("evetech.powerpoint_errors.sys.platform", "win32"), \
+                patch("evetech.powerpoint_errors._WINDOW_CALLBACK", lambda callback: callback), \
+                patch("evetech.powerpoint_errors._user32", return_value=FakeUser32()), \
                 patch("evetech.powerpoint_errors.monotonic", return_value=1.0), \
                 patch("evetech.powerpoint_errors._process_basename", side_effect={
                     1: "POWERPNT.EXE", 2: "POWERPNT.EXE", 3: "EXPLORER.EXE",
                 }.__getitem__):
-            self.assertEqual(read_powerpoint_media_errors(10), (message,))
+            self.assertEqual([(e.hwnd, e.pid, e.text) for e in read_powerpoint_errors()],
+                             [(20, 1, message), (30, 2, "Cannot play audio.")])
         self.assertEqual(len(labels_read), 1)
         handle, command, timeout = labels_read[0]
         self.assertEqual((handle, command), (21, 0x000D))

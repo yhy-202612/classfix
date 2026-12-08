@@ -7,7 +7,7 @@ from time import monotonic, time
 from PySide6.QtCore import (QObject, QEasingCurve, QPropertyAnimation, QRect, QRectF, QTimer,
                             Qt, Signal, QVariantAnimation)
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QStyle, QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from ..audio import read_system_volume, set_system_mute, set_system_volume
@@ -173,6 +173,14 @@ class FormatPopup(TimedPopup):
         self.title = self.heading()
         self.detail = self.description()
         self.powerpoint_error = self.description()
+        # The actual message can run to several paragraphs. Keep its line
+        # breaks and let the user scroll without activating the popup.
+        self.original = QScrollArea()
+        self.original.setWidgetResizable(True)
+        self.original.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.original.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.original.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.original.setWidget(self.powerpoint_error)
         close = QPushButton("知道了")
         close.clicked.connect(self.close)
         row = QHBoxLayout()
@@ -181,8 +189,7 @@ class FormatPopup(TimedPopup):
         row.addWidget(close)
         layout.addWidget(self.title)
         layout.addWidget(self.detail)
-        layout.addWidget(self.powerpoint_error)
-        layout.addStretch()
+        layout.addWidget(self.original, 1)
         layout.addLayout(row)
 
     def notify_problem(self, problem, location=0):
@@ -191,7 +198,9 @@ class FormatPopup(TimedPopup):
         evidence = problem.detail or "未读取到本机检测详情"
         self.detail.setText(f"检测依据：{_abbreviate(evidence, 64)}")
         if problem.powerpoint_error:
-            self.powerpoint_error.setText(f"PowerPoint 报错：{_abbreviate(problem.powerpoint_error, 54)}")
+            self.setFixedHeight(240)
+            self.powerpoint_error.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            self.powerpoint_error.setText("PowerPoint 报错原文\n" + problem.powerpoint_error)
         elif problem.api_error:
             self.powerpoint_error.setText(f"PowerPoint 放映接口返回 {problem.api_error}")
         else:

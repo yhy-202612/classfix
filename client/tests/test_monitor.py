@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from evetech.app import wire_monitor_popups
 from evetech.instance import SingleInstance
 from evetech.monitor import MediaProblem, PowerPointWatcher, inspect_presentation
+from evetech.powerpoint_errors import PowerPointError
 from evetech.pptx import Probe
 from evetech.startup import set_startup
 from PySide6.QtTest import QTest
@@ -143,12 +144,30 @@ class MonitorTest(unittest.TestCase):
         watcher, _ = self.watcher_for_state(3)
         received = []
         watcher.media_problem.connect(lambda problem, _location: received.append(problem))
-        with patch("evetech.monitor.read_powerpoint_media_errors", return_value=("无法播放媒体。",)):
-            watcher._report_powerpoint_errors(0)
-            watcher._report_powerpoint_errors(0)
+        errors = (PowerPointError(0, 55, "PowerPoint 媒体报错", "无法播放媒体。", "", True),)
+        watcher._report_media_errors(0, errors)
+        watcher._report_media_errors(0, errors)
         self.assertEqual(len(received), 1)
         self.assertEqual(received[0].slide, 0)
         self.assertEqual(received[0].powerpoint_error, "无法播放媒体。")
+
+    def test_non_media_dialog_reports_once_then_reports_again_after_close(self):
+        watcher, _ = self.watcher_for_state(3)
+        dialogs, popups, playback = [], [], []
+        watcher.dialog_error.connect(dialogs.append)
+        watcher.media_problem.connect(lambda problem, hwnd: popups.append((problem, hwnd)))
+        watcher.playback_failure.connect(playback.append)
+        error = PowerPointError(10, 55, "PowerPoint 保存或导出错误", "无法保存。\n磁盘错误。", "另存一份。")
+        watcher._report_dialog_errors((error, error))
+        watcher._report_dialog_errors((error,))
+        self.assertEqual(dialogs, [error])
+        self.assertEqual(len(popups), 1)
+        problem, hwnd = popups[0]
+        self.assertEqual((problem.slide, problem.powerpoint_error, hwnd), (0, error.text, 10))
+        watcher._report_dialog_errors(())
+        watcher._report_dialog_errors((error,))
+        self.assertEqual(dialogs, [error, error])
+        self.assertEqual(playback, [])
 
     def test_non_video_page_of_same_deck_never_triggers(self):
         watcher, powerpoint = self.watcher_for_state(3)

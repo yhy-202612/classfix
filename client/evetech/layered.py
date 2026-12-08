@@ -5,11 +5,11 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, time
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
-from .media_trace import PowerPointTarget, TraceResult, collect_trace
+from .media_trace import PowerPointTarget, TraceResult, collect_trace, powerpoint_target
 from .model import Check, Finding, Report
 from .ui.jobs import run_job
 from .windows_events import matching_wer, subscribe
@@ -89,6 +89,24 @@ class LayeredDiagnostics(QObject):
                   Check("media_dialog", "PowerPoint 原始报错", "problem" if problem.powerpoint_error else "unknown",
                         problem.powerpoint_error or "未读取到原始报错。")]
         report = Report("media_alert", title, checks)
+        self.persist(report, report, "pending", None)
+
+    @Slot(object)
+    def record_dialog_error(self, error):
+        at = time()
+        target = powerpoint_target(error.pid)
+        related = [event.detail for event in self.events if target and event.pid == target.pid
+                   and max(target.started, at - 10) <= event.at <= at]
+        checks = [
+            Check("office_dialog", "PowerPoint 原始报错", "problem", error.text),
+            Check("office_events", "Windows Application", "warning" if related else "unknown",
+                  " · ".join(dict.fromkeys(related)) if related else
+                  f"{self.log_state} 检出报错时未取得同进程的近期崩溃或无响应记录。"),
+        ]
+        finding = Finding(error.title, "已读取 PowerPoint 对话框原文。", error.action,
+                          "报错已确认 · 根因待核对", 1)
+        report = Report("office_dialog", error.title, checks, [finding],
+                        time=datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"))
         self.persist(report, report, "pending", None)
 
     @Slot(bool)

@@ -210,6 +210,7 @@ def create_window(directory=None):
     watcher.monitoring_changed.connect(diagnostics.set_monitoring)
     watcher.playback_failure.connect(diagnostics.handle_playback_failure)
     watcher.media_record.connect(diagnostics.record_media_problem)
+    watcher.dialog_error.connect(diagnostics.record_dialog_error)
 
     def runtime_changed(values):
         if values.get("media_etw") == "0":

@@ -16,7 +16,7 @@ from .flow import standard_video
 from .layered import PlaybackFailure
 from .media_trace import powerpoint_target
 from .model import Check
-from .powerpoint_errors import read_powerpoint_media_errors
+from .powerpoint_errors import read_powerpoint_errors
 from .pptx import find_ffprobe, probe_asset, read_deck
 from .ui.jobs import run_job
 
@@ -184,6 +184,7 @@ class PowerPointWatcher(QObject):
     monitoring_changed = Signal(bool)
     playback_failure = Signal(object)
     media_record = Signal(object)
+    dialog_error = Signal(object)
     slideshow_changed = Signal(bool)
 
     def __init__(self, ffprobe_setting, threshold=25, parent=None, interval=900):
@@ -201,6 +202,7 @@ class PowerPointWatcher(QObject):
         self._audio_snapshot = (None, None)
         self._volume_announced = set()
         self._visible_powerpoint_errors = set()
+        self._visible_dialog_errors = set()
         self._player_page = None
         self._player_states = {}
         self.show_location = 0
@@ -228,6 +230,7 @@ class PowerPointWatcher(QObject):
         self._low_volume_active = False
         self._volume_announced.clear()
         self._visible_powerpoint_errors.clear()
+        self._visible_dialog_errors.clear()
         self._player_states.clear()
         self._player_page = None
         self.show_location = 0
@@ -256,6 +259,10 @@ class PowerPointWatcher(QObject):
     def poll(self):
         if not self.enabled or sys.platform != "win32":
             return
+        # Read modal dialogs before asking COM. It can reject or delay calls
+        # while PowerPoint waits for a response to a dialog.
+        errors = read_powerpoint_errors()
+        self._report_dialog_errors(errors)
         try:
             from comtypes.client import GetActiveObject
             powerpoint = GetActiveObject("PowerPoint.Application", dynamic=True)
@@ -267,7 +274,7 @@ class PowerPointWatcher(QObject):
             self._volume_announced.clear()
             self._player_states.clear()
             self._player_page = None
-            self._report_powerpoint_errors(0)
+            self._report_media_errors(0, errors)
             return
         location = 0
         status = "正在监视 PowerPoint"
@@ -282,25 +289,41 @@ class PowerPointWatcher(QObject):
                 status = "PowerPoint 课件列表暂不可读"
         self.show_location = location
         self.status.emit(status)
-        self._report_powerpoint_errors(location)
+        self._report_media_errors(location, errors)
 
-    def _report_powerpoint_errors(self, location):
-        messages = read_powerpoint_media_errors(location)
-        for message in messages:
-            if message not in self._visible_powerpoint_errors:
-                name = Path(self._playback_key[0]).name if self._playback_key else ""
-                problem = MediaProblem(0, "PowerPoint 媒体报错", "检测到 PowerPoint 的媒体错误对话框。",
-                                       message, presentation=name)
-                self.media_problem.emit(problem, location)
-                if location and self._playback_key:
-                    # The text is from the slideshow process. Native dialogs
-                    # do not identify the slide that raised them.
-                    target = _process_for_show(location) if location else None
+    def _report_dialog_errors(self, errors):
+        current = set()
+        for error in errors:
+            if error.media or error in current:
+                continue
+            current.add(error)
+            if error not in self._visible_dialog_errors:
+                self.dialog_error.emit(error)
+                self.media_problem.emit(MediaProblem(0, error.title, "检测到 PowerPoint 报错对话框。",
+                                                     error.text), error.hwnd)
+        self._visible_dialog_errors = current
+
+    def _report_media_errors(self, location, errors):
+        visible = {error for error in errors if error.media}
+        new_errors = visible - self._visible_powerpoint_errors
+        if new_errors:
+            target = _process_for_show(location) if location and self._playback_key else None
+            for error in errors:
+                if error not in new_errors:
+                    continue
+                new_errors.remove(error)
+                # Native dialogs do not identify the page that raised them.
+                same_show = target is not None and target.pid == error.pid
+                name = Path(self._playback_key[0]).name if same_show else ""
+                detail = "检测到 PowerPoint 的媒体错误对话框。"
+                problem = MediaProblem(0, error.title, detail, error.text, presentation=name)
+                self.media_problem.emit(problem, location if same_show else error.hwnd)
+                if same_show:
                     self.playback_failure.emit(PlaybackFailure(
-                        time(), 0, problem.detail, target, powerpoint_error=message, presentation=name))
+                        time(), 0, detail, target, powerpoint_error=error.text, presentation=name))
                 else:
                     self.media_record.emit(problem)
-        self._visible_powerpoint_errors = set(messages)
+        self._visible_powerpoint_errors = visible
 
     def _queue_open_presentations(self, powerpoint):
         presentations = powerpoint.Presentations

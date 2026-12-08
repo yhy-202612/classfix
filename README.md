@@ -4,7 +4,7 @@
 
 - 官网/下载页：https://aiclass.openplays.cn/classfix/
 - EEO 风格测试页：https://aiclass.openplays.cn/classfix-eeo/
-- 客户端源码版本：**1.8.19**
+- 客户端源码版本：**1.8.20**
 - 官网下载清单版本：**1.6.3**
 
 ## 目录结构

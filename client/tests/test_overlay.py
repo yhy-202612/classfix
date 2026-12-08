@@ -38,7 +38,15 @@ class OverlayTest(unittest.TestCase):
         popup.notify_problem(self.problem(error="无法播放媒体 (0x80004005)"))
         self.assertEqual(popup.title.text(), "视频文件或链接缺失 第2页")
         self.assertIn("外部视频路径不存在", popup.detail.text())
-        self.assertEqual(popup.powerpoint_error.text(), "PowerPoint 报错：无法播放媒体 (0x80004005)")
+        self.assertEqual(popup.powerpoint_error.text(), "PowerPoint 报错原文\n无法播放媒体 (0x80004005)")
+
+    def test_long_native_error_keeps_all_lines_and_scrolls(self):
+        popup = self.popup(FormatPopup)
+        original = "\n".join("PowerPoint 报错详情第 %d 行。" % i for i in range(24))
+        popup.notify_problem(self.problem(error=original))
+        QTest.qWait(30)
+        self.assertTrue(popup.powerpoint_error.text().endswith(original))
+        self.assertGreater(popup.original.verticalScrollBar().maximum(), 0)
 
     def test_structured_alert_does_not_invent_page_or_error(self):
         popup = self.popup(FormatPopup)

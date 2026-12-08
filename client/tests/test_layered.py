@@ -10,6 +10,7 @@ from evetech.layered import LayeredDiagnostics, PlaybackFailure, playback_report
 from evetech.media_trace import PowerPointTarget, TraceResult, collect_trace, parse_trace
 from evetech.model import Check
 from evetech.monitor import MediaProblem
+from evetech.powerpoint_errors import PowerPointError
 from evetech.storage import Store
 from evetech.windows_events import OfficeEvent, matching_wer, parse_application_event
 
@@ -79,6 +80,23 @@ class EventAndTraceTests(unittest.TestCase):
 
 
 class DiagnosticFusionTests(unittest.TestCase):
+    def test_non_media_error_is_saved_with_literal_text_and_recovery_hint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory))
+            controller = LayeredDiagnostics(store.save, lambda: True)
+            original = "不能打开演示文稿。\nHRESULT 0x80004005"
+            error = PowerPointError(10, 888, "PowerPoint 打开错误", original, "用副本做打开测试。")
+            with patch("evetech.layered.time", return_value=STAMP.timestamp()), \
+                    patch("evetech.layered.powerpoint_target", return_value=PowerPointTarget(888, STAMP.timestamp()-60)):
+                controller.events.append(OfficeEvent(1000, STAMP.timestamp()-1, 555, module="other.dll"))
+                controller.events.append(OfficeEvent(1000, STAMP.timestamp()-2, 888, module="matching.dll"))
+                controller.record_dialog_error(error)
+            report = Store(Path(directory)).records(kind="office_dialog")[0].latest
+        self.assertEqual(report.checks[0].detail, original)
+        self.assertIn("matching.dll", report.checks[1].detail)
+        self.assertNotIn("other.dll", report.checks[1].detail)
+        self.assertEqual(report.findings[0].action, error.action)
+
     def test_popup_error_keeps_full_text_in_history_after_reopening_database(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(Path(directory))

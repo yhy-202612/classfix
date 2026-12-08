@@ -44,7 +44,7 @@ class SettingsPage(Page):
         background, content = panel()
         content.addWidget(label("后台监视", "heading"))
         content.addWidget(label("EveTech 常驻系统托盘。课件检测在后台完成，只有发现问题时才显示右下角提示。", "muted"))
-        self.monitor = QCheckBox("监视 PowerPoint 课件和放映中的视频")
+        self.monitor = QCheckBox("监视 PowerPoint 课件、报错和放映中的视频")
         self.monitor.setChecked(settings.get("monitor_enabled", "1") != "0")
         self.media_etw = QCheckBox("播放出现异常时短时追踪（ETW，最长 8 秒）")
         self.media_etw.setChecked(settings.get("media_etw", "1") != "0")
