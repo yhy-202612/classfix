@@ -2,6 +2,7 @@
 
 import ctypes
 import sys
+import threading
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -211,6 +212,13 @@ class PowerPointWatcher(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(interval)
         self.timer.timeout.connect(self.poll)
+        # PowerPoint 报错读取是 EnumWindows 扫描（预算 80ms），放在 UI 线程会挤掉后面的
+        # 对话框；改为后台线程定时采样，主线程只读缓存。
+        self._errors_lock = threading.Lock()
+        self._errors_cache = []
+        self._scan_thread = None
+        self._scan_stop = None
+        self._powerpoint_active = False
         if sys.platform == "win32":
             try:
                 import comtypes
@@ -221,11 +229,13 @@ class PowerPointWatcher(QObject):
 
     def start(self):
         self.timer.start()
+        self._start_error_scan()
         self.monitoring_changed.emit(True)
         self.poll()
 
     def stop(self):
         self.timer.stop()
+        self._stop_error_scan()
         self._playback_key = None
         self._low_volume_active = False
         self._volume_announced.clear()
@@ -256,17 +266,50 @@ class PowerPointWatcher(QObject):
             self.slideshow_active = active
             self.slideshow_changed.emit(active)
 
+    def _start_error_scan(self):
+        if self._scan_thread is not None:
+            return
+        self._scan_stop = threading.Event()
+        self._scan_thread = threading.Thread(target=self._scan_errors,
+                                             name="EveTech PowerPoint errors", daemon=True)
+        self._scan_thread.start()
+
+    def _stop_error_scan(self):
+        if self._scan_stop is not None:
+            self._scan_stop.set()
+        self._scan_thread = None
+        self._scan_stop = None
+
+    def _scan_errors(self):
+        stop = self._scan_stop
+        if stop is None:
+            return
+        while not stop.is_set():
+            try:
+                errors = read_powerpoint_errors()
+            except Exception:
+                errors = []
+            with self._errors_lock:
+                self._errors_cache = list(errors)
+            # PowerPoint 没运行时没必要 0.9 秒扫一次，降到 3 秒。
+            stop.wait(0.9 if self._powerpoint_active else 3.0)
+
+    def _current_errors(self):
+        with self._errors_lock:
+            return list(self._errors_cache)
+
     def poll(self):
         if not self.enabled or sys.platform != "win32":
             return
         # Read modal dialogs before asking COM. It can reject or delay calls
         # while PowerPoint waits for a response to a dialog.
-        errors = read_powerpoint_errors()
+        errors = self._current_errors()
         self._report_dialog_errors(errors)
         try:
             from comtypes.client import GetActiveObject
             powerpoint = GetActiveObject("PowerPoint.Application", dynamic=True)
         except Exception:
+            self._powerpoint_active = False
             self.status.emit("等待 PowerPoint")
             self.show_location = 0
             self._set_slideshow(False)
@@ -276,6 +319,7 @@ class PowerPointWatcher(QObject):
             self._player_page = None
             self._report_media_errors(0, errors)
             return
+        self._powerpoint_active = True
         location = 0
         status = "正在监视 PowerPoint"
         try:

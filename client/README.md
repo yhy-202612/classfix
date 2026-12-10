@@ -14,7 +14,7 @@
 
 ## 从源码运行
 
-在 Windows 10 22H2 或 Windows 11 使用 x64 Python 3.11–3.13。当前版本以 Windows 11 x64 / Python 3.13 验证。打开 PowerShell，切换到包含 `main.py` 的源码目录：
+在 Windows 10 22H2 或 Windows 11 x64 上使用 x64 Python 3.11–3.13（1.8.21 起只支持 Windows 10 22H2 / Windows 11）。1.8.21 在 Windows 10 22H2 x64 / Python 3.12.14 上构建与验证。打开 PowerShell，切换到包含 `main.py` 的源码目录：
 
 ```powershell
 py -3.13 -m venv .venv
@@ -184,6 +184,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.8.21
+
+- 视频探测换回静态 FFprobe：只依赖系统 DLL，不再需要 VC++ 运行库；安装包从 108 MB 回到约 74 MB。
+- 覆盖更新会清理旧版本残留的运行时文件（python312/313、libssl/libcrypto、api-ms-win-* 垫片），升级后目录与干净安装一致。
+- PowerPoint 报错读取移到后台线程，主线程轮询不再被窗口扫描占用；PowerPoint 未运行时扫描间隔降到 3 秒。
 
 ### 1.8.20
 

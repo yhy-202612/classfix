@@ -303,9 +303,18 @@ def probe_file(path, ffprobe, *, background=False):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if background:
         flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    # FFprobe 可能是动态 FFmpeg 构建：ffprobe.exe 同目录带一堆 av*.dll，并依赖 MSVC 运行库。
+    # 显式把 tools 目录和 _internal 放进子进程 PATH，目标机器即使没装 VC++ 2015-2022
+    # Redistributable，只要 tools 里有同版本 CRT，也能从本地解析，不必依赖系统目录。
+    dll_dirs = [str(Path(ffprobe).resolve().parent)]
+    internal = Path(sys.executable).parent / "_internal"
+    if internal.is_dir():
+        dll_dirs.append(str(internal))
+    env = os.environ.copy()
+    env["PATH"] = ";".join(dll_dirs + ([env["PATH"]] if env.get("PATH") else []))
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=12,
-                                creationflags=flags)
+                                creationflags=flags, env=env)
         if result.returncode:
             return Probe("failed", f"FFprobe 未能识别该媒体（退出码 {result.returncode}）。可能不受探测器支持，或文件不完整。")
         data = json.loads(result.stdout)

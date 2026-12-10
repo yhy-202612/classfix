@@ -384,6 +384,43 @@ def updater_script(source, destination, script_path, log=None, exe_name=EXE_NAME
     return script_path
 
 
+# 旧版本专属、新版本已不再包含的运行时文件：覆盖式升级时清掉，避免 python312/python313 双份、
+# 旧 libssl/libcrypto 与大堆 api-ms-win-* 垫片长期残留（1.8.19 → 1.8.20 实测残留约 17MB）。
+_STALE_PATTERNS = (
+    re.compile(r"^_internal/python3\d*\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/pywin32_system32/pythoncom3\d*\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/pywin32_system32/pywintypes3\d*\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/libcrypto-3(-x64)?\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/libssl-3(-x64)?\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/api-ms-win-[^/]+\.dll$", re.IGNORECASE),
+    re.compile(r"^_internal/ucrtbase\.dll$", re.IGNORECASE),
+    # 1.8.20 的动态 FFmpeg 共享库；换回静态 ffprobe 后不再被加载。
+    re.compile(r"^tools/(avcodec|avdevice|avfilter|avformat|avutil|swresample|swscale)-\d+\.dll$", re.IGNORECASE),
+)
+
+
+def stale_deletes(inner, root):
+    """本机存在、新版本不再包含、且属于运行时专属文件的相对路径（用于覆盖更新清理）。"""
+    inner = Path(inner)
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    current = set()
+    for path in inner.rglob("*"):
+        if path.is_file():
+            current.add(path.relative_to(inner).as_posix())
+    stale = []
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if relative in current:
+            continue
+        if any(pattern.match(relative) for pattern in _STALE_PATTERNS):
+            stale.append(relative)
+    return sorted(stale)
+
+
 def stage(zip_path, package_version, root=None, deletes=None):
     """把发布包解到同级 .update 目录并写好替换脚本，返回 (新目录, 脚本路径)。"""
     root = Path(root or install_root())
@@ -395,6 +432,7 @@ def stage(zip_path, package_version, root=None, deletes=None):
     if inner is None:
         shutil.rmtree(staging, ignore_errors=True)
         raise UpdateError("发布包里没有找到 %s，无法完成更新。" % EXE_NAME)
+    deletes = sorted(set(deletes or []) | set(stale_deletes(inner, root)))
     script = script_directory(root) / ("EveTech-update-%s.bat" % re.sub(r"[^0-9A-Za-z._-]", "_", str(package_version)))
     updater_script(inner, root, script, deletes=deletes)
     return inner, script
