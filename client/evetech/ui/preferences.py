@@ -4,7 +4,7 @@ import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
                                QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
@@ -135,14 +135,14 @@ class SettingsPage(Page):
         self.goose_panel, content = panel()
         apply_goose_theme(self.goose_panel)
         content.addWidget(label("桌宠", "heading"))
-        self.goose_enabled = GlassSwitch("启用桌鹅")
+        self.goose_enabled = QCheckBox("启用桌鹅")
         self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")
-        self.goose_weekends = GlassSwitch("周末也按课程表外出")
+        self.goose_weekends = QCheckBox("周末也按课程表外出")
         self.goose_weekends.setChecked(settings.get("desktop_goose_weekends") == "1")
-        self.goose_debug = GlassSwitch("调试模式：忽略课程表")
+        self.goose_debug = QCheckBox("调试模式：忽略课程表")
         self.goose_debug.setChecked(settings.get("desktop_goose_debug_always_show") == "1")
         self.goose_debug.setToolTip("让桌鹅随时走动；PowerPoint 放映时会回窝休息。")
-        self.touch_keyboard = GlassSwitch("编辑文字时弹出触摸键盘")
+        self.touch_keyboard = QCheckBox("编辑文字时弹出触摸键盘")
         self.touch_keyboard.setChecked(settings.get("touch_keyboard_enabled") == "1")
         content.addWidget(self.goose_enabled)
         content.addWidget(self.goose_weekends)

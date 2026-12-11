@@ -67,9 +67,11 @@ namespace ClassroomGoose
                 var messages = historyAfterRestart.Messages("海王星的环叫什么？", canSearch: true);
                 string prompt = messages[0].content;
                 Check(prompt.Contains("EveTech 的桌面鹅") && prompt.Contains("一个字就够时只输出一个字") &&
-                      prompt.Contains("中文通常控制在 20 字以内") && prompt.Contains("乐乐 → 乐") &&
+                      prompt.Contains("一句能讲完就说一句") && prompt.Contains("「何意味」") &&
                       prompt.Contains("别跳步") && prompt.Contains("只输出 why") &&
                       prompt.Contains("要求清楚就按题目写正文"), "goose identity and response rules");
+                Check(prompt.Contains("平时只沿用语言风格偏好") && prompt.Contains("才引用旧内容") &&
+                      prompt.Contains("明确反驳并给理由") && prompt.Contains("像网络梗但拿不准时"), "conversation preferences");
                 string localPrompt = historyAfterRestart.Messages("写篇作文")[0].content;
                 Check(prompt.StartsWith(localPrompt, StringComparison.Ordinal) && !localPrompt.Contains("联网搜索"),
                       "Ollama shares the reply rules without web search");
