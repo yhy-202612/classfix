@@ -11,6 +11,21 @@ SYMPTOMS = {
     "silent": "有画面但没有声音",
 }
 RECOVERY = {"pending": "尚未验证", "restored": "已恢复", "failed": "仍有故障"}
+SEVERITY = {"high": "优先处理", "medium": "需要确认", "low": "参考建议"}
+SEVERITY_COLORS = {"high": "#c0392b", "medium": "#b26a00", "low": "#2f70c8"}
+
+
+def severity_of(priority):
+    """Map a finding priority to a colour-coded importance level."""
+    try:
+        priority = int(priority)
+    except (TypeError, ValueError):
+        return "low"
+    if priority <= 5:
+        return "high"
+    if priority <= 20:
+        return "medium"
+    return "low"
 
 
 @dataclass

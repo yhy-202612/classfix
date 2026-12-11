@@ -8,23 +8,23 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtWidgets import QMessageBox
 
-from evetech.ui.preferences import SettingsPage
+from evetech.ui.wallpaper import WallpaperPage
 
 from evetech import wallpaper
 
 
 class WallpaperTests(unittest.TestCase):
-    def test_settings_installs_and_retries_only_with_confirmation(self):
+    def test_wallpaper_page_installs_and_retries_only_with_confirmation(self):
         for accepted in (False, True):
             with self.subTest(accepted=accepted):
                 controls = SimpleNamespace(aurora_apply=Mock(), lively_open=Mock(), bing_open=Mock(),
                                            wallpaper_status=Mock())
                 operation = Mock(side_effect=[wallpaper.WallpaperDependencyMissing("lively"), "applied"])
                 decision = QMessageBox.StandardButton.Yes if accepted else QMessageBox.StandardButton.No
-                with (patch("evetech.ui.preferences.run_job", side_effect=lambda job, done, failed: done(job())),
-                      patch("evetech.ui.preferences.QMessageBox.question", return_value=decision) as confirm,
+                with (patch("evetech.ui.wallpaper.run_job", side_effect=lambda job, done, failed: done(job())),
+                      patch("evetech.ui.wallpaper.QMessageBox.question", return_value=decision) as confirm,
                       patch.object(wallpaper, "install_wallpaper_dependency") as install):
-                    SettingsPage.run_wallpaper(controls, operation)
+                    WallpaperPage.run_wallpaper(controls, operation)
                 confirm.assert_called_once()
                 controls.aurora_apply.setEnabled.assert_called_with(True)
                 self.assertEqual(operation.call_count, 2 if accepted else 1)
@@ -34,13 +34,13 @@ class WallpaperTests(unittest.TestCase):
                 else:
                     install.assert_not_called()
 
-    def test_settings_does_not_install_for_other_errors(self):
+    def test_wallpaper_page_does_not_install_for_other_errors(self):
         controls = SimpleNamespace(aurora_apply=Mock(), lively_open=Mock(), bing_open=Mock(), wallpaper_status=Mock())
         operation = Mock(side_effect=wallpaper.WallpaperError("asset unavailable"))
-        with (patch("evetech.ui.preferences.run_job", side_effect=lambda job, done, failed: done(job())),
-              patch("evetech.ui.preferences.QMessageBox.question") as confirm,
+        with (patch("evetech.ui.wallpaper.run_job", side_effect=lambda job, done, failed: done(job())),
+              patch("evetech.ui.wallpaper.QMessageBox.question") as confirm,
               patch.object(wallpaper, "install_wallpaper_dependency") as install):
-            SettingsPage.run_wallpaper(controls, operation)
+            WallpaperPage.run_wallpaper(controls, operation)
         confirm.assert_not_called()
         install.assert_not_called()
         controls.wallpaper_status.setText.assert_called_with("asset unavailable")

@@ -1,13 +1,18 @@
+import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QProgressBar
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QListWidget, QListWidgetItem,
+                               QProgressBar)
 
 from ..find import repair, reveal, search
 from ..flow import diagnose, questions
 from ..model import RECOVERY, SYMPTOMS
 from ..pptx import read_deck
+from ..recents import load_paths, remember_path
+from ..video_preview import PreviewError, prepare_player_file
 from .jobs import run_job
+from .player import VIDEO_FILTER, launch_player
 from .report import display_comparison, display_report
 from .video_library import VideoLibraryDialog
 from .widgets import button, clear, horizontal, label, panel
@@ -23,13 +28,16 @@ def shorten(text, limit=72):
 
 
 class VideoPage(Page):
-    def __init__(self, ffprobe, audio=None, persist=None, ai=None, open_setting=None):
+    def __init__(self, ffprobe, audio=None, persist=None, ai=None, open_setting=None,
+                 settings=None, save_values=None):
         super().__init__("PPT 视频诊断", "选一个症状，定位到具体视频，再检查播放所需条件。")
         self.ffprobe = ffprobe
         self.audio = audio
         self.persist = persist
         self.ai = ai
         self.open_setting = open_setting
+        self.values = settings if settings is not None else {}
+        self.save_values = save_values
         self.case = ""
         self.stage = 0
         self.deck_path = self.original_path = self.media = self.deck = None
@@ -98,19 +106,82 @@ class VideoPage(Page):
         render[self.stage]()
 
     def open_video_library(self, *, selected_deck=False):
-        dialog = VideoLibraryDialog(self, self.deck_path if selected_deck else None)
+        dialog = VideoLibraryDialog(self, self.deck_path if selected_deck else None,
+                                    on_deck=self.remember_pptx, on_open_player=self.play_video)
         try:
             dialog.exec()
         finally:
             dialog.deleteLater()
 
+    def recent(self, key):
+        return load_paths(self.values.get(key))
+
+    def store_recent(self, key, path):
+        if self.save_values is None:
+            return
+        value = remember_path(self.values.get(key), path)
+        if self.save_values({key: value}):
+            self.values[key] = value
+
+    def remember_pptx(self, path):
+        self.store_recent("recent_pptx_paths", str(path))
+
+    def remember_video(self, path):
+        self.store_recent("recent_video_paths", str(path))
+
+    def render_recent(self, widget, paths, empty_text):
+        widget.clear()
+        for raw in paths:
+            path = Path(raw)
+            item = QListWidgetItem(f"{path.name}  ·  {'可用' if path.is_file() else '已丢失'}")
+            item.setData(Qt.ItemDataRole.UserRole, raw)
+            item.setToolTip(raw)
+            widget.addItem(item)
+        if not paths:
+            item = QListWidgetItem(empty_text)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
+            widget.addItem(item)
+
     def render_cases(self):
-        box, content = panel()
-        content.addWidget(label("课件视频清单", "heading"))
-        content.addWidget(label("选择 PowerPoint 课件，按页查看并播放内嵌视频或本地链接。", "muted"))
+        row = horizontal(14)
+        finder, content = panel()
+        content.addWidget(label("课件视频查找", "heading"))
+        content.addWidget(label("选择 PowerPoint 课件，按页查看内嵌视频或本地链接。", "muted"))
         content.addWidget(button("检索课件视频", self.open_video_library, "primary", "video"),
                           alignment=Qt.AlignmentFlag.AlignLeft)
-        self.body.addWidget(box)
+        content.addWidget(label("最近查找的课件", "small"))
+        self.pptx_list = QListWidget()
+        self.pptx_list.setAccessibleName("最近查找的课件")
+        self.pptx_list.setMaximumHeight(118)
+        self.pptx_list.itemDoubleClicked.connect(self.open_recent_pptx)
+        content.addWidget(self.pptx_list)
+        row.addWidget(finder, 1)
+
+        player_box, content = panel()
+        content.addWidget(label("视频播放器", "heading"))
+        content.addWidget(label("默认用 EveTech 播放器（独立进程，可调倍速），也可自选程序打开。", "muted"))
+        self.video_mode = QComboBox()
+        self.video_mode.setAccessibleName("视频打开方式")
+        self.video_mode.addItem("EveTech 播放器（独立进程）", "native")
+        self.video_mode.addItem("Windows 默认程序", "default")
+        self.video_mode.addItem("选择其他程序…", "choose")
+        content.addWidget(self.video_mode)
+        actions = horizontal()
+        actions.addWidget(button("选择视频并播放…", self.choose_video, "primary"))
+        actions.addStretch(1)
+        content.addLayout(actions)
+        content.addWidget(label("最近播放的视频", "small"))
+        self.video_list = QListWidget()
+        self.video_list.setAccessibleName("最近播放的视频")
+        self.video_list.setMaximumHeight(118)
+        self.video_list.itemDoubleClicked.connect(self.play_recent_video)
+        content.addWidget(self.video_list)
+        self.video_status = label("", "muted")
+        content.addWidget(self.video_status)
+        row.addWidget(player_box, 1)
+        self.body.addLayout(row)
+        self.render_recent(self.pptx_list, self.recent("recent_pptx_paths"), "还没有查找记录。")
+        self.render_recent(self.video_list, self.recent("recent_video_paths"), "还没有播放记录。")
         for index, (key, symptom) in enumerate(SYMPTOMS.items()):
             box, content = panel()
             row = horizontal(14)
@@ -119,6 +190,61 @@ class VideoPage(Page):
             row.addWidget(button("开始", lambda _checked=False, case=key: self.begin(case), "link", "arrow"))
             content.addLayout(row)
             self.body.addWidget(box)
+
+    def open_recent_pptx(self, item):
+        path = item.data(Qt.ItemDataRole.UserRole)
+        if not path or not Path(path).is_file():
+            self.video_status.setText("这个课件已不在原位置，请重新选择。")
+            return
+        self.open_deck(path)
+
+    def open_deck(self, path):
+        self.deck_path = Path(path)
+        self.open_video_library(selected_deck=True)
+
+    def choose_video(self):
+        file, _ = QFileDialog.getOpenFileName(self, "选择视频文件", "", VIDEO_FILTER)
+        if file:
+            self.play_video(Path(file))
+
+    def play_recent_video(self, item):
+        path = item.data(Qt.ItemDataRole.UserRole)
+        if path:
+            self.play_video(Path(path))
+
+    def playback_rate(self):
+        return 1.0
+
+    def play_video(self, path):
+        path = Path(path)
+        if not path.is_file():
+            self.video_status.setText(f"找不到视频文件：{path.name}")
+            return False
+        self.remember_video(path)
+        self.render_recent(self.video_list, self.recent("recent_video_paths"), "还没有播放记录。")
+        mode = self.video_mode.currentData()
+        try:
+            if mode == "native":
+                launch_player(path, self.playback_rate())
+                self.video_status.setText(f"已用 EveTech 播放器打开：{path.name}")
+            elif mode == "default":
+                os.startfile(str(path))
+                self.video_status.setText(f"已用系统默认程序打开：{path.name}")
+            else:
+                self.open_with(path)
+                self.video_status.setText(f"已打开「选择打开方式」：{path.name}")
+        except OSError as error:
+            self.video_status.setText(f"无法打开视频：{error}")
+            return False
+        return True
+
+    def open_with(self, path):
+        if os.name == "nt":
+            os.startfile(str(path), "openas")
+        else:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def render_files(self):
         box, content = panel()
@@ -166,6 +292,8 @@ class VideoPage(Page):
         self.busy = True
         self.error = ""
         path = self.deck_path
+        if path:
+            self.remember_pptx(path)
         self.render()
         if self.case == "open":
             self.run_diagnosis()
@@ -208,7 +336,7 @@ class VideoPage(Page):
             self.media = choices.currentData()
             choices.currentIndexChanged.connect(lambda _: self.select_media(choices.currentData()))
             content.addWidget(label("按 PowerPoint 实际放映顺序显示页码，每一条后标注本机检测结果。", "small"))
-            content.addWidget(button("查看视频清单并播放", lambda: self.open_video_library(selected_deck=True), "link"),
+            content.addWidget(button("打开课件视频查找", lambda: self.open_video_library(selected_deck=True), "link"),
                               alignment=Qt.AlignmentFlag.AlignLeft)
         else:
             self.media = None

@@ -26,7 +26,7 @@ def open_settings(parent, target):
 
 class DevicePage(Page):
     def __init__(self, title, description, operation, links, persist=None, ai=None, verification=False,
-                 actions=()):
+                 actions=(), sound_test=False):
         super().__init__(title, description)
         self.operation = operation
         self.links = links
@@ -34,6 +34,7 @@ class DevicePage(Page):
         self.ai = ai
         self.verification = verification
         self.actions = actions
+        self.sound_test = sound_test
         self.busy = False
         self.initial = self.latest = None
         self.record_id = None
@@ -85,6 +86,15 @@ class DevicePage(Page):
             self.expanded.add(key)
         self.render()
 
+    def open_sound_test(self):
+        from .sound_test import SoundTestDialog
+
+        dialog = SoundTestDialog(self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
     def render(self):
         clear(self.body)
         card, content = panel()
@@ -104,6 +114,8 @@ class DevicePage(Page):
             if self.busy:
                 entry.setEnabled(False)
             row.addWidget(entry)
+        if self.sound_test:
+            row.addWidget(button("声音测试…", self.open_sound_test))
         row.addStretch()
         content.addLayout(row)
         if self.error:

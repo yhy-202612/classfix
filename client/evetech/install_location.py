@@ -7,6 +7,7 @@ import shutil
 import stat
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from . import VERSION
@@ -29,7 +30,7 @@ def installation_offer():
     """Return (source, destination) only for a normal packaged Windows launch."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return None
-    if "--background" in sys.argv or "--smoke-test" in sys.argv:
+    if "--background" in sys.argv or "--smoke-test" in sys.argv or "--play-video" in sys.argv:
         return None
     executable = Path(sys.executable)
     if executable.name.casefold() != EXE_NAME.casefold():
@@ -120,6 +121,36 @@ def install_package(source, destination):
             raise FileExistsError(f"目标已有文件或安装，不会覆盖：{destination}")
         staged.rename(destination)
     return destination / EXE_NAME
+
+
+def installed_version(directory):
+    """Version written by a previous EveTech install, or None when unreadable."""
+    meta = Path(directory) / PACKAGE_META
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8"))
+        version = str(data.get("version") or "")
+    except (OSError, ValueError, TypeError):
+        return None
+    return version or None
+
+
+def replace_installation(source, destination):
+    """Replace an existing install, keeping the old program as a sibling backup."""
+    destination = Path(destination)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    previous = installed_version(destination) or "old"
+    backup = destination.with_name(f"{destination.name}-backup-{previous}-{stamp}")
+    if backup.exists():
+        raise FileExistsError(str(backup))
+    destination.rename(backup)
+    try:
+        executable = install_package(source, destination)
+    except OSError:
+        if destination.exists():
+            shutil.rmtree(destination, ignore_errors=True)
+        backup.rename(destination)
+        raise
+    return executable, backup
 
 
 def start_installed(executable):

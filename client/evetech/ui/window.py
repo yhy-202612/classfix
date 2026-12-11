@@ -17,16 +17,26 @@ NAV = (
     ("video", "PPT 视频诊断"),
     ("audio", "声音诊断"),
     ("check", "课前巡检"),
+    ("ppt_track", "PPT 跟踪"),
+    ("goose", "桌鹅"),
+    ("wallpaper", "壁纸"),
+    ("account", "账号与积分"),
 )
 HEADER_ROUTES = {"settings", "modules", "home", "history"}
+# 左侧快捷入口可选模块，按此顺序显示。
 # 左侧快捷入口可选模块，按此顺序显示。
 MODULES = (
     ("aid", "故障急救", "按课堂症状快速进入对应检查。"),
     ("video", "PPT 视频诊断", "检查课件视频引用、编码，并可直接播放。"),
     ("audio", "声音诊断", "读取系统音量、输出设备与 PowerPoint 音量。"),
     ("check", "课前巡检", "检查声音、显示、网络和教学设备状态。"),
+    ("ppt_track", "PPT 跟踪", "汇总当前放映的课件与各模块对它的针对性操作。"),
+    ("goose", "桌鹅", "启用课堂桌鹅、触摸键盘，并管理安装与停步参数。"),
+    ("wallpaper", "壁纸", "应用极光天幕或 Bing 每日壁纸，缺少依赖时可安装。"),
+    ("account", "账号与积分", "登录账号、查看积分，并按用途启动云端 AI 诊断。"),
 )
-DEFAULT_RAIL_MODULES = tuple(key for key, _title, _description in MODULES)
+# 默认只把原来的四个诊断模块和 PPT 跟踪放进左侧；其余模块在模块列表里按需添加。
+DEFAULT_RAIL_MODULES = ("aid", "video", "audio", "check", "ppt_track")
 
 
 def module_titles(keys):

@@ -2,53 +2,39 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox,
-                               QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
 from .. import delta
 from ..ai import AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, evidence, ollama_base, ollama_models, validate_config
-from ..desktop_goose import (DEEPSEEK_MODEL, DEEPSEEK_URL, GOOSE_MOTION, goose_motion_value, helper_path,
-                             original_goose_available, resolve_goose_folder)
-from ..goose_install import GOOSE_PAGE, GooseInstallError, install_goose
 from ..pptx import find_ffprobe
 from ..startup import set_startup, startup_enabled
 from ..update import (UpdateError, download, fetch_manifest, install_root, last_update_failure,
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
-from .. import wallpaper
 from .glass import GlassComboBox, GlassNavigation, GlassSwitch
 from .jobs import run_job
-from .theme import THEMES, apply_goose_theme, apply_theme
+from .theme import THEMES, apply_theme
 from .theme_transition import ThemeTransition
 from .web_controls import load_settings_controls
 from .widgets import button, horizontal, label, panel
 from .window import Page
 
 
-def valid_phone(text):
-    text = str(text or "").strip()
-    return len(text) == 11 and text.isdigit() and text[0] == "1" and text[1] in "3456789"
-
-
 class SettingsPage(Page):
-    goose_install_progress = Signal(str, int, int)
-
-    def __init__(self, app, settings, save, location, on_runtime_changed=None, account=None,
-                 on_account_changed=None):
-        super().__init__("设置", "调整外观、课堂监视和桌鹅。")
+    def __init__(self, app, settings, save, location, on_runtime_changed=None,
+                 open_module=None):
+        super().__init__("设置", "调整外观、课堂监视、AI 服务与更新。")
         self.app = app
         self.values = settings
         self.save_values = save
         self.on_runtime_changed = on_runtime_changed
-        self.account = account if account is not None else cloud.Account.from_settings(settings)
-        # 登录态变化时通知外部（右上角账号栏要跟着刷新）
-        self.on_account_changed = on_account_changed or (lambda: None)
+        self.open_module = open_module or (lambda _key: None)
         self.theme_transition = None
         self.native_options = []
         background, content = panel()
@@ -144,73 +130,6 @@ class SettingsPage(Page):
         content.addLayout(row)
         self.body.addWidget(self.ai_panel)
 
-        self.goose_panel, content = panel()
-        apply_goose_theme(self.goose_panel)
-        content.addWidget(label("桌宠", "heading"))
-        self.goose_busy = False
-        self.goose_controls = QWidget()
-        controls = QVBoxLayout(self.goose_controls)
-        controls.setContentsMargins(0, 0, 0, 0)
-        self.goose_opacity = QGraphicsOpacityEffect(self.goose_controls)
-        self.goose_controls.setGraphicsEffect(self.goose_opacity)
-        self.goose_enabled = QCheckBox("启用桌鹅")
-        self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")
-        self.goose_weekends = QCheckBox("周末也按课程表外出")
-        self.goose_weekends.setChecked(settings.get("desktop_goose_weekends") == "1")
-        self.goose_debug = QCheckBox("调试模式：忽略课程表")
-        self.goose_debug.setChecked(settings.get("desktop_goose_debug_always_show") == "1")
-        self.goose_debug.setToolTip("让桌鹅随时走动；PowerPoint 放映时会回窝休息。")
-        self.touch_keyboard = QCheckBox("编辑文字时弹出触摸键盘")
-        self.touch_keyboard.setChecked(settings.get("touch_keyboard_enabled") == "1")
-        controls.addWidget(self.goose_enabled)
-        controls.addWidget(self.goose_weekends)
-        controls.addWidget(self.goose_debug)
-        controls.addWidget(self.touch_keyboard)
-        row = horizontal()
-        self.goose_folder = QLineEdit(settings.get("desktop_goose_folder", ""))
-        self.goose_folder.setReadOnly(True)
-        self.goose_folder.setPlaceholderText("解压后的 Desktop Goose v0.31 文件夹")
-        row.addWidget(self.goose_folder, 1)
-        self.goose_choose = button("选择文件夹…", self.choose_goose)
-        row.addWidget(self.goose_choose)
-        content.addLayout(row)
-        actions = horizontal()
-        self.goose_download = button("一键下载安装桌宠", self.download_goose, "primary")
-        self.goose_import = button("导入桌鹅 ZIP…", self.import_goose, "link")
-        actions.addWidget(self.goose_download)
-        actions.addWidget(self.goose_import)
-        content.addLayout(actions)
-        actions = horizontal()
-        actions.addWidget(button("官方下载页面", lambda: QDesktopServices.openUrl(QUrl(GOOSE_PAGE)), "link"))
-        actions.addStretch()
-        content.addLayout(actions)
-        actions = horizontal()
-        actions.addWidget(button("配置 DeepSeek…", self.use_deepseek, "link"))
-        actions.addStretch()
-        actions.addWidget(button("保存设置", self.save_goose))
-        controls.addLayout(actions)
-        self.goose_preview = QPushButton("预览桌鹅")
-        self.goose_preview.setToolTip("在当前显示器上显示桌鹅 30 秒，不受课程表限制。")
-        controls.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
-        controls.addWidget(self.goose_motion_panel(settings))
-        content.addWidget(self.goose_controls)
-        self.goose_progress = QProgressBar()
-        self.goose_progress.setAccessibleName("桌宠安装进度")
-        self.goose_progress.hide()
-        self.goose_install_progress.connect(self.paint_goose_progress, Qt.ConnectionType.QueuedConnection)
-        content.addWidget(self.goose_progress)
-        self.goose_availability = label("", "muted")
-        content.addWidget(self.goose_availability)
-        content.addWidget(label("启用时，Desktop Goose 会询问是否允许加载 EveTech 桌鹅模块。"
-                                "只在信任当前安装包时点「是」；不确定可点「否」。", "muted"))
-        self.goose_check_timer = QTimer(self)
-        self.goose_check_timer.setInterval(2000)
-        self.goose_check_timer.timeout.connect(self.refresh_goose_availability)
-        self.goose_status = label("问桌鹅会使用「AI 设置」里的 Ollama 模型或 DeepSeek 密钥。", "muted")
-        self.goose_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        content.addWidget(self.goose_status)
-        self.body.addWidget(self.goose_panel)
-
         appearance, content = panel(22, 13)
         heading = horizontal(8)
         heading.addWidget(label("外观与数据", "heading"), 1)
@@ -247,9 +166,6 @@ class SettingsPage(Page):
         self.appearance_status.hide()
         content.addWidget(self.appearance_status)
         self.body.insertWidget(0, appearance)
-        wallpaper_settings = self.wallpaper_panel(settings)
-        self.body.addWidget(wallpaper_settings)
-        self.body.addWidget(self.account_panel(self.account))
 
         self.pending = None
         self.progress = {"done": 0, "total": 0}
@@ -268,8 +184,7 @@ class SettingsPage(Page):
         lens = GlassNavigation(self.native_sections)
         section_widgets = (
             ("appearance", "外观", appearance), ("monitor", "后台监视", background),
-            ("goose", "桌鹅", self.goose_panel), ("ai", "AI 服务", self.ai_panel),
-            ("wallpaper", "壁纸", wallpaper_settings), ("updates", "更新", updates),
+            ("ai", "AI 服务", self.ai_panel), ("updates", "更新", updates),
         )
         self.section_widgets = {key: section for key, _, section in section_widgets}
         self.active_section = "appearance"
@@ -358,6 +273,9 @@ class SettingsPage(Page):
             at_controls = self.controls_ready and self.values.get("ui_material") != "classic"
             self.scroll_to(self.control_slot if at_controls and key == "appearance" else self.section_widgets[key])
             self.sync_controls()
+        elif key in ("goose", "wallpaper"):
+            # 旧版设置页里的「桌鹅 / 壁纸」入口现在打开对应模块。
+            self.open_module(key)
 
     def set_monitoring(self, enabled):
         values = {"monitor_enabled": "1" if enabled else "0"}
@@ -412,332 +330,6 @@ class SettingsPage(Page):
         index = install_root() / "examples" / "index.html"
         if not index.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(index))):
             QMessageBox.warning(self, "交互效果示例", "无法打开示例。请检查完整发布包的 examples 文件夹。")
-
-    def goose_motion_panel(self, settings):
-        block = QWidget()
-        content = QVBoxLayout(block)
-        content.setContentsMargins(0, 4, 0, 0)
-        content.addWidget(label("停步与驻足", "strong"))
-        self.goose_stock_stop = QCheckBox("使用 Desktop Goose 原版停步")
-        self.goose_stock_stop.setChecked(settings.get("desktop_goose_stock_stop") == "1")
-        content.addWidget(self.goose_stock_stop)
-        self.goose_motion = {}
-        for key, title in (
-            ("desktop_goose_brake_ms", "全速减速时长"),
-            ("desktop_goose_brake_falloff", "前段制动力"),
-            ("desktop_goose_rest_min_ms", "最短驻足"),
-            ("desktop_goose_rest_max_ms", "最长驻足"),
-        ):
-            _, _, minimum, maximum = GOOSE_MOTION[key]
-            control = QSpinBox() if key.endswith("falloff") else QDoubleSpinBox()
-            scale = 1 if key.endswith("falloff") else 1000
-            control.setRange(minimum // scale if scale == 1 else minimum / scale,
-                             maximum // scale if scale == 1 else maximum / scale)
-            value = goose_motion_value(settings, key)
-            control.setValue(value if scale == 1 else value / scale)
-            if scale == 1000:
-                control.setSingleStep(.1)
-                control.setSuffix(" 秒")
-            else:
-                control.setSuffix("%")
-                control.setSingleStep(5)
-                control.setToolTip("数值越大，速度在前半段掉得越快。调低会增加滑行距离。")
-            control.setAccessibleName(title)
-            control.setDisabled(self.goose_stock_stop.isChecked())
-            self.goose_stock_stop.toggled.connect(control.setDisabled)
-            row = horizontal(8)
-            row.addWidget(label(title), 1)
-            row.addWidget(control)
-            content.addLayout(row)
-            self.goose_motion[key] = (control, scale)
-        minimum, _ = self.goose_motion["desktop_goose_rest_min_ms"]
-        maximum, _ = self.goose_motion["desktop_goose_rest_max_ms"]
-        maximum.setMinimum(minimum.value())
-        minimum.valueChanged.connect(maximum.setMinimum)
-        actions = horizontal(8)
-        actions.addWidget(button("应用停步参数", self.save_goose_motion))
-        self.goose_motion_status = label("", "muted")
-        actions.addWidget(self.goose_motion_status, 1)
-        content.addLayout(actions)
-        return block
-
-    def goose_motion_values(self):
-        values = {key: str(round(control.value() * scale))
-                  for key, (control, scale) in self.goose_motion.items()}
-        values["desktop_goose_stock_stop"] = "1" if self.goose_stock_stop.isChecked() else "0"
-        return values
-
-    def save_goose_motion(self):
-        values = self.goose_motion_values()
-        if not self.save_values(values):
-            self.goose_motion_status.setText("保存失败，请检查本地数据目录。")
-            return
-        self.values.update(values)
-        if self.on_runtime_changed:
-            self.on_runtime_changed(values)
-        self.goose_motion_status.setText("已应用。")
-
-    def wallpaper_panel(self, settings):
-        block, content = panel()
-        content.addWidget(label("桌面壁纸", "heading"))
-        content.addWidget(label("极光天幕 2.3", "strong"))
-        content.addWidget(label("极光随 EveTech 提供，由 Lively 播放。可在 Lively 的性能设置里启用全屏暂停。", "muted"))
-        row = horizontal()
-        self.aurora_apply = button("应用极光", lambda: self.run_wallpaper(wallpaper.apply_aurora), "primary")
-        self.lively_open = button("打开 Lively", lambda: self.run_wallpaper(wallpaper.open_lively))
-        row.addWidget(self.aurora_apply)
-        row.addWidget(self.lively_open)
-        row.addWidget(button("导出壁纸 ZIP…", self.export_aurora))
-        row.addStretch()
-        content.addLayout(row)
-        content.addWidget(button("Lively 官网", lambda: QDesktopServices.openUrl(QUrl(wallpaper.LIVELY_SITE)), "link"),
-                          alignment=Qt.AlignmentFlag.AlignLeft)
-        content.addWidget(label("Bing 每日壁纸", "strong"))
-        content.addWidget(label("由微软的 Bing 壁纸应用每日更换。查看每日图片前，可先在 Lively 暂停动态壁纸。", "muted"))
-        row = horizontal()
-        self.bing_open = button("启动 Bing 壁纸", lambda: self.run_wallpaper(wallpaper.launch_bing))
-        row.addWidget(self.bing_open)
-        row.addWidget(button("微软官方下载", lambda: QDesktopServices.openUrl(QUrl(wallpaper.BING_SITE)), "link"))
-        row.addWidget(button("Windows 聚焦设置", self.open_background_settings, "link"))
-        row.addStretch()
-        content.addLayout(row)
-        self.bing_at_login = GlassSwitch("EveTech 随 Windows 启动时，同时启动 Bing 壁纸")
-        self.bing_at_login.setChecked(settings.get("wallpaper_bing_at_login") == "1")
-        content.addWidget(self.bing_at_login)
-        self.wallpaper_status = label("", "muted")
-        content.addWidget(self.wallpaper_status)
-        self.bing_at_login.toggled.connect(self.save_bing_startup)
-        return block
-
-    def run_wallpaper(self, operation):
-        buttons = (self.aurora_apply, self.lively_open, self.bing_open)
-        for widget in buttons:
-            widget.setEnabled(False)
-        self.wallpaper_status.setText("正在启动壁纸应用…")
-
-        def job(dependency=None):
-            try:
-                if dependency is not None:
-                    wallpaper.install_wallpaper_dependency(dependency.key)
-                return operation()
-            except wallpaper.WallpaperDependencyMissing as error:
-                if dependency is not None:
-                    return f"安装已结束，但仍无法找到 {error.name}。请检查安装结果后再重试。"
-                return error
-            except wallpaper.WallpaperError as error:
-                return str(error)
-            except OSError:
-                return "启动壁纸应用失败。请检查 Windows 登录会话和应用是否可用。"
-
-        def finished(text):
-            for widget in buttons:
-                widget.setEnabled(True)
-            self.wallpaper_status.setText(text)
-
-        def failed(_name):
-            finished("壁纸操作失败，请稍后重试。")
-
-        def checked(result):
-            if not isinstance(result, wallpaper.WallpaperDependencyMissing):
-                finished(result)
-                return
-            answer = QMessageBox.question(
-                self, "安装壁纸依赖",
-                f"未找到 {result.name}。是否通过 Windows 程序包管理器（WinGet）下载并安装？\n\n"
-                "请按安装器提示操作。安装完成后，EveTech 会再次尝试启用壁纸。",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                finished(f"已取消安装 {result.name}。也可使用面板上的官方下载链接。")
-                return
-            self.wallpaper_status.setText(f"正在下载并安装 {result.name}，请留意安装器窗口…")
-            run_job(lambda: job(result), finished, failed)
-
-        run_job(job, checked, failed)
-
-    def export_aurora(self):
-        path, _filter = QFileDialog.getSaveFileName(self, "导出极光壁纸", "AuroraSky-Lively.zip", "ZIP 文件 (*.zip)")
-        if not path:
-            return
-        try:
-            wallpaper.export_aurora(path)
-        except wallpaper.WallpaperError as error:
-            self.wallpaper_status.setText(str(error))
-        except OSError:
-            self.wallpaper_status.setText("无法保存 ZIP，请选择有写入权限的文件夹。")
-        else:
-            self.wallpaper_status.setText("已导出。把 ZIP 拖入 Lively 的壁纸库，选择极光天幕即可。")
-
-    def open_background_settings(self):
-        if QDesktopServices.openUrl(QUrl(wallpaper.WINDOWS_BACKGROUND)):
-            self.wallpaper_status.setText("在 Windows 的「个性化背景」中选择「Windows 聚焦」。")
-        else:
-            self.wallpaper_status.setText("无法打开背景设置。可从 Windows 设置进入「个性化 → 背景」。")
-
-    def save_bing_startup(self, enabled):
-        key = "wallpaper_bing_at_login"
-        value = "1" if enabled else "0"
-        if self.save_values({key: value}):
-            self.values[key] = value
-            if enabled and not startup_enabled():
-                self.wallpaper_status.setText("已保存。还需开启本页「登录 Windows 后自动启动 EveTech」。")
-            else:
-                self.wallpaper_status.setText("Bing 壁纸登录设置已保存。")
-            return
-        previous = self.bing_at_login.blockSignals(True)
-        self.bing_at_login.setChecked(self.values.get(key) == "1")
-        self.bing_at_login.blockSignals(previous)
-        self.wallpaper_status.setText("无法保存 Bing 壁纸登录设置。")
-
-    # ---------------------------------------------------------------- 账号与积分
-
-    def account_panel(self, account):
-        block, content = panel()
-        content.addWidget(label("账号与积分（云端 AI 诊断）", "heading"))
-        content.addWidget(label(
-            "登录后用积分调用云端 AI 诊断，每次 1~2 积分（视频诊断 2 分），每天赠送 %d 分。"
-            "不登录也可以填自己的 API 密钥直连分析，不消耗积分。"
-            % max(1, account.daily_grant or 5), "muted"))
-        self.account_state = label(self.account_text(), "strong")
-        content.addWidget(self.account_state)
-        row = horizontal()
-        self.phone = QLineEdit(account.phone if account.signed_in else "")
-        self.phone.setPlaceholderText("11 位手机号")
-        self.phone.setMaximumWidth(170)
-        row.addWidget(self.phone)
-        self.code_button = button("发送验证码", self.send_code)
-        row.addWidget(self.code_button)
-        self.code = QLineEdit()
-        self.code.setPlaceholderText("验证码")
-        self.code.setMaximumWidth(110)
-        row.addWidget(self.code)
-        row.addWidget(button("登录", self.do_login, "primary"))
-        row.addStretch()
-        content.addLayout(row)
-        actions = horizontal()
-        actions.addWidget(button("刷新积分", self.refresh_points))
-        actions.addWidget(button("退出登录", self.sign_out))
-        actions.addStretch()
-        content.addLayout(actions)
-        self.account_message = label("", "muted")
-        content.addWidget(self.account_message)
-        self.cooldown = QTimer(self)
-        self.cooldown.setInterval(1000)
-        self.cooldown.timeout.connect(self.tick_cooldown)
-        self.cooldown_left = 0
-        return block
-
-    def account_text(self):
-        account = self.account
-        if not account.signed_in:
-            return "当前未登录 · 云端诊断不可用（仍可使用自己的 API 密钥）"
-        return "已登录 %s · 剩余 %d 积分" % (account.phone or "本机账号", account.points)
-
-    def paint_account(self):
-        self.account_state.setText(self.account_text())
-
-    def tick_cooldown(self):
-        self.cooldown_left -= 1
-        if self.cooldown_left <= 0:
-            self.cooldown.stop()
-            self.code_button.setEnabled(True)
-            self.code_button.setText("发送验证码")
-        else:
-            self.code_button.setText("%d 秒后可重发" % self.cooldown_left)
-
-    def send_code(self):
-        phone = self.phone.text().strip()
-        if not valid_phone(phone):
-            self.account_message.setText("请输入 11 位手机号。")
-            return
-        self.account_message.setText("正在发送验证码…")
-        self.code_button.setEnabled(False)
-
-        def done(result):
-            self.account_message.setText("验证码已发送至 %s，5 分钟内有效。" % result.get("masked", phone))
-            self.cooldown_left = int(result.get("retryAfter") or 60)
-            self.code_button.setText("%d 秒后可重发" % self.cooldown_left)
-            self.cooldown.start()
-
-        def failed(name):
-            self.code_button.setEnabled(True)
-            self.code_button.setText("发送验证码")
-            self.account_message.setText("发送失败（%s）。请检查网络后重试。" % name)
-
-        run_job(lambda: self.guard_cloud(lambda: cloud.request_code(self.account, phone)), done, failed)
-
-    def guard_cloud(self, operation):
-        """把云端异常折叠成 {error: 中文原因}，避免线程里只剩异常类名。"""
-        try:
-            return operation()
-        except cloud.CloudError as error:
-            return {"error": str(error)}
-
-    def do_login(self):
-        phone = self.phone.text().strip()
-        code = self.code.text().strip()
-        if not valid_phone(phone):
-            self.account_message.setText("请输入 11 位手机号。")
-            return
-        if not code:
-            self.account_message.setText("请输入收到的验证码。")
-            return
-        self.account_message.setText("正在登录…")
-        account = self.account
-
-        def operation():
-            try:
-                result = cloud.login(account, phone, code)
-            except cloud.CloudError as error:
-                return {"error": str(error)}
-            cloud.profile(account)
-            return result
-
-        def done(result):
-            if "error" in result:
-                self.account_message.setText(result["error"])
-                return
-            values = account.as_settings()
-            self.values.update(values)
-            self.save_values(values)
-            self.paint_account()
-            self.on_account_changed()
-            self.account_message.setText(
-                ("已创建账号，赠送 %d 积分。" % account.points) if result.get("created")
-                else "登录成功，剩余 %d 积分。" % account.points)
-
-        run_job(operation, done, lambda name: self.account_message.setText("登录失败（%s）。" % name))
-
-    def refresh_points(self):
-        if not self.account.signed_in:
-            self.account_message.setText("请先登录。")
-            return
-        self.account_message.setText("正在刷新积分…")
-
-        def done(result):
-            if isinstance(result, dict) and "error" in result:
-                self.account_message.setText(result["error"])
-                return
-            self.paint_account()
-            self.on_account_changed()
-            granted = int(result.get("grantedToday") or 0)
-            self.account_message.setText(
-                "今日已赠送 %d 积分，当前 %d 积分。" % (granted, self.account.points)
-                if granted else "当前 %d 积分。" % self.account.points)
-
-        run_job(lambda: self.guard_cloud(lambda: cloud.profile(self.account)
-                                         if self.account.signed_in else {"error": "请先登录。"}),
-                done, lambda name: self.account_message.setText("刷新失败（%s）。" % name))
-
-    def sign_out(self):
-        self.account.token = ""
-        self.account.points = 0
-        self.values.update({"cloud_token": ""})
-        self.save_values({"cloud_token": ""})
-        self.paint_account()
-        self.on_account_changed()
-        self.account_message.setText("已退出登录。云端诊断不可用，仍可使用自己的 API 密钥。")
 
     # ---------------------------------------------------------------- 软件更新
 
@@ -987,134 +579,6 @@ class SettingsPage(Page):
         if file:
             self.path.setText(file)
 
-    def choose_goose(self):
-        folder = QFileDialog.getExistingDirectory(self, "选择解压后的 Desktop Goose v0.31 文件夹",
-                                                   self.goose_folder.text(),
-                                                   QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog)
-        if not folder:
-            return
-        folder = resolve_goose_folder(folder)
-        if not folder:
-            self.goose_status.setText("请选择完整解压的官方 Windows Desktop Goose v0.31 文件夹。")
-            return
-        self.goose_folder.setText(folder)
-        self.goose_enabled.setChecked(True)
-        self.refresh_goose_availability()
-        self.goose_status.setText("已找到 Desktop Goose v0.31，点「保存设置」启用。")
-
-    def download_goose(self):
-        self.setup_goose()
-
-    def import_goose(self):
-        archive, _ = QFileDialog.getOpenFileName(self, "选择官方 Desktop Goose Windows ZIP",
-                                                  "", "ZIP 压缩包 (*.zip)")
-        if archive:
-            self.setup_goose(archive)
-
-    def refresh_goose_availability(self):
-        windows = sys.platform == "win32"
-        helper = helper_path()
-        has_runtime = windows and helper.is_file() and helper.with_name("EveTechGooseMod.dll").is_file()
-        has_goose = has_runtime and original_goose_available(self.goose_folder.text())
-        enabled = has_goose and not self.goose_busy
-        self.goose_controls.setEnabled(enabled)
-        self.goose_opacity.setOpacity(1.0 if enabled else 0.5)
-        for control in (self.goose_download, self.goose_import, self.goose_choose):
-            control.setEnabled(windows and not self.goose_busy)
-        if not windows:
-            status = "桌宠仅支持 Windows。"
-        elif not has_runtime:
-            status = "缺少 EveTech 桌宠组件。请使用完整的 EveTech Windows 安装包。"
-        elif not has_goose:
-            status = "未检测到可用的 Desktop Goose v0.31，可一键下载安装或导入官方 ZIP。"
-        else:
-            status = "桌宠组件可用。"
-        self.goose_availability.setText(status)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.refresh_goose_availability()
-        self.goose_check_timer.start()
-
-    def hideEvent(self, event):
-        self.goose_check_timer.stop()
-        super().hideEvent(event)
-
-    @Slot(str, int, int)
-    def paint_goose_progress(self, phase, done, total):
-        if not self.goose_busy:
-            return
-        if phase == "download" and total > 0:
-            self.goose_progress.setRange(0, total)
-            self.goose_progress.setValue(done)
-            self.goose_progress.setFormat("下载中 · %p%")
-        else:
-            self.goose_progress.setRange(0, 0)
-        self.goose_status.setText({"download": "正在从 itch.io 下载桌鹅…", "verify": "正在校验官方 ZIP…",
-                                   "install": "正在解压并安装桌鹅…"}[phase])
-
-    def setup_goose(self, archive=None):
-        if self.goose_busy or sys.platform != "win32":
-            return
-        self.goose_busy = True
-        self.refresh_goose_availability()
-        self.goose_progress.setRange(0, 0)
-        self.goose_progress.show()
-        self.goose_status.setText("正在读取原始 ZIP…" if archive else "正在连接 itch.io…")
-        report = self.goose_install_progress.emit
-
-        def operation():
-            try:
-                return str(install_goose(archive, on_progress=report)), ""
-            except GooseInstallError as error:
-                return "", str(error)
-
-        def finished(result):
-            folder, error = result
-            self.goose_busy = False
-            self.goose_progress.hide()
-            self.refresh_goose_availability()
-            if error:
-                self.goose_status.setText(error)
-                return
-            # First-time setup saves the verified files, not consent to launch a Mod.
-            was_enabled = self.values.get("desktop_goose_enabled") == "1"
-            enabled = was_enabled and folder == self.values.get("desktop_goose_folder")
-            values = {"desktop_goose_folder": folder, "desktop_goose_enabled": "1" if enabled else "0"}
-            if not self.save_values(values):
-                self.goose_status.setText("桌鹅已下载，但 EveTech 保存设置失败。")
-                return
-            self.values.update(values)
-            self.goose_folder.setText(folder)
-            self.goose_enabled.setChecked(enabled)
-            self.refresh_goose_availability()
-            if was_enabled and not enabled and self.on_runtime_changed:
-                self.on_runtime_changed(values)
-            if not self.goose_controls.isEnabled():
-                text = "官方桌鹅已安装，但 EveTech 桌宠组件仍不可用。"
-            elif enabled:
-                text = "桌鹅已安装，点「预览桌鹅」试试。"
-            else:
-                text = "桌鹅已安装，尚未启动。要使用，请勾选「启用桌鹅」并保存。"
-            self.goose_status.setText(text)
-
-        run_job(operation, finished, lambda name: finished(("", "桌鹅配置失败（" + name + "）。")))
-
-    def use_deepseek(self):
-        key, accepted = QInputDialog.getText(self, "为桌鹅配置 DeepSeek",
-                                             "DeepSeek API 密钥（仅本次会话）",
-                                             QLineEdit.EchoMode.Password, self.secret.text())
-        if not accepted:
-            return
-        self.ai_provider.setCurrentIndex(0)
-        self.url.setText(DEEPSEEK_URL)
-        self.model.setText(DEEPSEEK_MODEL)
-        self.secret.setText(key)
-        self.goose_status.setText("点「保存设置」应用 DeepSeek 配置。")
-
-    def save_goose(self):
-        self.save(from_desktop_pet=True)
-
     def config(self):
         token = self.token or os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
         return AIConfig.from_settings(self.values, token)
@@ -1192,7 +656,6 @@ class SettingsPage(Page):
         self.ai_status.setText("AI 设置已保存。")
 
     def refresh_on_open(self):
-        self.refresh_goose_availability()
         detected = find_ffprobe(self.values.get("ffprobe", ""))
         self.detected.setText(f"已找到 · {detected}" if detected else "尚未检测 · 当前找不到 FFprobe。")
 
@@ -1222,50 +685,30 @@ class SettingsPage(Page):
         self.appearance_status.show()
         return saved
 
-    def save(self, *, from_desktop_pet=False):
-        message = self.goose_status if from_desktop_pet else self.message
+    def save(self):
         values = {**self.appearance_values(), "ffprobe": self.path.text().strip(),
                   "monitor_enabled": "1" if self.monitor.isChecked() else "0",
                   "media_etw": "1" if self.media_etw.isChecked() else "0",
                   "memory_alerts": "1" if self.memory_alerts.isChecked() else "0",
-                  "desktop_goose_enabled": "1" if self.goose_enabled.isChecked() else "0",
-                  "desktop_goose_weekends": "1" if self.goose_weekends.isChecked() else "0",
-                  "desktop_goose_debug_always_show": "1" if self.goose_debug.isChecked() else "0",
-                  "desktop_goose_folder": self.goose_folder.text(),
-                  "touch_keyboard_enabled": "1" if self.touch_keyboard.isChecked() else "0",
                   "low_volume_threshold": str(self.threshold.value()),
                   "update_check": "1" if self.auto_check.isChecked() else "0"}
-        values.update(self.goose_motion_values())
         if values["ffprobe"] and not find_ffprobe(values["ffprobe"]):
-            message.setText("The selected ffprobe.exe could not be found. Check the path."
-                            if from_desktop_pet else "找不到指定的 ffprobe.exe，请检查路径。")
-            return
-        if self.goose_enabled.isChecked() and not original_goose_available(values["desktop_goose_folder"]):
-            text = "Choose the extracted Desktop Goose v0.31 folder first."
-            self.goose_status.setText(text)
-            message.setText(text)
+            self.message.setText("找不到指定的 ffprobe.exe，请检查路径。")
             return
         try:
             values.update(self.ai_settings_values())
         except AIError as error:
-            message.setText((error.english or "Check the AI service address and model in Settings.")
-                            if from_desktop_pet else str(error))
+            self.message.setText(str(error))
             return
         if not self.store_settings(values):
-            message.setText("Could not save settings. Check write access to the data folder."
-                            if from_desktop_pet else "本地设置保存失败，请检查数据目录写入权限。")
+            self.message.setText("本地设置保存失败，请检查数据目录写入权限。")
             return
         self.apply_appearance(values)
         self.refresh_on_open()
-        self.goose_status.setText("桌宠设置已保存。")
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         startup_saved = set_startup(self.startup.isChecked())
-        if from_desktop_pet:
-            if not startup_saved:
-                self.message.setText("设置已保存，但开机自启快捷方式更新失败。")
-        else:
-            self.message.setText("设置已保存。" if startup_saved else "设置已保存，但开机自启快捷方式更新失败。")
+        self.message.setText("设置已保存。" if startup_saved else "设置已保存，但开机自启快捷方式更新失败。")
         return True
 
 

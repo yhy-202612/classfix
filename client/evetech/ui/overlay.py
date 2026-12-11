@@ -1,20 +1,24 @@
 """Non-activating classroom prompts with explicit, local actions."""
 
 import ctypes
+import os
 from collections import deque
+from pathlib import Path
 from time import monotonic, time
 
 from PySide6.QtCore import (QObject, QEasingCurve, QPropertyAnimation, QRect, QRectF, QTimer,
-                            Qt, Signal, QVariantAnimation)
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+                            Qt, QUrl, Signal, QVariantAnimation)
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QStyle, QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from ..audio import read_system_volume, set_system_mute, set_system_volume
 from ..memory_cleanup import CLEANUP_STEPS, CleanupStatus, optimize_system_memory
 from ..performance import open_task_manager
+from ..video_preview import PreviewError, prepare_player_file
 from .glass import glass_enabled, vertical_gradient
 from .jobs import run_job
+from .player import launch_player
 from .popup_stack import PopupStack
 
 
@@ -246,6 +250,105 @@ class MediaAlerts(QObject):
 
         popup.closed.connect(finished, Qt.ConnectionType.SingleShotConnection)
         return popup
+
+
+class VideoOfferPopup(CornerPopup):
+    """Black corner card offering to play the video on the current slide."""
+
+    play_requested = Signal()
+    other_requested = Signal()
+    dismissed = Signal()
+
+    def __init__(self, app, stack=None):
+        super().__init__(app, 430, 172, stack)
+        self.deck = None
+        self.media = None
+        layout = self.body()
+        self.title = self.heading("当前页有视频")
+        self.detail = self.description("")
+        row = QHBoxLayout()
+        self.play_button = QPushButton("使用 EveTech 播放")
+        self.play_button.clicked.connect(self.play_requested.emit)
+        self.other_button = QPushButton("其他播放器…")
+        self.other_button.clicked.connect(self.other_requested.emit)
+        close = QPushButton("关闭")
+        close.clicked.connect(self.close)
+        row.addWidget(self.play_button)
+        row.addWidget(self.other_button)
+        row.addStretch()
+        row.addWidget(close)
+        layout.addWidget(self.title)
+        layout.addWidget(self.detail)
+        layout.addLayout(row)
+
+    def offer(self, slide, deck, media, location=0):
+        self.deck = Path(deck)
+        self.media = media
+        self.title.setText(f"第 {slide} 页有视频 · {media.name}")
+        self.detail.setText("可用 EveTech 播放器单独窗口播放，或选择其他播放器打开。")
+        self.set_ready(True)
+        return self.show_at(location)
+
+    def set_ready(self, ready):
+        self.play_button.setEnabled(ready)
+        self.other_button.setEnabled(ready)
+
+    def set_status(self, text):
+        self.detail.setText(text)
+
+    def closeEvent(self, event):
+        super().closeEvent(event)
+        self.dismissed.emit()
+
+
+class VideoOffers(QObject):
+    """Resolves the slide's media and hands it to EveTech's player or another app."""
+
+    def __init__(self, app, stack):
+        super().__init__(stack)
+        self.popup = VideoOfferPopup(app, stack)
+        self.popup.play_requested.connect(lambda: self.open_video(use_player=True))
+        self.popup.other_requested.connect(lambda: self.open_video(use_player=False))
+
+    def offer(self, slide, deck, media, location=0):
+        return self.popup.offer(slide, deck, media, location)
+
+    def open_video(self, *, use_player):
+        deck, media = self.popup.deck, self.popup.media
+        if deck is None or media is None:
+            return
+        self.popup.set_ready(False)
+        self.popup.set_status("正在准备视频…")
+
+        def prepare():
+            try:
+                return prepare_player_file(deck, media), ""
+            except PreviewError as error:
+                return None, str(error)
+            except OSError:
+                return None, "无法读取课件里的视频。"
+
+        def ready(result):
+            path, error = result
+            if path is None:
+                self.popup.set_status(error)
+                self.popup.set_ready(True)
+                return
+            try:
+                if use_player:
+                    launch_player(path)
+                    self.popup.set_status(f"已用 EveTech 播放器打开：{media.name}")
+                else:
+                    if os.name == "nt":
+                        os.startfile(str(path), "openas")
+                    else:
+                        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+                    self.popup.set_status(f"已选择其他播放器打开：{media.name}")
+            except OSError as error:
+                self.popup.set_status(f"无法打开视频：{error}")
+            self.popup.set_ready(True)
+
+        run_job(prepare, ready, lambda _name: ready((None, "无法准备此视频。")))
 
 
 class AbsoluteSlider(QSlider):

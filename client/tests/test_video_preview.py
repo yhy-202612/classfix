@@ -133,7 +133,10 @@ class VideoLibraryTest(unittest.TestCase):
         entry = next(item for item in page.findChildren(QPushButton) if item.text() == "检索课件视频")
         with patch("evetech.ui.video.VideoLibraryDialog") as library:
             entry.click()
-        library.assert_called_once_with(page, None)
+        library.assert_called_once()
+        args, kwargs = library.call_args
+        self.assertEqual(args, (page, None))
+        self.assertEqual(kwargs["on_deck"].__self__, page)
         library.return_value.exec.assert_called_once()
         library.return_value.deleteLater.assert_called_once()
         self.assertEqual(page.stage, 0)

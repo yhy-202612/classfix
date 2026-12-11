@@ -10,11 +10,12 @@ from evetech.app import wire_monitor_popups
 from evetech.instance import SingleInstance
 from evetech.monitor import MediaProblem, PowerPointWatcher, inspect_presentation
 from evetech.powerpoint_errors import PowerPointError
-from evetech.pptx import Probe
+from evetech.monitor import _scan_presentation
+from evetech.pptx import Probe, read_deck
 from evetech.startup import set_startup
 from PySide6.QtTest import QTest
 
-from evetech.ui.overlay import FormatPopup, MediaAlerts, VolumePopup
+from evetech.ui.overlay import FormatPopup, MediaAlerts, VideoOffers, VideoOfferPopup, VolumePopup
 from evetech.ui.popup_stack import PopupStack
 from test_pptx import make_deck
 
@@ -247,6 +248,85 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(received[0].slide, 7)
         self.assertEqual(received[0].category_title, "PowerPoint 播放状态异常")
         self.assertEqual(received[0].powerpoint_error, "")
+
+    def test_scan_reports_playable_media_per_slide(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            deck = base / "lesson.pptx"
+            make_deck(deck)
+            (base / "clip with space.mp4").write_bytes(b"video")
+            _problems, slides, _evidence, media = _scan_presentation(deck)
+        self.assertEqual(slides, {1, 2})
+        self.assertEqual([item.slide for item in media[1]], [1])
+        self.assertTrue(all(item.availability == "present" for item in media[1]))
+        self.assertEqual([item.slide for item in media[2]], [2])
+
+    def test_video_slide_offers_playback_once_per_page(self):
+        watcher, powerpoint = self.watcher_for_state(0)
+        slide = powerpoint.SlideShowWindows.Item(1).View.Slide
+        slide.Shapes = Collection()
+        with tempfile.TemporaryDirectory() as temporary:
+            deck = Path(temporary) / "lesson.pptx"
+            make_deck(deck)
+            (Path(temporary) / "clip with space.mp4").write_bytes(b"video")
+            playable = read_deck(deck).media[0]
+            watcher._video_slides["c:/lesson.pptx"] = {7}
+            watcher._slide_media["c:/lesson.pptx"] = {7: (playable,)}
+            received = []
+            watcher.video_available.connect(lambda *items: received.append(items))
+            with patch("evetech.monitor.read_system_volume", return_value=(70, False)):
+                watcher._inspect_slide_shows(powerpoint)
+                watcher._inspect_slide_shows(powerpoint)
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0][0], 7)
+        self.assertEqual(received[0][1], "c:/lesson.pptx")
+        self.assertEqual(received[0][2].name, playable.name)
+
+    def test_leaving_and_reentering_the_slideshow_offers_again(self):
+        watcher, powerpoint = self.watcher_for_state(0)
+        slide = powerpoint.SlideShowWindows.Item(1).View.Slide
+        slide.Shapes = Collection()
+        with tempfile.TemporaryDirectory() as temporary:
+            deck = Path(temporary) / "lesson.pptx"
+            make_deck(deck)
+            playable = read_deck(deck).media[0]
+            watcher._video_slides["c:/lesson.pptx"] = {7}
+            watcher._slide_media["c:/lesson.pptx"] = {7: (playable,)}
+            received = []
+            watcher.video_available.connect(lambda *items: received.append(items))
+            with patch("evetech.monitor.read_system_volume", return_value=(70, False)):
+                watcher._inspect_slide_shows(powerpoint)
+                watcher._inspect_slide_shows(Value(SlideShowWindows=Collection()))
+                watcher._inspect_slide_shows(powerpoint)
+        self.assertEqual(len(received), 2)
+
+    def test_video_offer_uses_native_player_or_other_app(self):
+        stack = PopupStack(self.app)
+        self.addCleanup(stack.deleteLater)
+        offers = VideoOffers(self.app, stack)
+        with tempfile.TemporaryDirectory() as temporary:
+            deck = Path(temporary) / "lesson.pptx"
+            make_deck(deck)
+            media = read_deck(deck).media[0]
+            popup = offers.popup
+            popup.offer(7, deck, media)
+            QTest.qWait(80)
+            self.assertTrue(popup.isVisible())
+            self.assertIn("第 7 页", popup.title.text())
+            self.assertIn(media.name, popup.title.text())
+            with patch("evetech.ui.overlay.run_job",
+                       side_effect=lambda job, done, failed: done(job())), \
+                 patch("evetech.ui.overlay.launch_player") as launch:
+                popup.play_requested.emit()
+            self.assertEqual(launch.call_count, 1)
+            self.assertIn("EveTech 播放器打开", popup.detail.text())
+            with patch("evetech.ui.overlay.run_job",
+                       side_effect=lambda job, done, failed: done(job())), \
+                 patch("evetech.ui.overlay.os.startfile") as startfile:
+                popup.other_requested.emit()
+            startfile.assert_called_once()
+            self.assertEqual(startfile.call_args.args[1], "openas")
+            popup.close()
 
     def test_saved_deck_deduplicates_problems_by_slide(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -39,6 +39,11 @@ def _scan_presentation(path, ffprobe_setting=""):
     if deck.check.status == "problem":
         return [], set(), {}
     video_slides = {media.slide for media in deck.media}
+    # 可按页播放的本地媒体：内嵌视频或仍存在的本地链接。
+    slides_media = {}
+    for media in deck.media:
+        if media.availability == "present" and media.location in ("embedded", "linked"):
+            slides_media.setdefault(media.slide, []).append(media)
     probe = find_ffprobe(ffprobe_setting)
     problems = set()
     evidence = {}
@@ -95,11 +100,12 @@ def _scan_presentation(path, ffprobe_setting=""):
             problems.add(MediaProblem(media.slide, "视频兼容性风险", detail))
         elif result.state == "partial":
             problems.add(MediaProblem(media.slide, "媒体解析异常", f"{media.name} · {result.detail}"))
-    return sorted(problems, key=lambda item: (item.slide, item.category_title, item.detail)), video_slides, evidence
+    ordered = sorted(problems, key=lambda item: (item.slide, item.category_title, item.detail))
+    return ordered, video_slides, evidence, slides_media
 
 
 def inspect_presentation_details(path, ffprobe_setting=""):
-    problems, slides, _evidence = _scan_presentation(path, ffprobe_setting)
+    problems, slides, _evidence, _media = _scan_presentation(path, ffprobe_setting)
     return problems, slides
 
 
@@ -187,6 +193,8 @@ class PowerPointWatcher(QObject):
     media_record = Signal(object)
     dialog_error = Signal(object)
     slideshow_changed = Signal(bool)
+    video_available = Signal(int, str, object)
+    presentation_changed = Signal(str, int)
 
     def __init__(self, ffprobe_setting, threshold=25, parent=None, interval=900):
         super().__init__(parent)
@@ -196,6 +204,8 @@ class PowerPointWatcher(QObject):
         self._seen_files = {}
         self._video_slides = {}
         self._media_evidence = {}
+        self._slide_media = {}
+        self._video_announced = set()
         self._pending = set()
         self._announced = set()
         self._playback_key = None
@@ -208,6 +218,8 @@ class PowerPointWatcher(QObject):
         self._player_states = {}
         self.show_location = 0
         self.slideshow_active = False
+        self.current_presentation = ""
+        self.current_slide = 0
         self._com_initialized = False
         self.timer = QTimer(self)
         self.timer.setInterval(interval)
@@ -245,6 +257,7 @@ class PowerPointWatcher(QObject):
         self._player_page = None
         self.show_location = 0
         self._set_slideshow(False)
+        self._set_presentation("", 0)
         self.playback_ok.emit()
         self.monitoring_changed.emit(False)
 
@@ -265,6 +278,18 @@ class PowerPointWatcher(QObject):
         if self.slideshow_active != active:
             self.slideshow_active = active
             self.slideshow_changed.emit(active)
+
+    def _set_presentation(self, path, slide):
+        """对外公布当前放映的课件与页码，供「PPT 跟踪」等页面汇总操作。"""
+        path = str(path or "")
+        slide = int(slide or 0)
+        if (path, slide) != (self.current_presentation, self.current_slide):
+            self.current_presentation = path
+            self.current_slide = slide
+            self.presentation_changed.emit(path, slide)
+
+    def current_deck(self):
+        return self.current_presentation, self.current_slide
 
     def _start_error_scan(self):
         if self._scan_thread is not None:
@@ -313,6 +338,7 @@ class PowerPointWatcher(QObject):
             self.status.emit("等待 PowerPoint")
             self.show_location = 0
             self._set_slideshow(False)
+            self._set_presentation("", 0)
             self._update_volume(None, 0)
             self._volume_announced.clear()
             self._player_states.clear()
@@ -397,6 +423,7 @@ class PowerPointWatcher(QObject):
                 self._seen_files.pop(key, None)
                 self._video_slides.pop(key, None)
                 self._media_evidence.pop(key, None)
+                self._slide_media.pop(key, None)
                 self._announced = {item for item in self._announced if item[0] != key}
 
     def _scan_finished(self, source, signature, result):
@@ -404,8 +431,14 @@ class PowerPointWatcher(QObject):
         if not self.enabled:
             return
         self._seen_files[source] = signature
-        problems, video_slides, evidence = result
-        self._video_slides[source] = set(video_slides)
+        if len(result) == 4:
+            problems, video_slides, evidence, slides_media = result
+        else:
+            problems, video_slides, evidence = result
+            slides_media = {}
+        key = _presentation_key(source)
+        self._video_slides[key] = set(video_slides)
+        self._slide_media[key] = {slide: tuple(items) for slide, items in slides_media.items()}
         self._media_evidence[source] = evidence
         for problem in problems:
             key = (source, problem)
@@ -423,7 +456,9 @@ class PowerPointWatcher(QObject):
         window_count = int(windows.Count)
         self._set_slideshow(window_count > 0)
         if not window_count:
+            self._set_presentation("", 0)
             self._volume_announced.clear()
+            self._video_announced.clear()
             self._player_states.clear()
             self._player_page = None
             self._update_volume(None, 0)
@@ -442,16 +477,29 @@ class PowerPointWatcher(QObject):
                 continue
             location = _window_location(window)
             page = (presentation, slide_number)
+            self._set_presentation(presentation, slide_number)
             if self._player_page != page:
                 self._player_states.clear()
                 self._player_page = page
             movies = _movie_shapes(slide)
             cached_video = slide_number in self._video_slides.get(presentation, ())
             self._update_volume(page if movies or cached_video else None, location)
+            if movies or cached_video:
+                self._offer_video(page, slide_number, location)
             for shape_id in movies:
                 self._check_player(view, shape_id, page, location)
             return location
         return 0
+
+    def _offer_video(self, page, slide_number, location):
+        """Offer the current slide's playable media once per page and show session."""
+        if page in self._video_announced:
+            return
+        media = self._slide_media.get(page[0], {}).get(slide_number, ())
+        if not media:
+            return
+        self._video_announced.add(page)
+        self.video_available.emit(slide_number, page[0], media[0])
 
     def _check_player(self, view, shape_id, page, location):
         previous_state = self._player_states.get(shape_id)

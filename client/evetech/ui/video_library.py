@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHeaderV
                                QTableWidgetItem, QVBoxLayout)
 
 from ..pptx import read_deck
-from ..video_preview import PreviewError, prepare_video
+from ..video_preview import PreviewError, prepare_player_file, prepare_video
 from .jobs import run_job
 from .widgets import button, horizontal, label
 from .window import enable_touch_scroll
@@ -29,7 +29,7 @@ def _time(milliseconds):
 
 
 class VideoLibraryDialog(QDialog):
-    def __init__(self, parent=None, deck_path=None):
+    def __init__(self, parent=None, deck_path=None, on_deck=None, on_open_player=None):
         super().__init__(parent)
         self.setWindowTitle("检索课件视频")
         self.resize(900, 730)
@@ -39,6 +39,8 @@ class VideoLibraryDialog(QDialog):
         self.busy = False
         self.closing = False
         self.player = None
+        self.on_deck = on_deck
+        self.on_open_player = on_open_player
 
         layout = QVBoxLayout(self)
         row = horizontal()
@@ -69,8 +71,10 @@ class VideoLibraryDialog(QDialog):
         layout.addWidget(self.table, 1)
 
         row = horizontal()
-        self.play_button = button("播放所选视频", self.play_selected, "primary")
+        self.play_button = button("窗口内预览", self.play_selected, "primary")
         row.addWidget(self.play_button)
+        self.player_button = button("用 EveTech 播放器打开", self.open_in_player)
+        row.addWidget(self.player_button)
         self.play_status = label("", "muted")
         row.addWidget(self.play_status, 1)
         layout.addLayout(row)
@@ -125,8 +129,9 @@ class VideoLibraryDialog(QDialog):
     def update_actions(self, *_):
         self.choose_button.setEnabled(not self.busy)
         media = self.selected_video()
-        self.play_button.setEnabled(bool(self.player is not None and not self.busy and media is not None
-                                         and media.availability == "present"))
+        playable = bool(not self.busy and media is not None and media.availability == "present")
+        self.play_button.setEnabled(bool(self.player is not None and playable))
+        self.player_button.setEnabled(bool(playable and self.on_open_player is not None))
         if self.player is not None:
             active = self.preview is not None
             self.stop_button.setEnabled(active)
@@ -150,6 +155,8 @@ class VideoLibraryDialog(QDialog):
         self.set_busy(True)
         run_job(lambda: read_deck(path), self.scan_finished,
                 lambda _name: self.scan_finished(None))
+        if self.on_deck is not None:
+            self.on_deck(path)
 
     def scan_finished(self, deck):
         if self.closing:
@@ -199,6 +206,31 @@ class VideoLibraryDialog(QDialog):
             self.player.setSource(QUrl.fromLocalFile(str(preview.path)))
             self.player.play()
             self.update_actions()
+
+        run_job(prepare, ready, lambda _name: ready((None, "无法准备此视频。")))
+
+    def open_in_player(self):
+        media = self.selected_video()
+        if self.busy or media is None or media.availability != "present" or self.on_open_player is None:
+            return
+        path = self.deck_path
+        self.play_status.setText("正在准备播放…")
+        self.set_busy(True)
+
+        def prepare():
+            try:
+                return prepare_player_file(path, media), ""
+            except PreviewError as error:
+                return None, str(error)
+
+        def ready(result):
+            target, error = result
+            self.set_busy(False)
+            if target is None:
+                self.play_status.setText(error)
+                return
+            self.play_status.setText("已交给 EveTech 播放器。")
+            self.on_open_player(target)
 
         run_job(prepare, ready, lambda _name: ready((None, "无法准备此视频。")))
 

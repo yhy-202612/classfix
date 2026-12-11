@@ -14,20 +14,26 @@ from .ai import AIConfig, AIError, validate_config
 from .audio import inspect_audio
 from .desktop_goose import DesktopGoose, original_goose_available
 from .instance import SingleInstance
-from .install_location import install_package, installation_offer, start_installed
+from .install_location import (EXE_NAME, install_package, installation_offer, installed_version,
+                               replace_installation, start_installed)
+from .shortcuts import install_shortcuts
 from .layered import LayeredDiagnostics
 from .monitor import PowerPointWatcher
 from .performance import MemoryPressure
 from .preflight import inspect_preflight, probe_presentation_api
 from .startup import set_startup, startup_enabled
 from .storage import Store, data_directory
-from .update import cleanup_scripts, cleanup_staging, fetch_manifest, last_update_failure
+from .update import cleanup_scripts, cleanup_staging, fetch_manifest, is_newer, last_update_failure
 from .ui.device import DevicePage, open_settings
-from .ui.account import AccountBar, AccountDialog
+from .ui.goose import GoosePage
+from .ui.ppt_track import PptTrackPage
+from .ui.wallpaper import WallpaperPage
+from .ui.account import AccountBar
+from .ui.account_page import AccountPage
 from .ui.flash import flash_screens
 from .ui.history import HistoryPage
 from .ui.modules import ModulesPage
-from .ui.overlay import MediaAlerts, MemoryPopup, VolumePopup
+from .ui.overlay import MediaAlerts, MemoryPopup, VideoOffers, VolumePopup
 from .ui.popup_stack import PopupStack
 from .ui.preferences import AnalysisDialog, SettingsPage
 from .ui.report import set_rule_provider
@@ -40,33 +46,9 @@ from .ui.widgets import button
 from .ui.window import AidPage, HomePage, MainWindow, parse_rail_modules
 
 
-def offer_standard_install():
-    """Return an exit code after an accepted install, or None to continue here."""
-    try:
-        offer = installation_offer()
-    except OSError:
-        return None  # The normal startup path reports inaccessible Windows data.
-    if offer is None:
-        return None
-    source, destination = offer
-    if destination.exists() or destination.is_symlink():
-        QMessageBox.information(
-            None, "EveTech 已有安装目录",
-            f"当前程序不在标准程序目录。目标已有文件，不会覆盖。\n\n{destination}\n\n"
-            "可以打开已安装的 EveTech，或继续运行当前副本。",
-        )
-        return None
-    answer = QMessageBox.question(
-        None, "安装到标准程序目录？",
-        f"当前程序不在标准程序目录。是否将完整程序安装到以下位置并启动？\n\n{destination}\n\n"
-        "无需管理员权限。原副本、设置和诊断记录不会被删除。选「否」则留在原位置运行。",
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
-    )
-    if answer != QMessageBox.StandardButton.Yes:
-        return None
-
+def _install_with_progress(source, destination, *, replace, title):
     progress = QProgressDialog("正在复制 EveTech 程序文件…", "", 0, 0)
-    progress.setWindowTitle("安装 EveTech")
+    progress.setWindowTitle(title)
     progress.setWindowModality(Qt.WindowModality.ApplicationModal)
     progress.setCancelButton(None)
     progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
@@ -77,7 +59,9 @@ def offer_standard_install():
 
     def install():
         try:
-            return install_package(source, destination), ""
+            installer = replace_installation if replace else install_package
+            executable = installer(source, destination)
+            return (executable[0] if isinstance(executable, tuple) else executable), ""
         except OSError as error:
             return None, str(error)
 
@@ -89,7 +73,92 @@ def offer_standard_install():
     if not result:
         loop.exec()
     progress.close()
-    executable, detail = result[0]
+    return result[0]
+
+
+def _ask_existing_install(destination, installed):
+    """Ask what to do when the standard program directory is already used."""
+    newer = installed is not None and is_newer(VERSION, installed)
+    dialog = QMessageBox(QMessageBox.Icon.Information, "EveTech 已有安装目录", "当前程序不在标准程序目录。")
+    if installed is None:
+        lines = [f"目标目录已有文件，无法确认已安装版本，不会覆盖。", "", str(destination)]
+    elif newer:
+        lines = [f"已安装版本 {installed}，当前版本 {VERSION} 更新。",
+                  "可以重装覆盖；旧程序会保留为同目录备份，诊断数据和设置不变。", "", str(destination)]
+    else:
+        lines = [f"已安装版本 {installed}，不低于当前版本 {VERSION}，不会降级覆盖。",
+                  "可以打开已安装的 EveTech，或继续运行当前副本。", "", str(destination)]
+    dialog.setInformativeText("\n".join(lines))
+    open_button = dialog.addButton("打开已安装的 EveTech", QMessageBox.ButtonRole.AcceptRole)
+    reinstall = dialog.addButton(f"重装为当前版本 {VERSION}",
+                                 QMessageBox.ButtonRole.DestructiveRole) if newer else None
+    keep = dialog.addButton("继续运行当前副本", QMessageBox.ButtonRole.RejectRole)
+    dialog.setDefaultButton(open_button)
+    dialog.setEscapeButton(keep)
+    dialog.exec()
+    clicked = dialog.clickedButton()
+    if clicked is open_button:
+        return "open"
+    if reinstall is not None and clicked is reinstall:
+        return "reinstall"
+    return "keep"
+
+
+def offer_standard_install():
+    """Return an exit code after an accepted install, or None to continue here."""
+    try:
+        offer = installation_offer()
+    except OSError:
+        return None  # The normal startup path reports inaccessible Windows data.
+    if offer is None:
+        return None
+    source, destination = offer
+    installed = installed_version(destination) if destination.exists() else None
+    if destination.exists() or destination.is_symlink():
+        choice = _ask_existing_install(destination, installed)
+        if choice == "open":
+            try:
+                start_installed(destination / EXE_NAME)
+            except OSError as error:
+                QMessageBox.warning(None, "无法打开已安装的 EveTech",
+                                    f"{destination / EXE_NAME}\n\n{error}")
+                return None
+            return 0
+        if choice != "reinstall":
+            return None
+        if QMessageBox.question(
+                None, "重装覆盖已安装的 EveTech？",
+                f"将用当前版本 {VERSION} 覆盖已安装版本 {installed}。\n\n"
+                "旧程序会保留为同目录备份，设置和诊断记录不受影响。继续吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return None
+        executable, detail = _install_with_progress(source, destination, replace=True,
+                                                    title="重装 EveTech")
+        if executable is None:
+            QMessageBox.warning(None, "重装失败，已恢复原安装",
+                                f"{detail}\n\n原来的已安装版本仍然可用。")
+            return None
+        if getattr(sys, "frozen", False):
+            install_shortcuts(executable)
+        try:
+            start_installed(executable)
+        except OSError as error:
+            QMessageBox.warning(None, "已重装，但未能启动 EveTech",
+                                f"{executable}\n\n{error}\n\n请从资源管理器打开此程序。")
+            return 1
+        return 0
+
+    answer = QMessageBox.question(
+        None, "安装到标准程序目录？",
+        f"当前程序不在标准程序目录。是否将完整程序安装到以下位置并启动？\n\n{destination}\n\n"
+        "无需管理员权限。原副本、设置和诊断记录不会被删除。选「否」则留在原位置运行。",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+    )
+    if answer != QMessageBox.StandardButton.Yes:
+        return None
+
+    executable, detail = _install_with_progress(source, destination, replace=False, title="安装 EveTech")
     if executable is None:
         QMessageBox.warning(
             None, "未能安装 EveTech",
@@ -97,6 +166,16 @@ def offer_standard_install():
             f"然后打开其中的 EveTech.exe。\n\n目标：{destination}",
         )
         return 1
+    # Only a real installed (frozen) copy registers shortcuts. Unfrozen test
+    # runs must never write to the user's Desktop or Start menu.
+    shortcut_results = install_shortcuts(executable) if getattr(sys, "frozen", False) else {}
+    if shortcut_results and not shortcut_results.get("desktop", False):
+        QMessageBox.warning(
+            None, "已安装，但桌面快捷方式没有创建",
+            "程序已经复制到标准程序目录，可以正常使用。\n\n"
+            "桌面快捷方式创建失败，请检查当前用户桌面目录的写入权限；"
+            "也可以手动为 EveTech.exe 创建快捷方式。",
+        )
     try:
         start_installed(executable)
     except OSError as error:
@@ -231,8 +310,10 @@ def create_window(directory=None):
     account = cloud.Account.from_settings(settings)
 
     def points_changed(points):
-        preferences.account.points = points
-        preferences.paint_account()
+        account.points = points
+        page = window.pages.get("account", (None, None))[0]
+        if page is not None:
+            page.paint()
         bar = getattr(window, "account_bar", None)
         if bar is not None:
             bar.refresh()
@@ -323,36 +404,39 @@ def create_window(directory=None):
             desktop_goose.refresh()
 
     def account_changed():
-        """登录 / 退出后把登录态写回设置，并同步设置页与右上角账号栏。"""
+        """登录 / 退出后把登录态写回设置，并同步账号分页与右上角账号栏。"""
         values = account.as_settings()
         window.settings_values.update(values)
         save_settings(values)
-        page = window.pages.get("settings", (None, None))[0]
-        if hasattr(page, "paint_account"):
+        page = window.pages.get("account", (None, None))[0]
+        if page is not None:
             page.account = account
-            page.paint_account()
+            page.paint()
         bar = getattr(window, "account_bar", None)
         if bar is not None:
             bar.account = account
             bar.refresh()
 
     def open_account():
-        AccountDialog(window, account, account_changed).exec()
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+        go("account")
 
     account_bar = AccountBar(account, open_account)
     window.set_account_bar(account_bar)
 
-    preferences = SettingsPage(app, settings, save_settings, root, runtime_changed, account=account,
-                               on_account_changed=account_changed)
+    preferences = SettingsPage(app, settings, save_settings, root, runtime_changed, open_module=go)
     diagnostics.log_status_changed.connect(preferences.event_log_status.setText)
 
     home = HomePage(go, lambda: go("check").start(), refresh_home)
     window.add_page("home", home)
     window.add_page("video", VideoPage(lambda: settings.get("ffprobe", ""), inspect_audio, persist, analyze_report,
-                                         open_setting=lambda key: open_settings(window, key)))
+                                         open_setting=lambda key: open_settings(window, key),
+                                         settings=settings, save_values=save_settings))
     window.add_page("audio", DevicePage("声音诊断", "检查 Windows 音频输出、系统音量与 PowerPoint 会话。",
                                          inspect_audio, (("sound", "声音设置"), ("mixer", "音量混合器")),
-                                         persist, analyze_report, verification=True))
+                                         persist, analyze_report, verification=True, sound_test=True))
     window.add_page("check", DevicePage("课前巡检", "读取本机声音、显示器、网络和常见教学设备的状态。",
                                          inspect_preflight, (("display", "显示设置"), ("network", "网络设置")),
                                          persist, actions=(("验证投影投出", verify_projection),
@@ -360,6 +444,89 @@ def create_window(directory=None):
     window.add_page("aid", AidPage(lambda case: go("video").begin(case), lambda: go("audio").start(), lambda: go("check").start()))
     window.add_page("history", HistoryPage(records))
     window.add_page("settings", preferences)
+
+    def build_track_operations(deck):
+        """各模块针对当前放映课件的操作；没有课件时统一标注原因。"""
+        exists = bool(deck) and Path(deck).is_file()
+        reason = "" if exists else "需要正在放映的课件"
+        playing = bool(getattr(watcher, "slideshow_active", False))
+
+        def open_video_list():
+            page = go("video")
+            page.set_file("deck_path", deck)
+            page.open_video_library(selected_deck=True)
+
+        def start_video_diagnosis():
+            page = go("video")
+            page.begin("format")
+            page.set_file("deck_path", deck)
+
+        def check_audio():
+            go("audio").start()
+
+        return (
+            {"module": "视频诊断", "title": "检索该课件的视频", "action": "打开视频清单",
+             "description": "按页码列出课件中的视频，可直接播放或定位失效引用。",
+             "enabled": exists, "reason": reason, "run": open_video_list},
+            {"module": "视频诊断", "title": "用该课件开始视频诊断", "action": "开始诊断",
+             "description": "把当前课件带入 PPT 视频诊断，检查引用与编码。",
+             "enabled": exists, "reason": reason, "run": start_video_diagnosis},
+            {"module": "声音诊断", "title": "对照本次放映检查音量", "action": "开始检查",
+             "description": "读取系统音量、输出设备和 PowerPoint 音量会话。",
+             "enabled": exists and playing, "reason": "需要正在放映的课件" if not playing else reason,
+             "run": check_audio},
+            {"module": "诊断记录", "title": "查看这堂课留下的记录", "action": "打开记录",
+             "description": "查看本机保存的故障证据、处理建议和复测结果。",
+             "enabled": True, "reason": "", "run": lambda: go("history")},
+        )
+
+    track_page = PptTrackPage(watcher, settings, save_settings, build_track_operations)
+    window.add_page("ppt_track", track_page)
+    watcher.presentation_changed.connect(track_page.set_presentation)
+    watcher.slideshow_changed.connect(track_page.set_slideshow)
+    watcher.status.connect(track_page.set_status)
+
+    def open_ai_settings():
+        window.navigate("settings")
+        preferences.open_section("ai")
+
+    def open_startup_settings():
+        window.navigate("settings")
+        preferences.open_section("monitor")
+
+    video_page = window.pages["video"][0]
+
+    def latest_record(kind):
+        items = records(1, kind)
+        return (items[0].latest, items[0].recovery) if items else (None, "pending")
+
+    def point_analysis_available(kind):
+        if kind == "video":
+            if not video_page.deck_path:
+                return False, "需先在「PPT 视频诊断」指定 PPT 课件"
+            if video_page.latest is None:
+                return False, "需先在「PPT 视频诊断」完成一次检测"
+            return True, ""
+        report, _recovery = latest_record(kind)
+        if report is None:
+            return False, ("先运行一次课前巡检，再回来分析" if kind == "check"
+                           else "先运行一次声音诊断，再回来分析")
+        return True, ""
+
+    def run_point_analysis(kind):
+        if kind == "video":
+            report, recovery = video_page.latest, video_page.recovery
+        else:
+            report, recovery = latest_record(kind)
+        if report is None:
+            return False
+        analyze_report(report, recovery)
+        return True
+
+    window.add_page("account", AccountPage(settings, save_settings, account, account_changed, go,
+                                           run_point_analysis, point_analysis_available))
+    window.add_page("goose", GoosePage(settings, save_settings, runtime_changed, open_ai_settings))
+    window.add_page("wallpaper", WallpaperPage(settings, save_settings, open_startup_settings))
     window.add_page("modules", ModulesPage(go, window.rail_quick_modules, window.set_rail_modules, save_settings))
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")
@@ -377,7 +544,7 @@ def wire_monitor_popups(watcher, media_alerts, volume_popup):
     volume_popup.dismissed.connect(watcher.suppress_current_playback)
 
 
-def wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_settings):
+def wire_desktop_goose_tray(window, goose_page, desktop_goose, open_goose_settings):
     tray = window.tray
     action = tray.goose_enabled_action
 
@@ -385,7 +552,7 @@ def wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_setti
         if enabled and not original_goose_available(window.settings_values.get("desktop_goose_folder", "")):
             action.setChecked(desktop_goose.goose_enabled())
             open_goose_settings()
-            preferences.goose_status.setText("请选择解压后的 Desktop Goose v0.31 文件夹，再点「保存设置」。")
+            goose_page.goose_status.setText("请选择解压后的 Desktop Goose v0.31 文件夹，再点「保存设置」。")
             return
         value = "1" if enabled else "0"
         if not window.save_settings({"desktop_goose_enabled": value}):
@@ -394,8 +561,8 @@ def wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_setti
                              QSystemTrayIcon.MessageIcon.Warning)
             return
         window.settings_values["desktop_goose_enabled"] = value
-        preferences.goose_enabled.setChecked(enabled)
-        preferences.goose_status.setText("桌鹅已启用。" if enabled else "桌鹅已关闭。")
+        goose_page.goose_enabled.setChecked(enabled)
+        goose_page.goose_status.setText("桌鹅已启用。" if enabled else "桌鹅已关闭。")
         desktop_goose.refresh()
 
     action.setChecked(desktop_goose.goose_enabled())
@@ -479,6 +646,8 @@ def main():
     stack = PopupStack(app)
     media_alerts = MediaAlerts(app, stack)
     volume_popup = VolumePopup(app, stack)
+    video_offers = VideoOffers(app, stack)
+    window.watcher.video_available.connect(video_offers.offer)
     memory_popup = MemoryPopup(app, stack, window.settings_values.get("memory_snoozed_until"),
                                lambda until: window.save_settings({"memory_snoozed_until": str(until)}))
     memory = MemoryPressure(lambda: window.settings_values.get("memory_alerts", "1") != "0", window)
@@ -487,10 +656,12 @@ def main():
     memory.timer.start()
     wire_monitor_popups(window.watcher, media_alerts, volume_popup)
     preferences, settings_scroll = window.pages["settings"]
+    goose_page = window.pages["goose"][0]
+    wallpaper_page = window.pages["wallpaper"][0]
     desktop_goose = DesktopGoose(window.settings_values, preferences.config, window)
     window.desktop_goose = desktop_goose
-    desktop_goose.status.connect(preferences.goose_status.setText)
-    preferences.goose_preview.clicked.connect(lambda: desktop_goose.preview(window.winId()))
+    desktop_goose.status.connect(goose_page.goose_status.setText)
+    goose_page.goose_preview.clicked.connect(lambda: desktop_goose.preview(window.winId()))
     window.watcher.slideshow_changed.connect(desktop_goose.set_slideshow)
     app.aboutToQuit.connect(desktop_goose.shutdown)
     app.aboutToQuit.connect(window.watcher.shutdown)
@@ -499,8 +670,7 @@ def main():
         window.showNormal()
         window.raise_()
         window.activateWindow()
-        window.navigate("settings")
-        settings_scroll.ensureWidgetVisible(preferences.goose_panel)
+        window.navigate("goose")
 
     def open_screenshot_ai_settings():
         window.showNormal()
@@ -530,7 +700,7 @@ def main():
     if QSystemTrayIcon.isSystemTrayAvailable():
         window.tray = TrayIcon(window, window.watcher, quit_application, desktop_goose, open_goose_settings,
                                screenshot.start)
-        wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_settings)
+        wire_desktop_goose_tray(window, goose_page, desktop_goose, open_goose_settings)
         window.background_enabled = True
         window.tray.monitor_action.setChecked(window.settings_values.get("monitor_enabled", "1") != "0")
 
@@ -561,8 +731,8 @@ def main():
     elif window.settings_values.get("wallpaper_bing_at_login") == "1":
         def start_bing():
             if window.settings_values.get("wallpaper_bing_at_login") == "1":
-                run_job(launch_bing, preferences.wallpaper_status.setText,
-                        lambda _name: preferences.wallpaper_status.setText("登录时未能启动 Bing 壁纸。"))
+                run_job(launch_bing, wallpaper_page.wallpaper_status.setText,
+                        lambda _name: wallpaper_page.wallpaper_status.setText("登录时未能启动 Bing 壁纸。"))
 
         QTimer.singleShot(7500, start_bing)
     if window.settings_values.get("monitor_enabled", "1") != "0":

@@ -13,6 +13,10 @@ ICONS = {
     "settings": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
     "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     "logo": '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3zM8 21h8m-4-5v5M6 10h3l2-3 2 6 2-3h3"/>',
+    "goose": '<path d="M5 19c1.5-1 2-3 2-5a4 4 0 0 1 8 0c0 1.6-.6 2.6-.6 4 0 2 1.2 3 2.6 4"/><circle cx="12" cy="6" r="1.2"/><path d="M20 11.5 18 13l2 2"/>',
+    "wallpaper": '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M7 13l3-3 3 3 2-2 2 2M9 21h6"/>',
+    "account": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+    "ppt_track": '<rect x="3" y="4" width="18" height="12" rx="2"/><circle cx="12" cy="10" r="2.6"/><path d="M9 20h6m-3-4v4"/>',
 }
 
 

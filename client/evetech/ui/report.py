@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..model import STATUS
+from ..model import SEVERITY, SEVERITY_COLORS, STATUS, severity_of
 from .widgets import button, horizontal, label, panel, rule
 
 # 云端规则包注入点：provider(report) -> [(标题, [明细行])]。
@@ -43,19 +43,43 @@ def check_row(check, expanded=False, on_toggle=None):
     return widget
 
 
+def finding_row(finding):
+    """One cause/suggestion block with a colour strip and severity label."""
+    severity = severity_of(finding.priority)
+    color = SEVERITY_COLORS[severity]
+    widget = QWidget()
+    widget.setProperty("severity", severity)
+    row = horizontal(10)
+    row.setContentsMargins(0, 2, 0, 2)
+    strip = QWidget()
+    strip.setFixedWidth(4)
+    strip.setStyleSheet(f"background: {color}; border-radius: 2px;")
+    row.addWidget(strip)
+    words = QVBoxLayout()
+    words.setSpacing(3)
+    title = label(finding.title, "strong")
+    title.setStyleSheet(f"color: {color};")
+    words.addWidget(title)
+    words.addWidget(label(finding.evidence, "muted"))
+    words.addWidget(label(finding.action))
+    row.addLayout(words, 1)
+    row.addWidget(label(finding.confidence, "tag", False))
+    badge = label(SEVERITY[severity], "tag", False)
+    badge.setStyleSheet(f"color: {color}; border: 1px solid {color}; border-radius: 9px; padding: 1px 8px;")
+    row.addWidget(badge)
+    widget.setLayout(row)
+    return widget
+
+
 def display_report(layout, report, include_findings=True, expanded=None, on_toggle=None):
     if include_findings and report.findings:
         box, content = panel()
         content.addWidget(label("原因与建议（按优先顺序）", "heading"))
+        content.addWidget(label("颜色表示重要程度：红＝优先处理，橙＝需要确认，蓝＝参考建议。", "small"))
         for index, finding in enumerate(report.findings):
             if index:
                 content.addWidget(rule())
-            line = horizontal()
-            line.addWidget(label(finding.title, "strong"), 1)
-            line.addWidget(label(finding.confidence, "tag", False))
-            content.addLayout(line)
-            content.addWidget(label(finding.evidence, "muted"))
-            content.addWidget(label(finding.action))
+            content.addWidget(finding_row(finding))
         layout.addWidget(box)
     box, content = panel()
     content.addWidget(label("检测明细", "heading"))

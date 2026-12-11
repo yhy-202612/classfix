@@ -20,17 +20,16 @@ class DesktopGooseTest(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QCoreApplication.instance() or QApplication([])
 
-    def test_settings_rechecks_availability_and_shows_install_progress(self):
-        from evetech.ui.preferences import SettingsPage
+    def test_goose_page_rechecks_availability_and_shows_install_progress(self):
+        from evetech.ui.goose import GoosePage
 
         with TemporaryDirectory() as directory:
             helper = Path(directory) / "EveTechGoose.exe"
-            with (patch("evetech.ui.preferences.helper_path", return_value=helper),
-                  patch("evetech.ui.preferences.startup_enabled", return_value=False),
-                  patch("evetech.ui.preferences.original_goose_available", return_value=True),
-                  patch("evetech.ui.preferences.run_job") as job):
+            with (patch("evetech.ui.goose.helper_path", return_value=helper),
+                  patch("evetech.ui.goose.original_goose_available", return_value=True),
+                  patch("evetech.ui.goose.run_job") as job):
                 runtime_changed = Mock()
-                page = SettingsPage(self.app, {}, Mock(return_value=True), directory, runtime_changed)
+                page = GoosePage({}, Mock(return_value=True), runtime_changed)
                 from shiboken6 import delete
                 self.addCleanup(delete, page)
                 self.assertFalse(page.goose_controls.isEnabled())
@@ -190,11 +189,12 @@ class DesktopGooseTest(unittest.TestCase):
             self.addCleanup(window.deleteLater)
             self.addCleanup(window.watcher.shutdown)
             preferences = window.pages["settings"][0]
+            goose_page = window.pages["goose"][0]
             goose = DesktopGoose(window.settings_values, preferences.config, window, executable=Path("unused"))
             window.desktop_goose = goose
             open_settings = Mock()
             window.tray = TrayIcon(window, window.watcher, Mock(), goose, open_settings)
-            wire_desktop_goose_tray(window, preferences, goose, open_settings)
+            wire_desktop_goose_tray(window, goose_page, goose, open_settings)
             action = window.tray.goose_enabled_action
             self.assertIn(action, window.tray.contextMenu().actions())
             self.assertFalse(action.isChecked())
@@ -207,23 +207,20 @@ class DesktopGooseTest(unittest.TestCase):
             with patch("evetech.app.original_goose_available", return_value=True), patch.object(goose, "refresh") as refresh:
                 action.trigger()
                 self.assertTrue(action.isChecked())
-                self.assertTrue(preferences.goose_enabled.isChecked())
+                self.assertTrue(goose_page.goose_enabled.isChecked())
                 self.assertEqual(store.settings()["desktop_goose_enabled"], "1")
                 refresh.assert_called_once()
 
                 action.trigger()
                 self.assertFalse(action.isChecked())
-                self.assertFalse(preferences.goose_enabled.isChecked())
+                self.assertFalse(goose_page.goose_enabled.isChecked())
                 self.assertEqual(store.settings()["desktop_goose_enabled"], "0")
                 self.assertEqual(store.settings()["touch_keyboard_enabled"], "1")
                 self.assertEqual(refresh.call_count, 2)
 
-                preferences.goose_enabled.setChecked(True)
-                with (
-                    patch("evetech.ui.preferences.original_goose_available", return_value=True),
-                    patch("evetech.ui.preferences.set_startup", return_value=True),
-                ):
-                    preferences.save_goose()
+                goose_page.goose_enabled.setChecked(True)
+                with patch("evetech.ui.goose.original_goose_available", return_value=True):
+                    goose_page.save()
                 self.assertTrue(action.isChecked())
                 self.assertEqual(store.settings()["desktop_goose_enabled"], "1")
 

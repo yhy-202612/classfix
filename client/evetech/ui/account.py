@@ -37,6 +37,8 @@ class AccountBar(QWidget):
         super().__init__(parent)
         self.account = account
         self.on_open = on_open
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("点开账号与积分分页")
         row = horizontal(9)
         row.setContentsMargins(0, 0, 0, 0)
         self.setLayout(row)
@@ -74,6 +76,12 @@ class AccountBar(QWidget):
         # 属性变化要重新走一遍样式表，否则 role 变了颜色不跟着变
         self.action.style().unpolish(self.action)
         self.action.style().polish(self.action)
+
+    def mousePressEvent(self, event):
+        # 整张账号信息卡都可以点开账号分页，不只是右侧按钮。
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.on_open()
+        super().mousePressEvent(event)
 
 
 class AccountDialog(QDialog):
