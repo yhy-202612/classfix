@@ -26,6 +26,7 @@ from .ui.device import DevicePage, open_settings
 from .ui.account import AccountBar, AccountDialog
 from .ui.flash import flash_screens
 from .ui.history import HistoryPage
+from .ui.modules import ModulesPage
 from .ui.overlay import MediaAlerts, MemoryPopup, VolumePopup
 from .ui.popup_stack import PopupStack
 from .ui.preferences import AnalysisDialog, SettingsPage
@@ -36,7 +37,7 @@ from .ui.tray import TrayIcon
 from .ui.theme import apply_theme
 from .ui.video import VideoPage
 from .ui.widgets import button
-from .ui.window import AidPage, HomePage, MainWindow
+from .ui.window import AidPage, HomePage, MainWindow, parse_rail_modules
 
 
 def offer_standard_install():
@@ -359,6 +360,8 @@ def create_window(directory=None):
     window.add_page("aid", AidPage(lambda case: go("video").begin(case), lambda: go("audio").start(), lambda: go("check").start()))
     window.add_page("history", HistoryPage(records))
     window.add_page("settings", preferences)
+    window.add_page("modules", ModulesPage(go, window.rail_quick_modules, window.set_rail_modules, save_settings))
+    window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")
     window.watcher = watcher
     window.layered_diagnostics = diagnostics

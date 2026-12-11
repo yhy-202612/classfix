@@ -10,6 +10,7 @@ from .widgets import button, horizontal, icon, label, panel, rule
 
 NAV = (
     ("settings", "设置"),
+    ("modules", "模块列表"),
     ("home", "设备工作台"),
     ("history", "诊断记录"),
     ("aid", "故障急救"),
@@ -17,7 +18,27 @@ NAV = (
     ("audio", "声音诊断"),
     ("check", "课前巡检"),
 )
-HEADER_ROUTES = {"settings", "home", "history"}
+HEADER_ROUTES = {"settings", "modules", "home", "history"}
+# 左侧快捷入口可选模块，按此顺序显示。
+MODULES = (
+    ("aid", "故障急救", "按课堂症状快速进入对应检查。"),
+    ("video", "PPT 视频诊断", "检查课件视频引用、编码，并可直接播放。"),
+    ("audio", "声音诊断", "读取系统音量、输出设备与 PowerPoint 音量。"),
+    ("check", "课前巡检", "检查声音、显示、网络和教学设备状态。"),
+)
+DEFAULT_RAIL_MODULES = tuple(key for key, _title, _description in MODULES)
+
+
+def module_titles(keys):
+    titles = {key: title for key, title, _description in MODULES}
+    return "、".join(titles[key] for key in keys if key in titles)
+
+
+def parse_rail_modules(value):
+    """Parse the saved quick-entry setting; unknown or empty values fall back to defaults."""
+    keys = [item.strip() for item in str(value or "").split(",") if item.strip()]
+    chosen = [key for key, _title, _description in MODULES if key in set(keys)]
+    return chosen or list(DEFAULT_RAIL_MODULES)
 
 
 def enable_touch_scroll(area):
@@ -91,6 +112,7 @@ class MainWindow(QMainWindow):
         self.rail_layout.addWidget(label("课堂诊断", "railLabel"))
         self.rail_layout.addSpacing(7)
         self.group = QButtonGroup(self)
+        self.rail_buttons = {}
         for key, title in NAV:
             in_header = key in HEADER_ROUTES
             role = "segment" if in_header else "nav"
@@ -102,6 +124,10 @@ class MainWindow(QMainWindow):
             self.group.addButton(item)
             (segment_row if in_header else self.rail_layout).addWidget(item)
             self.nav_buttons[key] = item
+            if not in_header:
+                self.rail_buttons[key] = item
+        self.rail_modules = list(DEFAULT_RAIL_MODULES)
+        self.current_key = None
         self.nav_lens = GlassNavigation(segments)
         self.rail_layout.addStretch()
         self.rail_layout.addWidget(rule())
@@ -126,12 +152,28 @@ class MainWindow(QMainWindow):
         self.bar_extra.addWidget(widget)
         return widget
 
+    def set_rail_modules(self, keys):
+        """Show only the selected quick-entry modules; keep at least one."""
+        chosen = [key for key, _title, _description in MODULES if key in set(keys)]
+        if not chosen:
+            chosen = list(DEFAULT_RAIL_MODULES)
+        self.rail_modules = chosen
+        for key, item in self.rail_buttons.items():
+            item.setVisible(key in chosen)
+        if self.current_key in self.rail_buttons and self.current_key not in chosen and "modules" in self.pages:
+            self.navigate("modules")
+        return list(chosen)
+
+    def rail_quick_modules(self):
+        return list(self.rail_modules)
+
     def navigate(self, key):
         page, viewport = self.pages[key]
         self.stack.setCurrentWidget(viewport)
         if key == "settings":
             viewport.verticalScrollBar().setValue(0)
         self.stack.setAccessibleName(dict(NAV)[key])
+        self.current_key = key
         self.nav_buttons[key].setChecked(True)
         self.nav_lens.select(self.nav_buttons[key] if key in HEADER_ROUTES else None)
         if hasattr(page, "refresh_on_open"):
