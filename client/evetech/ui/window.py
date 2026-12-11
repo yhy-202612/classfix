@@ -1,6 +1,6 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QScrollArea,
+    QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QScrollArea, QScroller,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -18,6 +18,11 @@ NAV = (
     ("check", "课前巡检"),
 )
 HEADER_ROUTES = {"settings", "home", "history"}
+
+
+def enable_touch_scroll(area):
+    # TouchGesture leaves mouse drags and wheel events on the normal widget path.
+    QScroller.grabGesture(area.viewport(), QScroller.ScrollerGestureType.TouchGesture)
 
 
 class Page(QWidget):
@@ -111,6 +116,7 @@ class MainWindow(QMainWindow):
         viewport = QScrollArea()
         viewport.setWidgetResizable(True)
         viewport.setWidget(page)
+        enable_touch_scroll(viewport)
         self.stack.addWidget(viewport)
         self.pages[key] = (page, viewport)
 

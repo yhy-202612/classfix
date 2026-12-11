@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import Qt, QLockFile
 from PySide6.QtWidgets import QApplication
@@ -268,9 +268,12 @@ class MonitorTest(unittest.TestCase):
         format_popup.notify_problem(MediaProblem(5, "不支持的视频格式！", "codec"))
         self.assertEqual(format_popup.title.text(), "不支持的视频格式！ 第5页")
         self.assertEqual(format_popup.windowOpacity(), 1.0)
-        QTest.qWait(230)
+        lane = stack.lanes[format_popup.screen()]
+        # Advance Qt's animation clock directly; a slow frame near the deadline
+        # can still report an intermediate position after a fixed wall-clock wait.
+        lane.animation.setCurrentTime(lane.animation.duration())
         available = format_popup.screen().availableGeometry()
-        margin = stack.lanes[format_popup.screen()].MARGIN
+        margin = lane.MARGIN
         self.assertEqual(format_popup.geometry().right(), available.right() - margin)
         self.assertEqual(format_popup.geometry().bottom(), available.bottom() - margin)
         self.assertTrue(format_popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
@@ -302,6 +305,40 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(second.listen(), "handoff")
             first.server.close()
             first.lock.unlock()
+
+    def test_replacement_never_terminates_changed_lock_owner(self):
+        instance = SingleInstance("EveTech-Test-replace", Path(tempfile.gettempdir()) / "unused.lock",
+                                  lambda _message: None)
+        expected = (123, 456.0, "EveTech.exe")
+        with patch.object(instance, "replacement_candidate", return_value=(123, 457.0, "EveTech.exe")), \
+             patch("evetech.instance.psutil.Process") as process:
+            self.assertFalse(instance.close_blocking_instance(expected))
+            process.assert_not_called()
+
+    def test_replacement_waits_for_selected_process_to_exit(self):
+        instance = SingleInstance("EveTech-Test-replace", Path(tempfile.gettempdir()) / "unused.lock",
+                                  lambda _message: None)
+        expected = (123, 456.0, "EveTech.exe")
+        proc = Mock()
+        proc.create_time.return_value = expected[1]
+        with patch.object(instance, "replacement_candidate", return_value=expected), \
+             patch("evetech.instance.psutil.Process", return_value=proc) as process:
+            self.assertTrue(instance.close_blocking_instance(expected))
+            process.assert_called_once_with(expected[0])
+            self.assertEqual(proc.method_calls[-2][0], "terminate")
+            proc.wait.assert_called_once_with(timeout=5)
+
+    def test_lock_permission_error_does_not_attempt_instance_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            instance = SingleInstance("EveTech-Test-denied", Path(temporary) / "instance.lock", lambda _: None)
+            instance.lock = Mock()
+            instance.lock.tryLock.return_value = False
+            instance.lock.error.return_value = QLockFile.LockError.PermissionError
+            with patch("evetech.instance.QLocalSocket") as socket:
+                self.assertEqual(instance.listen(), "error")
+            self.assertEqual(instance.startup_error, ("lock", "PermissionError"))
+            socket.assert_not_called()
+            instance.lock.removeStaleLockFile.assert_not_called()
 
     def test_blocked_lock_reports_instead_of_silent_exit(self):
         """旧版本占着锁、又没有同名本地服务时，必须报 blocked（界面据此提示用户）。"""

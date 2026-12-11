@@ -125,7 +125,7 @@ class _ItchRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, _official_url(newurl, archive=self.archive))
 
 
-def download_archive():
+def download_archive(on_progress=None):
     session = urllib.request.build_opener(
         _ItchRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
@@ -152,12 +152,24 @@ def download_archive():
         url = _official_url(json.loads(file)["url"], archive=True)
         downloads = urllib.request.build_opener(_ItchRedirect(archive=True))
         with downloads.open(url, timeout=25) as response:
-            return response.read(_GOOSE_SIZE + 1)
+            content = bytearray()
+            while len(content) <= _GOOSE_SIZE:
+                chunk = response.read(min(64 * 1024, _GOOSE_SIZE + 1 - len(content)))
+                if not chunk:
+                    break
+                content.extend(chunk)
+                if on_progress:
+                    on_progress("download", min(len(content), _GOOSE_SIZE), _GOOSE_SIZE)
+            return content
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise GooseInstallError("无法从 itch.io 下载，请重试或导入官方 Windows ZIP。") from error
 
 
-def install_goose(archive=None):
+def install_goose(archive=None, on_progress=None):
+    def report(stage):
+        if on_progress:
+            on_progress(stage, 0, 0)
+
     base = data_directory() / "desktop-goose"
     target = base / "v0.31"
     try:
@@ -167,9 +179,11 @@ def install_goose(archive=None):
         elif original_goose_available(target):
             return target
         else:
-            content = download_archive()
+            content = download_archive(on_progress=on_progress) if on_progress else download_archive()
+        report("verify")
         if len(content) != _GOOSE_SIZE or hashlib.sha256(content).hexdigest() != _GOOSE_SHA256:
             raise GooseInstallError("这不是官方的 Desktop Goose v0.31 Windows ZIP，请重新从 itch.io 下载。")
+        report("install")
         base.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="goose-", dir=base) as staging:
             unpack(io.BytesIO(content), staging)

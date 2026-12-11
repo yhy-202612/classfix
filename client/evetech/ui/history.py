@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QDialog, QListWidget, QScrollArea, QVBoxLayout, QW
 from ..model import RECOVERY
 from .report import display_comparison, display_report
 from .widgets import button, label, panel
-from .window import Page
+from .window import Page, enable_touch_scroll
 
 
 class HistoryPage(Page):
@@ -16,6 +16,7 @@ class HistoryPage(Page):
         content.addWidget(self.message)
         self.list = QListWidget()
         self.list.setMinimumHeight(310)
+        enable_touch_scroll(self.list)
         self.list.currentRowChanged.connect(self.selection_changed)
         self.list.itemActivated.connect(self.open_record)
         content.addWidget(self.list)
@@ -63,6 +64,7 @@ class HistoryPage(Page):
             display_comparison(body, item.initial, item.latest)
         body.addStretch()
         viewport.setWidget(content)
+        enable_touch_scroll(viewport)
         outer.addWidget(viewport, 1)
         outer.addWidget(button("关闭", dialog.close))
         dialog.exec()

@@ -39,6 +39,48 @@ class ShellTest(unittest.TestCase):
                 self.assertIs(window.stack.currentWidget(), window.pages[key][1])
         window.close()
 
+    def test_touch_swipe_scrolls_page_without_swallowing_taps(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QScroller, QVBoxLayout, QWidget
+        from shiboken6 import delete
+        from evetech.ui.window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(delete, window)
+        page = QWidget()
+        page.setMinimumHeight(1800)
+        layout = QVBoxLayout(page)
+        button = QPushButton("Tap", page)
+        layout.addWidget(button)
+        layout.addStretch()
+        clicks = []
+        button.clicked.connect(lambda: clicks.append(True))
+        window.add_page("settings", page)
+        window.show()
+        QTest.qWait(60)
+        area = window.pages["settings"][1]
+        viewport = area.viewport()
+        device = QTest.createTouchDevice()
+        start = viewport.rect().center()
+        touch = QTest.touchEvent(viewport, device)
+        touch.press(0, start, viewport).commit()
+        for step in range(1, 11):
+            QTest.qWait(24)
+            touch.move(0, start - QPoint(0, step * 18), viewport).commit()
+        self.assertGreater(area.verticalScrollBar().value(), 0)
+        touch.release(0, start - QPoint(0, 180), viewport).commit()
+        self.assertEqual(clicks, [])
+        QScroller.scroller(viewport).stop()
+        area.verticalScrollBar().setValue(0)
+        QTest.qWait(80)
+        position = button.mapTo(viewport, button.rect().center())
+        touch.press(0, position, viewport).commit()
+        QTest.qWait(40)
+        touch.release(0, position, viewport).commit()
+        QTest.qWait(80)
+        self.assertEqual(clicks, [True])
+
     def click(self, parent, text):
         self.app.processEvents()
         buttons = [widget for widget in parent.findChildren(QPushButton)

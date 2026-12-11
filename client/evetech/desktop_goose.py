@@ -200,7 +200,7 @@ class DesktopGoose(QObject):
                 self.process.setProgram(str(root / "GooseDesktop.exe"))
                 self.process.setWorkingDirectory(str(root))
                 self.process.setArguments([])
-                self.status.emit("请在官方 Desktop Goose 的 Mod 提示中允许，才能启动课堂桌鹅。")
+                self.status.emit("等待 Desktop Goose 授权。若信任此安装包，请在 Mod Enabler Warning 点「是」。")
                 self._startup_wait.start()
             else:
                 self.process.setProgram(str(self.executable))

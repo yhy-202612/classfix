@@ -3,12 +3,62 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from PySide6.QtWidgets import QMessageBox
+
+from evetech.ui.preferences import SettingsPage
 
 from evetech import wallpaper
 
 
 class WallpaperTests(unittest.TestCase):
+    def test_settings_installs_and_retries_only_with_confirmation(self):
+        for accepted in (False, True):
+            with self.subTest(accepted=accepted):
+                controls = SimpleNamespace(aurora_apply=Mock(), lively_open=Mock(), bing_open=Mock(),
+                                           wallpaper_status=Mock())
+                operation = Mock(side_effect=[wallpaper.WallpaperDependencyMissing("lively"), "applied"])
+                decision = QMessageBox.StandardButton.Yes if accepted else QMessageBox.StandardButton.No
+                with (patch("evetech.ui.preferences.run_job", side_effect=lambda job, done, failed: done(job())),
+                      patch("evetech.ui.preferences.QMessageBox.question", return_value=decision) as confirm,
+                      patch.object(wallpaper, "install_wallpaper_dependency") as install):
+                    SettingsPage.run_wallpaper(controls, operation)
+                confirm.assert_called_once()
+                controls.aurora_apply.setEnabled.assert_called_with(True)
+                self.assertEqual(operation.call_count, 2 if accepted else 1)
+                if accepted:
+                    install.assert_called_once_with("lively")
+                    controls.wallpaper_status.setText.assert_called_with("applied")
+                else:
+                    install.assert_not_called()
+
+    def test_settings_does_not_install_for_other_errors(self):
+        controls = SimpleNamespace(aurora_apply=Mock(), lively_open=Mock(), bing_open=Mock(), wallpaper_status=Mock())
+        operation = Mock(side_effect=wallpaper.WallpaperError("asset unavailable"))
+        with (patch("evetech.ui.preferences.run_job", side_effect=lambda job, done, failed: done(job())),
+              patch("evetech.ui.preferences.QMessageBox.question") as confirm,
+              patch.object(wallpaper, "install_wallpaper_dependency") as install):
+            SettingsPage.run_wallpaper(controls, operation)
+        confirm.assert_not_called()
+        install.assert_not_called()
+        controls.wallpaper_status.setText.assert_called_with("asset unavailable")
+
+    def test_dependency_installer_uses_exact_winget_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            winget = local / "Microsoft" / "WindowsApps" / "winget.exe"
+            winget.parent.mkdir(parents=True)
+            winget.touch()
+            with (patch.object(wallpaper, "_windows_user_data", return_value=local),
+                  patch.object(wallpaper.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                  patch.object(wallpaper.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run):
+                wallpaper.install_wallpaper_dependency("bing")
+            self.assertEqual(run.call_args.args[0][:8],
+                             [str(winget), "install", "--id", "Microsoft.BingWallpaper", "--exact",
+                              "--source", "winget", "--interactive"])
+
     def test_exports_offline_package(self):
         with tempfile.TemporaryDirectory() as temp:
             destination = Path(temp) / "极光.zip"

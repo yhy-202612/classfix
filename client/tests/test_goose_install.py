@@ -40,6 +40,19 @@ class GooseInstallTest(unittest.TestCase):
             self.assertEqual(goose_install.install_goose(), folder)
         download.assert_not_called()
 
+    def test_download_install_reports_verification_and_installation(self):
+        events = []
+        payload = self.archive.read_bytes()
+
+        def fetch(on_progress):
+            on_progress("download", len(payload), len(payload))
+            return payload
+
+        with patch.object(goose_install, "download_archive", side_effect=fetch):
+            folder = goose_install.install_goose(on_progress=lambda *event: events.append(event))
+        self.assertTrue(goose_install.original_goose_available(folder))
+        self.assertEqual(events, [("download", len(payload), len(payload)), ("verify", 0, 0), ("install", 0, 0)])
+
     def test_reject_modified_zip_before_extraction(self):
         data = self.archive.read_bytes()
         self.archive.write_bytes(b"!" + data[1:])

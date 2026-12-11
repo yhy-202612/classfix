@@ -38,6 +38,30 @@ from .ui.widgets import button
 from .ui.window import AidPage, HomePage, MainWindow
 
 
+def replace_blocking_instance(instance):
+    candidate = instance.replacement_candidate()
+    if candidate is None:
+        QMessageBox.warning(None, "无法启动 EveTech",
+                            "无法确认阻止启动的是哪个进程。请从托盘退出旧版 EveTech 或 ClassFix，再重试。")
+        return False
+    _pid, _created, exe = candidate
+    dialog = QMessageBox(QMessageBox.Icon.Warning, "EveTech 已在运行",
+                         "检测到另一个 EveTech 或 ClassFix 正在运行。")
+    dialog.setInformativeText(f"{exe}\n\n可关闭该实例并启动当前版本。此操作不会卸载旧版或删除文件，"
+                              "但旧实例中尚未保存的操作可能丢失。")
+    replace = dialog.addButton("关闭另一实例并启动此版本", QMessageBox.ButtonRole.DestructiveRole)
+    cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+    dialog.setDefaultButton(cancel)
+    dialog.setEscapeButton(cancel)
+    dialog.exec()
+    if dialog.clickedButton() is not replace:
+        return False
+    if instance.close_blocking_instance(candidate) and instance.listen() == "primary":
+        return True
+    QMessageBox.warning(None, "未能切换实例", "请从托盘退出旧版，然后重新打开当前版本。")
+    return False
+
+
 def create_window(directory=None):
     app = QApplication.instance()
     window = MainWindow()
@@ -337,19 +361,25 @@ def main():
                 window.activateWindow()
 
         # Share the guard with existing ClassFix versions that use the same database.
-        instance = SingleInstance("ClassFix-PowerPoint-Monitor", data_directory() / "instance.lock", receive, app)
-        state = instance.listen()
+        lock_path = data_directory() / "instance.lock"
+        try:
+            instance = SingleInstance("ClassFix-PowerPoint-Monitor", lock_path, receive, app)
+            state = instance.listen()
+        except OSError as error:
+            QMessageBox.critical(None, "无法访问 EveTech 数据目录", f"{lock_path.parent}\n\n{error}")
+            return 1
         if state == "handoff":
             return 0
-        if state == "blocked":
-            owner = instance.lock_owner()
-            QMessageBox.warning(
-                None, "EveTech 已在运行",
-                "已经有一个 EveTech 在运行%s。\n\n"
-                "如果那是旧版本，它会让新版「装上去了却打不开」：请到屏幕右下角托盘里"
-                "右键 EveTech 图标选择「退出」，然后再启动新版。\n\n"
-                "如果只是想打开窗口，直接在托盘图标上双击即可。"
-                % (("（进程号 %s）" % owner) if owner else ""))
+        if state == "error":
+            stage, detail = instance.startup_error
+            if stage == "lock":
+                reason = "当前进程没有权限创建实例锁。" if detail == "PermissionError" else "无法创建实例锁。"
+                message = f"{reason}\n\n{lock_path}\n\n系统状态：{detail}"
+            else:
+                message = f"无法建立本地实例通信。\n\n{detail}"
+            QMessageBox.critical(None, "无法启动 EveTech", message)
+            return 1
+        if state == "blocked" and not replace_blocking_instance(instance):
             return 0
 
     window = create_window()
