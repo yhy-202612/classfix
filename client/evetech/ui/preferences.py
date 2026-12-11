@@ -3,15 +3,16 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
-                               QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QInputDialog, QLineEdit,
+                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
 from .. import delta
 from ..ai import AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, evidence, ollama_base, ollama_models, validate_config
-from ..desktop_goose import DEEPSEEK_MODEL, DEEPSEEK_URL, original_goose_available, resolve_goose_folder
+from ..desktop_goose import (DEEPSEEK_MODEL, DEEPSEEK_URL, GOOSE_MOTION, goose_motion_value,
+                             original_goose_available, resolve_goose_folder)
 from ..goose_install import GOOSE_PAGE, GooseInstallError, install_goose
 from ..pptx import find_ffprobe
 from ..startup import set_startup, startup_enabled
@@ -21,7 +22,7 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
 from .. import wallpaper
 from .glass import GlassSwitch
 from .jobs import run_job
-from .theme import apply_goose_theme, apply_theme
+from .theme import THEMES, apply_goose_theme, apply_theme
 from .widgets import button, horizontal, label, panel
 from .window import Page
 
@@ -34,7 +35,7 @@ def valid_phone(text):
 class SettingsPage(Page):
     def __init__(self, app, settings, save, location, on_runtime_changed=None, account=None,
                  on_account_changed=None):
-        super().__init__("设置", "配置本机媒体检测、账号积分、主题和可选 AI 服务。")
+        super().__init__("设置", "调整外观、课堂监视和桌鹅。")
         self.app = app
         self.values = settings
         self.save_values = save
@@ -173,14 +174,17 @@ class SettingsPage(Page):
         self.goose_status = label("问桌鹅会使用「AI 设置」里的 Ollama 模型或 DeepSeek 密钥。", "muted")
         self.goose_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content.addWidget(self.goose_status)
+        content.addWidget(self.goose_motion_panel(settings))
         self.body.addWidget(self.goose_panel)
 
         appearance, content = panel()
         content.addWidget(label("外观与数据", "heading"))
         self.theme = QComboBox()
-        self.theme.addItem("浅色", "light")
-        self.theme.addItem("深色", "dark")
-        self.theme.setCurrentIndex(1 if settings.get("theme") == "dark" else 0)
+        for key, (name, colors) in THEMES.items():
+            swatch = QPixmap(16, 16)
+            swatch.fill(QColor(colors["solid"]))
+            self.theme.addItem(QIcon(swatch), name, key)
+        self.theme.setCurrentIndex(max(0, self.theme.findData(settings.get("theme", "light"))))
         self.theme.setAccessibleName("配色")
         self.material = QComboBox()
         self.material.addItem("液态玻璃", "glass")
@@ -192,13 +196,15 @@ class SettingsPage(Page):
         appearance_row.addWidget(self.material, 1)
         appearance_row.addWidget(button("应用外观", self.save_appearance))
         content.addLayout(appearance_row)
+        examples = button("交互效果示例 ↗", self.open_examples, "link")
+        content.addWidget(examples, alignment=Qt.AlignmentFlag.AlignLeft)
         self.appearance_status = label("", "muted")
         self.appearance_status.hide()
         content.addWidget(self.appearance_status)
         content.addWidget(label(f"诊断记录位置 · {location}", "small"))
-        self.body.addWidget(appearance)
-        self.body.addWidget(self.wallpaper_panel(settings))
-
+        self.body.insertWidget(0, appearance)
+        wallpaper_settings = self.wallpaper_panel(settings)
+        self.body.addWidget(wallpaper_settings)
         self.body.addWidget(self.account_panel(self.account))
 
         self.pending = None
@@ -206,7 +212,16 @@ class SettingsPage(Page):
         self.ticker = QTimer(self)
         self.ticker.setInterval(400)
         self.ticker.timeout.connect(self.paint_progress)
-        self.body.addWidget(self.update_panel(settings))
+        updates = self.update_panel(settings)
+        self.body.addWidget(updates)
+
+        shortcuts = horizontal(7)
+        for title, section in (("后台监视", background), ("桌鹅", self.goose_panel),
+                               ("AI 服务", self.ai_panel), ("壁纸", wallpaper_settings),
+                               ("更新", updates)):
+            shortcuts.addWidget(button(title, lambda _checked=False, target=section: self.scroll_to(target)))
+        shortcuts.addStretch()
+        self.body.insertLayout(0, shortcuts)
 
         row = horizontal()
         row.addWidget(button("保存设置", self.save, "primary"))
@@ -214,6 +229,82 @@ class SettingsPage(Page):
         row.addWidget(self.message, 1)
         self.body.addLayout(row)
         self.refresh_on_open()
+
+    def scroll_to(self, section):
+        ancestor = self.parentWidget()
+        while ancestor is not None and not isinstance(ancestor, QScrollArea):
+            ancestor = ancestor.parentWidget()
+        if ancestor is not None:
+            ancestor.verticalScrollBar().setValue(section.mapTo(self, section.rect().topLeft()).y() - 12)
+
+    def open_examples(self):
+        index = install_root() / "examples" / "index.html"
+        if not index.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(index))):
+            QMessageBox.warning(self, "交互效果示例", "无法打开示例。请检查完整发布包的 examples 文件夹。")
+
+    def goose_motion_panel(self, settings):
+        block = QWidget()
+        content = QVBoxLayout(block)
+        content.setContentsMargins(0, 4, 0, 0)
+        content.addWidget(label("停步与驻足", "strong"))
+        self.goose_stock_stop = QCheckBox("使用 Desktop Goose 原版停步")
+        self.goose_stock_stop.setChecked(settings.get("desktop_goose_stock_stop") == "1")
+        content.addWidget(self.goose_stock_stop)
+        self.goose_motion = {}
+        for key, title in (
+            ("desktop_goose_brake_ms", "全速减速时长"),
+            ("desktop_goose_brake_falloff", "前段制动力"),
+            ("desktop_goose_rest_min_ms", "最短驻足"),
+            ("desktop_goose_rest_max_ms", "最长驻足"),
+        ):
+            _, _, minimum, maximum = GOOSE_MOTION[key]
+            control = QSpinBox() if key.endswith("falloff") else QDoubleSpinBox()
+            scale = 1 if key.endswith("falloff") else 1000
+            control.setRange(minimum // scale if scale == 1 else minimum / scale,
+                             maximum // scale if scale == 1 else maximum / scale)
+            value = goose_motion_value(settings, key)
+            control.setValue(value if scale == 1 else value / scale)
+            if scale == 1000:
+                control.setSingleStep(.1)
+                control.setSuffix(" 秒")
+            else:
+                control.setSuffix("%")
+                control.setSingleStep(5)
+                control.setToolTip("数值越大，速度在前半段掉得越快。调低会增加滑行距离。")
+            control.setAccessibleName(title)
+            control.setDisabled(self.goose_stock_stop.isChecked())
+            self.goose_stock_stop.toggled.connect(control.setDisabled)
+            row = horizontal(8)
+            row.addWidget(label(title), 1)
+            row.addWidget(control)
+            content.addLayout(row)
+            self.goose_motion[key] = (control, scale)
+        minimum, _ = self.goose_motion["desktop_goose_rest_min_ms"]
+        maximum, _ = self.goose_motion["desktop_goose_rest_max_ms"]
+        maximum.setMinimum(minimum.value())
+        minimum.valueChanged.connect(maximum.setMinimum)
+        actions = horizontal(8)
+        actions.addWidget(button("应用停步参数", self.save_goose_motion))
+        self.goose_motion_status = label("", "muted")
+        actions.addWidget(self.goose_motion_status, 1)
+        content.addLayout(actions)
+        return block
+
+    def goose_motion_values(self):
+        values = {key: str(round(control.value() * scale))
+                  for key, (control, scale) in self.goose_motion.items()}
+        values["desktop_goose_stock_stop"] = "1" if self.goose_stock_stop.isChecked() else "0"
+        return values
+
+    def save_goose_motion(self):
+        values = self.goose_motion_values()
+        if not self.save_values(values):
+            self.goose_motion_status.setText("保存失败，请检查本地数据目录。")
+            return
+        self.values.update(values)
+        if self.on_runtime_changed:
+            self.on_runtime_changed(values)
+        self.goose_motion_status.setText("已应用。")
 
     def wallpaper_panel(self, settings):
         block, content = panel()
@@ -852,7 +943,7 @@ class SettingsPage(Page):
         return {"theme": self.theme.currentData(), "ui_material": self.material.currentData()}
 
     def apply_appearance(self, values):
-        apply_theme(self.app, values["theme"] == "dark", glass=values["ui_material"] == "glass")
+        apply_theme(self.app, glass=values["ui_material"] == "glass", scheme=values["theme"])
 
     def save_appearance(self):
         values = self.appearance_values()
@@ -877,6 +968,7 @@ class SettingsPage(Page):
                   "touch_keyboard_enabled": "1" if self.touch_keyboard.isChecked() else "0",
                   "low_volume_threshold": str(self.threshold.value()),
                   "update_check": "1" if self.auto_check.isChecked() else "0"}
+        values.update(self.goose_motion_values())
         if values["ffprobe"] and not find_ffprobe(values["ffprobe"]):
             message.setText("The selected ffprobe.exe could not be found. Check the path."
                             if from_desktop_pet else "找不到指定的 ffprobe.exe，请检查路径。")

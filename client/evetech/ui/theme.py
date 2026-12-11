@@ -75,6 +75,20 @@ DARK = dict(ink="#e5eefc", bg="#111a28", rail="#161f30", line="#31415a", panel="
             good="#78d9aa", warn="#ffd18b", bad="#ffa5a5", hover="#223650", edge="#4d6688",
             selected="#213c5f", nav="#ccd9ec")
 
+THEMES = {
+    "light": ("雾蓝", LIGHT),
+    "dark": ("深海", DARK),
+    "pine": ("松林", dict(LIGHT, ink="#172f28", bg="#eef5ef", rail="#e5efe8", line="#d3e3d8",
+                         panel="#fbfffc", muted="#4b645a", accent="#185e46", solid="#21674d",
+                         solid_hover="#174f3a", hover="#e9f4ec", edge="#a9c8b4", selected="#d8ece0", nav="#35584c")),
+    "sand": ("暖砂", dict(LIGHT, ink="#392b22", bg="#f7f1e8", rail="#f0e7d9", line="#e6d8c8",
+                         panel="#fffaf3", muted="#6d5b4d", accent="#8a461f", solid="#8d4626",
+                         solid_hover="#773719", hover="#f6ebdc", edge="#ceb69e", selected="#f1dfcb", nav="#624b3b")),
+    "graphite": ("石墨", dict(DARK, ink="#eeeefa", bg="#171820", rail="#1d1e29", line="#3c3c4d",
+                             panel="#252632", muted="#bbbac9", accent="#c4b9ff", solid="#5c49a4",
+                             solid_hover="#6956b7", hover="#343346", edge="#5e5b75", selected="#3e365b", nav="#dedbea")),
+}
+
 GLASS = """
 QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {canvas}; }}
 QWidget#Rail {{ background: {rail_glass}; }}
@@ -112,21 +126,24 @@ QCheckBox[glassSwitch="true"]::indicator {{
 """
 
 
-def glass_colors(dark):
+def glass_colors(colors):
     def slope(top, bottom):
         return f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {top},stop:1 {bottom})"
 
-    if dark:
-        return dict(canvas="#121c2b", rim="#4b6382", blue_edge="#6097df",
-                    rail_glass=slope("#1e2b3f", "#141d2d"), surface=slope("#283951", "#1b293d"),
-                    surface_hover=slope("#324965", "#233a56"), well=slope("#152135", "#1c2b40"),
-                    selection=slope("#304b6d", "#243a58"), scroll=slope("#536d8f", "#384f6e"),
-                    blue=slope("#3474cc", "#2157a6"), blue_hover=slope("#3d81dc", "#2863b5"))
-    return dict(canvas="#f2f6fc", rim="#ffffff", blue_edge="#2b62ad",
-                rail_glass=slope("#f8fbff", "#e8eff9"), surface=slope("#ffffff", "#edf3fb"),
-                surface_hover=slope("#ffffff", "#e1edfc"), well=slope("#e9eff8", "#fafdff"),
-                selection=slope("#f4faff", "#d9e9ff"), scroll=slope("#c1d0e4", "#aebfd6"),
-                blue=slope("#296cca", "#1455b1"), blue_hover=slope("#2b72d2", "#164d9c"))
+    def lighter(key, value):
+        return QColor(colors[key]).lighter(value).name()
+
+    dark = QColor(colors["bg"]).lightness() < 128
+    return dict(canvas=colors["bg"], rim=lighter("edge", 108) if dark else "#ffffff",
+                blue_edge=lighter("solid", 126) if dark else colors["solid_hover"],
+                rail_glass=slope(lighter("rail", 118), colors["rail"]),
+                surface=slope(lighter("panel", 118), colors["rail"]),
+                surface_hover=slope(lighter("hover", 115), colors["hover"]),
+                well=slope(colors["rail"], colors["panel"]),
+                selection=slope(lighter("selected", 118), colors["selected"]),
+                scroll=slope(lighter("edge", 105), colors["edge"]),
+                blue=slope(lighter("solid", 109), colors["solid"]),
+                blue_hover=slope(lighter("solid_hover", 115), colors["solid_hover"]))
 
 
 GOOSE = dict(ink="#ffffff", bg="#171717", rail="#212121", line="#424242", panel="#242424",
@@ -177,12 +194,12 @@ def palette_for(dark=False, *, colors=None):
     return palette
 
 
-def apply_theme(app, dark=False, *, glass=True):
+def apply_theme(app, dark=False, *, glass=True, scheme=None):
     app.setStyle("Fusion")
     app.setProperty("evetechGlass", glass)
-    app.setPalette(palette_for(dark))
-    colors = DARK if dark else LIGHT
+    colors = THEMES.get(scheme, THEMES["dark" if dark else "light"])[1]
+    app.setPalette(palette_for(colors=colors))
     stylesheet = BASE.format(font=FONT, **colors)
     if glass:
-        stylesheet += GLASS.format(**colors, **glass_colors(dark))
+        stylesheet += GLASS.format(**colors, **glass_colors(colors))
     app.setStyleSheet(stylesheet)

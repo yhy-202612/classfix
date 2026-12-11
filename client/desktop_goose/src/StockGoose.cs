@@ -75,6 +75,7 @@ namespace ClassroomGoose
         void Relocate(Point point);
         bool Move(Point target);
         void Wander();
+        void ConfigureWander(HostMessage value);
         void Show();
         void Hide();
         void AllowClicks(bool value);
@@ -186,6 +187,7 @@ namespace ClassroomGoose
             goose.targetPos = goose.position;
             API.Goose.setTaskRoaming(goose);
         }
+        public void ConfigureWander(HostMessage value) { wanderPause.Configure(value); }
         public void Show() { shown = true; }
         public void Hide()
         {
@@ -202,28 +204,36 @@ namespace ClassroomGoose
             if (!value)
             {
                 // The stock idle handler raises the full-screen canvas on every pass.
-                // Pause it while the chat holds the goose in place.
                 Application.Idle -= stockIdle;
+                // Exclude the time spent chatting from stock task and footstep timers.
+                Time.timeStopwatch.Stop();
                 SetClickThrough(true);
             }
             // WS_EX_TRANSPARENT controls hit testing, but a disabled overlay also
             // cannot become the foreground window while the user edits the chat.
             form.Enabled = value;
-            if (value) Application.Idle += stockIdle;
+            if (value)
+            {
+                Time.timeStopwatch.Start();
+                Application.Idle += stockIdle;
+            }
         }
 
         private void RenderFrame(GooseEntity entity)
         {
+            if (!allowClicks) return;
             if (Frame != null) Frame();
             Point center = ScreenPoint(entity.rig.bodyCenter);
             Point beak = Beak;
             var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
                 Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            SetClickThrough(!allowClicks || !shown || !body.Contains(Cursor.Position));
+            SetClickThrough(!shown || !body.Contains(Cursor.Position));
         }
 
         private void Tick(GooseEntity entity)
         {
+            // Windows can still repaint the canvas while the chat owns input.
+            if (!allowClicks) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
         }
@@ -320,6 +330,7 @@ namespace ClassroomGoose
 
         public void Dispose()
         {
+            AllowClicks(true);
             CloseNotepad();
             goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
@@ -348,8 +359,6 @@ namespace ClassroomGoose
 
     internal sealed class StockWanderPause
     {
-        private const float MinBrakingTime = 1f;
-        private const float MaxBrakingTime = 1.5f;
         private readonly int task;
         private readonly FieldInfo pauseStartTime;
         private readonly FieldInfo pauseDuration;
@@ -359,6 +368,13 @@ namespace ClassroomGoose
         private float currentPauseStart;
         private Vector2 arrivalVelocity;
         private float brakingTime;
+        private float activeFalloff;
+        private bool settlingFeet;
+        private bool stockStop;
+        private float maxBrakingTime = 1.5f;
+        private float falloff = 1.45f;
+        private float restMin = 4f;
+        private float restMax = 7f;
 
         internal StockWanderPause(int task, Type dataType)
         {
@@ -369,8 +385,23 @@ namespace ClassroomGoose
             wanderDuration = dataType.GetField("wanderingDuration");
         }
 
+        internal void Configure(HostMessage value)
+        {
+            stockStop = value.GooseStockStop;
+            maxBrakingTime = Math.Max(600, Math.Min(2600, value.GooseBrakeMs ?? 1500)) / 1000f;
+            falloff = Math.Max(110, Math.Min(260, value.GooseBrakeFalloff ?? 145)) / 100f;
+            restMin = Math.Max(1000, Math.Min(15000, value.GooseRestMinMs ?? 4000)) / 1000f;
+            restMax = Math.Max(restMin, Math.Min(20f, (value.GooseRestMaxMs ?? 7000) / 1000f));
+        }
+
         internal void Tick(GooseEntity entity, GooseEntity.TickFunction stockTick)
         {
+            if (stockStop)
+            {
+                currentPause = null;
+                stockTick(entity);
+                return;
+            }
             var data = entity.currentTask == task ? entity.currentTaskData : null;
             float start = data == null ? -1f : (float)pauseStartTime.GetValue(data);
             if (start <= 0f)
@@ -387,10 +418,12 @@ namespace ClassroomGoose
                 arrivalVelocity = entity.velocity;
                 float speed = Vector2.Magnitude(arrivalVelocity);
                 float speedRatio = Math.Min(1f, speed / Math.Max(1f, entity.currentSpeed));
-                brakingTime = speed > 0f ? MinBrakingTime + (MaxBrakingTime - MinBrakingTime) * speedRatio : 0f;
+                brakingTime = speed > 0f ? maxBrakingTime * (2f + speedRatio) / 3f : 0f;
+                activeFalloff = falloff;
+                settlingFeet = true;
                 float duration = (float)pauseDuration.GetValue(data);
                 if (duration >= 1f && duration <= 2f)
-                    pauseDuration.SetValue(data, 1f + 3f * duration);
+                    pauseDuration.SetValue(data, restMin + (restMax - restMin) * (duration - 1f));
                 KeepWanderUntil(data, start + (float)pauseDuration.GetValue(data));
             }
 
@@ -399,13 +432,17 @@ namespace ClassroomGoose
                 float remaining = 1f - Math.Max(0f, Time.time - start) / brakingTime;
                 if (remaining > 0f)
                 {
-                    // A cubic velocity curve weakens braking continuously to zero at rest.
-                    entity.velocity = arrivalVelocity * (remaining * remaining * remaining);
+                    // A long tail gives the stock foot solver room to finish the last step.
+                    entity.velocity = arrivalVelocity * (float)Math.Pow(remaining, activeFalloff);
                     KeepWanderUntil(data, Time.time);
                     BrakeWithStockSteps(entity, stockTick, data, start);
                     return;
                 }
                 brakingTime = 0f;
+            }
+
+            if (settlingFeet)
+            {
                 currentPauseStart = Time.time;
                 pauseStartTime.SetValue(data, currentPauseStart);
                 KeepWanderUntil(data, currentPauseStart + (float)pauseDuration.GetValue(data));
@@ -416,6 +453,11 @@ namespace ClassroomGoose
             entity.targetPos = entity.position;
             entity.velocity = Vector2.zero;
             stockTick(entity);
+            if (settlingFeet)
+            {
+                ProceduralFeets feet = entity.rig.feets;
+                settlingFeet = feet.lFootMoveTimeStart > 0f || feet.rFootMoveTimeStart > 0f;
+            }
         }
 
         private void KeepWanderUntil(GooseTaskData data, float end)

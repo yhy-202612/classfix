@@ -19,6 +19,22 @@ from .update import install_root
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_MODEL = "deepseek-flash"
 
+GOOSE_MOTION = {
+    "desktop_goose_brake_ms": ("GooseBrakeMs", 1500, 600, 2600),
+    "desktop_goose_brake_falloff": ("GooseBrakeFalloff", 145, 110, 260),
+    "desktop_goose_rest_min_ms": ("GooseRestMinMs", 4000, 1000, 15000),
+    "desktop_goose_rest_max_ms": ("GooseRestMaxMs", 7000, 1000, 20000),
+}
+
+
+def goose_motion_value(settings, key):
+    _, default, minimum, maximum = GOOSE_MOTION[key]
+    try:
+        value = int(settings.get(key, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
 
 def resolve_goose_folder(folder):
     if not folder:
@@ -117,7 +133,10 @@ class DesktopGoose(QObject):
             "Token": "",
             "Paused": self.paused,
             "Slideshow": self.slideshow,
+            "GooseStockStop": self._enabled("desktop_goose_stock_stop"),
         }
+        packet.update({wire: goose_motion_value(self.settings, key)
+                       for key, (wire, *_limits) in GOOSE_MOTION.items()})
         if goose:
             config = self.ai_config()
             if config.is_ollama:

@@ -1,9 +1,7 @@
-from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
-
-from .glass import draw_lens, glass_enabled
 
 ICONS = {
     "home": '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -80,101 +78,3 @@ def clear(layout):
             item.widget().deleteLater()
         if item.layout() is not None:
             clear(item.layout())
-
-
-class Hero(QWidget):
-    def __init__(self, action):
-        super().__init__()
-        self.glass_art = QImage()
-        self.setMinimumHeight(187)
-        content = QVBoxLayout(self)
-        content.setContentsMargins(26, 23, 26, 23)
-        content.setSpacing(9)
-        title = label("一键课前检查", "title")
-        title.setStyleSheet("color: #fff")
-        subtitle = label("检查声音、显示连接、网络和 PowerPoint。")
-        subtitle.setStyleSheet("color: #d6e8ff")
-        content.addWidget(title)
-        content.addWidget(subtitle)
-        content.addSpacing(4)
-        launch = button("开始检查", action, glyph="arrow")
-        launch.setStyleSheet("QPushButton {color:#194e9c;background:#fff;border:1px solid #fff;padding:8px 15px;} QPushButton:hover {background:#e4efff;}")
-        content.addWidget(launch, alignment=Qt.AlignmentFlag.AlignLeft)
-        content.addStretch()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        if glass_enabled():
-            if self.glass_art.size() != self.size():
-                self.glass_art = self.render_glass()
-            painter.drawImage(0, 0, self.glass_art)
-            return
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        gradient = QLinearGradient(0, 0, self.width(), self.height())
-        gradient.setColorAt(0, QColor("#123d83"))
-        gradient.setColorAt(1, QColor("#235fb3"))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 12, 12)
-        if self.width() < 580:
-            return
-        x, y = self.width() - 116, self.height() / 2
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor("#5488cd"), 1))
-        for radius in (52, 69, 86):
-            painter.drawEllipse(QRectF(x - radius, y - radius, radius * 2, radius * 2))
-        self.draw_monitor(painter, x, y)
-
-    def render_glass(self):
-        width, height = self.width(), self.height()
-        frame = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
-        frame.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(frame)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(.5, .5, width - 1, height - 1), 15, 15)
-        painter.setClipPath(clip)
-        ground = QLinearGradient(0, 0, width, height)
-        ground.setColorAt(0, QColor("#10264c"))
-        ground.setColorAt(.56, QColor("#184584"))
-        ground.setColorAt(1, QColor("#2364a8"))
-        painter.fillPath(clip, ground)
-        x, y = width - 137, height // 2
-        if width >= 580:
-            light = QRadialGradient(x + 34, y - 37, 182)
-            for position, color in ((0, "#a77cdfff"), (.38, "#6051bdff"), (1, "#0051bdff")):
-                light.setColorAt(position, QColor(color))
-            painter.fillPath(clip, light)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor("#43bcddff"), 1))
-            for radius in (61, 77, 93, 109, 125, 141):
-                painter.drawEllipse(QRectF(x + 29 - radius, y - 18 - radius, 2 * radius, 2 * radius))
-            band = QLinearGradient(x - 130, y + 55, x + 115, y - 58)
-            band.setColorAt(0, QColor("#0046a4ff"))
-            band.setColorAt(.55, QColor("#8f84dfff"))
-            band.setColorAt(1, QColor("#18c6f5ff"))
-            painter.setPen(QPen(band, 1.8))
-            waves = QPainterPath()
-            for offset in (0, 10, 20):
-                waves.moveTo(x - 150, y + 65 + offset)
-                waves.cubicTo(x - 48, y + 43 + offset, x + 24, y - 90 + offset, width, y - 44 + offset)
-            painter.drawPath(waves)
-        painter.end()
-        if width >= 580:
-            backdrop = frame.copy()
-            painter = QPainter(frame)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            draw_lens(painter, backdrop, QRect(x - 67, y - 49, 134, 98), radius=27, strength=23)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            self.draw_monitor(painter, x, y)
-            painter.end()
-        return frame
-
-    def draw_monitor(self, painter, x, y):
-        painter.setPen(QPen(QColor("#e3f3ff"), 1.9))
-        painter.drawRoundedRect(QRectF(x - 30, y - 22, 60, 39), 5, 5)
-        painter.drawLine(int(x), int(y + 17), int(x), int(y + 28))
-        painter.drawLine(int(x - 13), int(y + 28), int(x + 13), int(y + 28))
-        points = [(-21, -2), (-11, -2), (-5, -11), (3, 7), (9, -2), (21, -2)]
-        for first, second in zip(points, points[1:]):
-            painter.drawLine(int(x + first[0]), int(y + first[1]), int(x + second[0]), int(y + second[1]))

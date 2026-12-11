@@ -1,0 +1,26 @@
+.gallery { margin: auto; max-width: 1220px; padding: clamp(16px, 4vw, 46px); }
+.gallery header, .gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gallery header { padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.gallery h1 { font-size: clamp(24px, 4vw, 36px); font-weight: 650; line-height: 1.2; }
+.gallery h2 { font-size: 18px; font-weight: 600; text-transform: capitalize; }
+.gallery p { margin-top: 6px; color: var(--muted-foreground); }
+.gallery header button, .gallery-heading button, .gallery nav input {
+  border: 1px solid var(--border-strong); border-radius: 9px; padding: 8px 12px; background: var(--surface);
+}
+.gallery-body { display: grid; grid-template-columns: minmax(160px, 225px) minmax(0, 1fr); gap: 22px; margin-top: 20px; }
+.gallery nav input { width: 100%; }
+.gallery-list { margin-top: 10px; max-height: 66vh; overflow: auto; }
+.gallery-list button { display: block; text-align: left; border-radius: 8px; padding: 7px 10px; width: 100%; }
+.gallery-list button:hover, .gallery-list button[aria-current] { background: var(--muted); }
+.gallery-list button[aria-current] { font-weight: 650; }
+.gallery :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.gallery-stage {
+  display: grid; place-items: center; min-height: 300px; padding: 20px;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--stage); margin-top: 12px;
+}
+.gallery-stage > * { min-width: 0; max-width: 100%; }
+.gallery pre { padding: 16px; overflow: auto; background: var(--code); margin-top: 12px; border-radius: 10px; }
+@media (max-width: 720px) {
+  .gallery-body { grid-template-columns: 1fr; }
+  .gallery-list { max-height: 140px; }
+}

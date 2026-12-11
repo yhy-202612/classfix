@@ -203,7 +203,7 @@ def create_window(directory=None):
                        on_points=points_changed).exec()
         points_changed(account.points)
 
-    apply_theme(app, settings.get("theme") == "dark", glass=settings.get("ui_material") != "classic")
+    apply_theme(app, glass=settings.get("ui_material") != "classic", scheme=settings.get("theme"))
     watcher = PowerPointWatcher(lambda: settings.get("ffprobe", ""),
                                 int(settings.get("low_volume_threshold", "25")), window)
     diagnostics = LayeredDiagnostics(persist, lambda: settings.get("media_etw", "1") != "0", window)
@@ -269,7 +269,7 @@ def create_window(directory=None):
     window.add_page("aid", AidPage(lambda case: go("video").begin(case), lambda: go("audio").start(), lambda: go("check").start()))
     window.add_page("history", HistoryPage(records))
     window.add_page("settings", preferences)
-    window.navigate("home")
+    window.navigate("settings")
     window.watcher = watcher
     window.layered_diagnostics = diagnostics
     window.settings_values = settings

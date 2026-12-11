@@ -42,7 +42,6 @@ namespace ClassroomGoose
         private bool fullScreen;
         private bool pendingDelivery;
         private bool closed;
-        private bool heldForChat;
         private bool captureAfterClose;
         private string apiKey;
         private bool useOllama;
@@ -89,12 +88,7 @@ namespace ClassroomGoose
             };
             chat.BubbleHidden += () =>
             {
-                if (goose != null)
-                {
-                    goose.AllowClicks(true);
-                    if (heldForChat && phase == Motion.Wandering) goose.Wander();
-                }
-                heldForChat = false;
+                if (goose != null) goose.AllowClicks(true);
                 if (returnFocus != IntPtr.Zero && OwnForeground())
                     Native.SetForegroundWindow(returnFocus);
                 returnFocus = IntPtr.Zero;
@@ -125,6 +119,7 @@ namespace ClassroomGoose
             slideshow = value.Slideshow;
             weekends = value.Weekends;
             debugAlwaysShow = value.DebugAlwaysShow;
+            if (goose != null) goose.ConfigureWander(value);
             string updatedKey = value.Token ?? "";
             if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama ||
                 ollamaUrl != value.OllamaUrl || ollamaModel != value.OllamaModel)
@@ -189,7 +184,6 @@ namespace ClassroomGoose
         private void ShowChat(Point anchor, bool nearGoose)
         {
             if (!OwnForeground()) returnFocus = Native.GetForegroundWindow();
-            heldForChat = nearGoose;
             if (goose != null) goose.AllowClicks(false);
             chat.SetState(request != null, latest);
             chat.Present(anchor, nearGoose, keyboard.Bounds);
@@ -361,11 +355,6 @@ namespace ClassroomGoose
                 return;
             }
 
-            if (heldForChat)
-            {
-                goose.Move(goose.Position);
-                return;
-            }
             if (phase == Motion.Delivering)
             {
                 if (!goose.IsBringingNotepad)

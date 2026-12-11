@@ -5,17 +5,17 @@ from PySide6.QtWidgets import (
 )
 
 from .glass import GlassNavigation
-from .widgets import Hero, button, horizontal, icon, label, panel, rule
+from .widgets import button, horizontal, icon, label, panel, rule
 
 
 NAV = (
-    ("home", "首页"),
+    ("settings", "设置"),
+    ("home", "设备工作台"),
     ("aid", "故障急救"),
     ("video", "PPT 视频诊断"),
     ("audio", "声音诊断"),
     ("check", "课前巡检"),
     ("history", "诊断记录"),
-    ("settings", "设置"),
 )
 
 
@@ -142,7 +142,14 @@ class HomePage(Page):
     def __init__(self, navigate, inspect, load_overview=None):
         super().__init__("课堂设备工作台", "快速定位课堂设备故障，检查修复效果。")
         self.load_overview = load_overview
-        self.body.addWidget(Hero(inspect))
+        actions, action_layout = panel()
+        row = horizontal()
+        row.addWidget(label("课前检查", "heading"))
+        row.addStretch()
+        row.addWidget(button("开始检查", inspect, "primary", "arrow"))
+        action_layout.addLayout(row)
+        action_layout.addWidget(label("检查声音、显示连接、网络和 PowerPoint。", "muted"))
+        self.body.addWidget(actions)
         overview = horizontal(14)
         health, health_layout = panel()
         health_layout.addWidget(label("设备状态", "heading"))

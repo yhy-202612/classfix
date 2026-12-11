@@ -31,6 +31,7 @@ class ShellTest(unittest.TestCase):
         window = create_window(Path(directory.name))
         window.show()
         self.app.processEvents()
+        self.assertIs(window.stack.currentWidget(), window.pages["settings"][1])
         for key, title in NAV:
             with self.subTest(route=key):
                 window.nav_buttons[key].click()
@@ -108,6 +109,7 @@ class ShellTest(unittest.TestCase):
             window = create_window(Path(temporary))
             window.show()
             home = window.pages["home"][0]
+            window.nav_buttons["home"].click()
             self.click(home, "开始检查")
             page = window.pages["check"][0]
             self.wait_for(lambda: page.latest is not None or page.error)

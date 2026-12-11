@@ -10,7 +10,7 @@ EveTech 的目录式发布包使用未修改的 Python、PySide6 Essentials / Sh
 - pycaw 20251023 · [源码与许可证](https://github.com/AndreMiras/pycaw)
 - pywin32 · [源码与许可证](https://github.com/mhammond/pywin32) · Windows 的课件打开验证与事件日志读取，Python 3.13 打包使用 308。
 - PyInstaller 6.22.3 · [源码与许可证](https://github.com/pyinstaller/pyinstaller)
-- Liquid Glass · 首页透镜的边缘折射算法移植自 `refractionMap.ts`。© 2026 Bilal Abdullah Gürşen。源码与发布包内均附 [MIT 许可证](licenses/liquid-glass-MIT.txt)。 [上游算法](https://github.com/bilalgursen/liquid-glass/blob/81a9f3aa223391c22fc56289734bfc2e73143d9c/src/components/liquid-glass/controls/glass/refractionMap.ts)
+- Liquid Glass · 随包交互示例使用公开文档的 React 示例，固定到 `81a9f3aa223391c22fc56289734bfc2e73143d9c`。© 2026 Bilal Abdullah Gürşen。上游采用 [MIT 许可证](licenses/liquid-glass-MIT.txt)，打包依赖署名见 [LICENSES.txt](examples/LICENSES.txt)。 [源代码](https://github.com/bilalgursen/liquid-glass/tree/81a9f3aa223391c22fc56289734bfc2e73143d9c)
 
 - FFprobe / FFmpeg · [source and license](https://ffmpeg.org/legal.html) · 是否适用 LGPL 还是 GPL **以实际打包进去的 ffprobe 为准**，判断方式是运行 `tools\ffprobe.exe -L`：本机验证过的 gyan.dev essentials_build 为 `--enable-gpl --enable-version3`，即 GPLv3-or-later，对应发布包内必须附 GPLv3 全文（命名为 `tools\FFmpeg-LICENSE.txt`）。换成不带 `--enable-gpl` 的 LGPL 构建时才改附 LGPL-2.1 全文。
 
