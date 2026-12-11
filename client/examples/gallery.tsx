@@ -17,8 +17,8 @@ function Gallery() {
     <div className="gallery">
       <header>
         <div>
-          <h1>交互效果示例</h1>
-          <p>调试 {names.length} 个原站互动示例，查看对应的 React 源码。</p>
+          <h1>EveTech</h1>
+          <p>交互效果示例</p>
         </div>
         <button aria-pressed={dark} onClick={() => {
           document.documentElement.dataset.theme = dark ? 'light' : 'dark'
@@ -38,14 +38,19 @@ function Gallery() {
           </div>
         </nav>
         <main>
-          <div className="gallery-heading">
-            <h2>{active.replaceAll('-', ' ')}</h2>
-            <button aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
-              {showCode ? '收起源码' : '查看源码'}
-            </button>
+          <p className="gallery-count">{names.length} 个组件示例</p>
+          <h2>{active.replaceAll('-', ' ')}</h2>
+          <div className="gallery-example">
+            <div className="gallery-heading">
+              <div className="gallery-mode" role="group" aria-label="示例视图">
+                <button aria-pressed={!showCode} onClick={() => setShowCode(false)}>预览</button>
+                <button aria-pressed={showCode} onClick={() => setShowCode(true)}>源码</button>
+              </div>
+              <span>{active}.tsx</span>
+            </div>
+            {!showCode && <div className="gallery-stage"><Component key={active} /></div>}
+            {showCode && <pre><code>{source}</code></pre>}
           </div>
-          <div className="gallery-stage"><Component key={active} /></div>
-          {showCode && <pre><code>{source}</code></pre>}
         </main>
       </div>
     </div>

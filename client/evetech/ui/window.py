@@ -1,6 +1,6 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QMainWindow, QScrollArea,
+    QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QScrollArea,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -11,12 +11,13 @@ from .widgets import button, horizontal, icon, label, panel, rule
 NAV = (
     ("settings", "设置"),
     ("home", "设备工作台"),
+    ("history", "诊断记录"),
     ("aid", "故障急救"),
     ("video", "PPT 视频诊断"),
     ("audio", "声音诊断"),
     ("check", "课前巡检"),
-    ("history", "诊断记录"),
 )
+HEADER_ROUTES = {"settings", "home", "history"}
 
 
 class Page(QWidget):
@@ -24,8 +25,8 @@ class Page(QWidget):
         super().__init__()
         self.setObjectName("Page")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(34, 26, 34, 30)
-        outer.setSpacing(5)
+        outer.setContentsMargins(46, 34, 46, 34)
+        outer.setSpacing(7)
         outer.addWidget(label(title, "title"))
         outer.addWidget(label(description, "muted"))
         outer.addSpacing(15)
@@ -49,58 +50,62 @@ class MainWindow(QMainWindow):
         root = QWidget()
         root.setObjectName("Root")
         self.setCentralWidget(root)
-        outer = QHBoxLayout(root)
+        outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        rail = QWidget()
-        rail.setObjectName("Rail")
-        rail.setFixedWidth(219)
-        self.rail_layout = QVBoxLayout(rail)
-        self.rail_layout.setContentsMargins(14, 20, 14, 17)
-        self.rail_layout.setSpacing(5)
+        bar = QWidget()
+        bar.setObjectName("Bar")
+        bar.setFixedHeight(62)
+        tools = QHBoxLayout(bar)
+        tools.setContentsMargins(20, 0, 20, 0)
+        tools.setSpacing(12)
         mark = label("")
-        mark.setPixmap(icon("logo", "#2f70c8", 32).pixmap(QSize(32, 32)))
+        mark.setPixmap(icon("logo", "#696e7b", 27).pixmap(QSize(27, 27)))
         brand = horizontal(8)
         brand.addWidget(mark)
-        brand.addWidget(label("EveTech", "brand"), 1)
-        self.rail_layout.addLayout(brand)
-        self.rail_layout.addWidget(label("课堂故障诊断与急救助手", "small"))
-        self.rail_layout.addSpacing(19)
-        self.rail_layout.addWidget(label("工作台", "railLabel"))
-        self.rail_layout.addSpacing(3)
+        brand.addWidget(label("EveTech", "brand", wrap=False))
+        tools.addLayout(brand)
+        tools.addStretch(1)
+        segments = QFrame()
+        segments.setObjectName("SegmentBar")
+        segment_row = QHBoxLayout(segments)
+        segment_row.setContentsMargins(5, 4, 5, 4)
+        segment_row.setSpacing(3)
+        tools.addWidget(segments, alignment=Qt.AlignmentFlag.AlignVCenter)
+        tools.addStretch(1)
+        self.bar_extra = horizontal(10)
+        tools.addLayout(self.bar_extra)
+        outer.addWidget(bar)
+        workspace = horizontal(0)
+        rail = QWidget()
+        rail.setObjectName("Rail")
+        rail.setFixedWidth(206)
+        self.rail_layout = QVBoxLayout(rail)
+        self.rail_layout.setContentsMargins(14, 22, 14, 18)
+        self.rail_layout.setSpacing(6)
+        self.rail_layout.addWidget(label("课堂诊断", "railLabel"))
+        self.rail_layout.addSpacing(7)
         self.group = QButtonGroup(self)
         for key, title in NAV:
-            item = button(title, lambda _checked=False, route=key: self.navigate(route), "nav", key)
+            in_header = key in HEADER_ROUTES
+            role = "segment" if in_header else "nav"
+            item = button(title, lambda _checked=False, route=key: self.navigate(route), role,
+                          None if in_header else key)
             item.setCheckable(True)
-            item.setIconSize(QSize(18, 18))
+            item.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            item.setIconSize(QSize(17, 17))
             self.group.addButton(item)
-            self.rail_layout.addWidget(item)
+            (segment_row if in_header else self.rail_layout).addWidget(item)
             self.nav_buttons[key] = item
-        self.nav_lens = GlassNavigation(rail)
+        self.nav_lens = GlassNavigation(segments)
         self.rail_layout.addStretch()
         self.rail_layout.addWidget(rule())
         self.rail_layout.addSpacing(7)
         self.rail_layout.addWidget(label("本地检测 · 默认离线", "small"))
-        self.rail_layout.addWidget(label("Classroom Troubleshooting Assistant", "small"))
-        outer.addWidget(rail)
-        content = QVBoxLayout()
-        content.setSpacing(0)
-        bar = QWidget()
-        bar.setObjectName("Bar")
-        bar.setFixedHeight(51)
-        tools = QHBoxLayout(bar)
-        tools.setContentsMargins(34, 0, 34, 0)
-        self.location = label("")
-        tools.addWidget(self.location)
-        tools.addStretch()
-        tools.addWidget(label("Windows 教学设备", "small"))
-        tools.addSpacing(12)
-        self.bar_extra = horizontal(10)   # 右侧账号栏的插入位
-        tools.addLayout(self.bar_extra)
-        content.addWidget(bar)
+        workspace.addWidget(rail)
         self.stack = QStackedWidget()
-        content.addWidget(self.stack, 1)
-        outer.addLayout(content, 1)
+        workspace.addWidget(self.stack, 1)
+        outer.addLayout(workspace, 1)
 
     def add_page(self, key, page):
         viewport = QScrollArea()
@@ -118,9 +123,11 @@ class MainWindow(QMainWindow):
     def navigate(self, key):
         page, viewport = self.pages[key]
         self.stack.setCurrentWidget(viewport)
-        self.location.setText(dict(NAV)[key])
+        if key == "settings":
+            viewport.verticalScrollBar().setValue(0)
+        self.stack.setAccessibleName(dict(NAV)[key])
         self.nav_buttons[key].setChecked(True)
-        self.nav_lens.select(self.nav_buttons[key])
+        self.nav_lens.select(self.nav_buttons[key] if key in HEADER_ROUTES else None)
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
         return page

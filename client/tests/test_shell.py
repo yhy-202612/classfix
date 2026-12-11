@@ -35,7 +35,7 @@ class ShellTest(unittest.TestCase):
         for key, title in NAV:
             with self.subTest(route=key):
                 window.nav_buttons[key].click()
-                self.assertEqual(window.location.text(), title)
+                self.assertEqual(window.stack.accessibleName(), title)
                 self.assertIs(window.stack.currentWidget(), window.pages[key][1])
         window.close()
 

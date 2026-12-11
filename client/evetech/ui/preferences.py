@@ -4,8 +4,9 @@ import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QInputDialog, QLineEdit,
-                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox,
+                               QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
@@ -20,9 +21,10 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
 from .. import wallpaper
-from .glass import GlassSwitch
+from .glass import GlassComboBox, GlassNavigation, GlassSwitch
 from .jobs import run_job
 from .theme import THEMES, apply_goose_theme, apply_theme
+from .web_controls import load_settings_controls
 from .widgets import button, horizontal, label, panel
 from .window import Page
 
@@ -85,7 +87,7 @@ class SettingsPage(Page):
 
         self.ai_panel, content = panel()
         content.addWidget(label("AI 服务", "heading"))
-        self.ai_provider = QComboBox()
+        self.ai_provider = GlassComboBox()
         self.ai_provider.setAccessibleName("AI 服务")
         self.ai_provider.addItem("自己的 API / DeepSeek", "api")
         self.ai_provider.addItem("本机 Ollama", "ollama")
@@ -109,10 +111,10 @@ class SettingsPage(Page):
         self.ollama_url = self.field(local, "Ollama 本机地址", settings.get("ollama_url") or OLLAMA_URL, OLLAMA_URL)
         local.addWidget(label("本机模型", "strong"))
         row = horizontal()
-        self.ollama_model = QComboBox()
+        self.ollama_model = GlassComboBox()
         self.ollama_model.setAccessibleName("Ollama 本机模型")
         self.ollama_model.setPlaceholderText("点击「刷新模型」读取本机列表")
-        self.ollama_model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.ollama_model.setSizeAdjustPolicy(GlassComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         if settings.get("ollama_model"):
             self.ollama_model.addItem(settings["ollama_model"], settings["ollama_model"])
             self.ollama_model.setCurrentIndex(0)
@@ -177,31 +179,38 @@ class SettingsPage(Page):
         content.addWidget(self.goose_motion_panel(settings))
         self.body.addWidget(self.goose_panel)
 
-        appearance, content = panel()
-        content.addWidget(label("外观与数据", "heading"))
-        self.theme = QComboBox()
+        appearance, content = panel(22, 13)
+        heading = horizontal(8)
+        heading.addWidget(label("外观与数据", "heading"), 1)
+        self.appearance_examples = button("交互效果示例 ↗", self.open_examples, "link")
+        heading.addWidget(self.appearance_examples)
+        content.addLayout(heading)
+        self.theme = GlassComboBox()
         for key, (name, colors) in THEMES.items():
             swatch = QPixmap(16, 16)
             swatch.fill(QColor(colors["solid"]))
             self.theme.addItem(QIcon(swatch), name, key)
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings.get("theme", "light"))))
         self.theme.setAccessibleName("配色")
-        self.material = QComboBox()
+        self.material = GlassComboBox()
         self.material.addItem("液态玻璃", "glass")
         self.material.addItem("经典", "classic")
         self.material.setCurrentIndex(1 if settings.get("ui_material") == "classic" else 0)
         self.material.setAccessibleName("外观样式")
-        appearance_row = horizontal()
-        appearance_row.addWidget(self.theme, 1)
-        appearance_row.addWidget(self.material, 1)
-        appearance_row.addWidget(button("应用外观", self.save_appearance))
-        content.addLayout(appearance_row)
-        examples = button("交互效果示例 ↗", self.open_examples, "link")
-        content.addWidget(examples, alignment=Qt.AlignmentFlag.AlignLeft)
+        for title, control in (("主题色", self.theme), ("控件样式", self.material)):
+            appearance_row = horizontal()
+            appearance_row.addWidget(label(title, "strong"), 1)
+            control.setMinimumWidth(178)
+            appearance_row.addWidget(control)
+            content.addLayout(appearance_row)
+        footer = horizontal()
+        footer.addWidget(label(f"诊断记录位置 · {location}", "small"), 1)
+        self.appearance_apply = button("应用外观", self.save_appearance)
+        footer.addWidget(self.appearance_apply)
+        content.addLayout(footer)
         self.appearance_status = label("", "muted")
         self.appearance_status.hide()
         content.addWidget(self.appearance_status)
-        content.addWidget(label(f"诊断记录位置 · {location}", "small"))
         self.body.insertWidget(0, appearance)
         wallpaper_settings = self.wallpaper_panel(settings)
         self.body.addWidget(wallpaper_settings)
@@ -215,13 +224,39 @@ class SettingsPage(Page):
         updates = self.update_panel(settings)
         self.body.addWidget(updates)
 
-        shortcuts = horizontal(7)
-        for title, section in (("后台监视", background), ("桌鹅", self.goose_panel),
-                               ("AI 服务", self.ai_panel), ("壁纸", wallpaper_settings),
-                               ("更新", updates)):
-            shortcuts.addWidget(button(title, lambda _checked=False, target=section: self.scroll_to(target)))
-        shortcuts.addStretch()
-        self.body.insertLayout(0, shortcuts)
+        self.native_sections = QFrame()
+        self.native_sections.setObjectName("SegmentBar")
+        shortcuts = QHBoxLayout(self.native_sections)
+        shortcuts.setContentsMargins(5, 4, 5, 4)
+        shortcuts.setSpacing(3)
+        group = QButtonGroup(self.native_sections)
+        lens = GlassNavigation(self.native_sections)
+        section_widgets = (
+            ("appearance", "外观", appearance), ("monitor", "后台监视", background),
+            ("goose", "桌鹅", self.goose_panel), ("ai", "AI 服务", self.ai_panel),
+            ("wallpaper", "壁纸", wallpaper_settings), ("updates", "更新", updates),
+        )
+        self.section_widgets = {key: section for key, _, section in section_widgets}
+        self.active_section = "appearance"
+        for key, title, section in section_widgets:
+            item = button(title, lambda _checked=False, target=key: self.open_section(target), "segment")
+            item.setCheckable(True)
+            item.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            group.addButton(item)
+            shortcuts.addWidget(item)
+            if section is appearance:
+                item.setChecked(True)
+                lens.select(item)
+        group.buttonClicked.connect(lens.select)
+        self.control_slot = QWidget()
+        self.control_layout = QVBoxLayout(self.control_slot)
+        self.control_layout.setContentsMargins(0, 0, 0, 0)
+        self.control_layout.setSpacing(0)
+        self.control_layout.addWidget(self.native_sections, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.body.insertWidget(0, self.control_slot)
+        self.controls_view = self.controls_bridge = None
+        self.controls_ready = False
+        QTimer.singleShot(0, self.start_controls)
 
         row = horizontal()
         row.addWidget(button("保存设置", self.save, "primary"))
@@ -229,6 +264,57 @@ class SettingsPage(Page):
         row.addWidget(self.message, 1)
         self.body.addLayout(row)
         self.refresh_on_open()
+
+    def start_controls(self):
+        if self.controls_view is None and self.values.get("ui_material") != "classic":
+            self.controls_view, self.controls_bridge = load_settings_controls(
+                self.control_slot, install_root() / "examples" / "controls.html",
+            )
+            if self.controls_view is not None:
+                self.control_layout.addWidget(self.controls_view)
+                bridge = self.controls_bridge
+                bridge.available.connect(self.controls_available)
+                bridge.section_requested.connect(self.open_section)
+                bridge.monitoring_changed.connect(self.set_monitoring)
+                bridge.examples_requested.connect(self.open_examples)
+                bridge.appearance_requested.connect(self.save_appearance)
+                self.controls_view.page().renderProcessTerminated.connect(self.controls_terminated)
+        self.sync_controls()
+
+    def controls_available(self):
+        self.controls_ready = True
+        self.sync_controls()
+
+    def controls_terminated(self, _status, _code):
+        self.controls_ready = False
+        self.sync_controls()
+
+    def sync_controls(self):
+        ready = self.controls_ready and self.values.get("ui_material") != "classic"
+        self.native_sections.setVisible(not ready)
+        self.appearance_examples.setVisible(not ready)
+        self.appearance_apply.setVisible(not ready)
+        self.monitor.setVisible(not ready)
+        if self.controls_view is not None:
+            self.controls_view.setVisible(ready)
+            color = self.app.palette().window().color()
+            self.controls_view.page().setBackgroundColor(color)
+            self.controls_bridge.state.emit(self.active_section, self.monitor.isChecked(), color.name(),
+                                            color.lightness() < 128)
+
+    def open_section(self, key):
+        if key in self.section_widgets:
+            self.active_section = key
+            self.scroll_to(self.section_widgets[key])
+
+    def set_monitoring(self, enabled):
+        values = {"monitor_enabled": "1" if enabled else "0"}
+        if self.save_values(values):
+            self.values.update(values)
+            self.monitor.setChecked(enabled)
+            if self.on_runtime_changed:
+                self.on_runtime_changed(values)
+        self.sync_controls()
 
     def scroll_to(self, section):
         ancestor = self.parentWidget()
@@ -944,6 +1030,7 @@ class SettingsPage(Page):
 
     def apply_appearance(self, values):
         apply_theme(self.app, glass=values["ui_material"] == "glass", scheme=values["theme"])
+        self.start_controls()
 
     def save_appearance(self):
         values = self.appearance_values()
@@ -1020,7 +1107,7 @@ class AnalysisDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
 
         layout.addWidget(label("分析通道", "strong"))
-        self.channel = QComboBox()
+        self.channel = GlassComboBox()
         if config.is_ollama and config.model:
             self.channel.addItem(f"本机 Ollama · {config.model}", "ollama")
         if self.account.signed_in:
@@ -1038,7 +1125,7 @@ class AnalysisDialog(QDialog):
         layout.addWidget(self.endpoint)
 
         layout.addWidget(label("补充已执行的排障操作", "heading"))
-        self.action = QComboBox()
+        self.action = GlassComboBox()
         for key, title in FEEDBACK.items():
             self.action.addItem(title, key)
         self.action.currentIndexChanged.connect(self.update_preview)

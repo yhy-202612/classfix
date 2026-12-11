@@ -8,6 +8,7 @@ QWidget {{ color: {ink}; }}
 QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {bg}; }}
 QWidget#Rail {{ background: {rail}; border-right: 1px solid {line}; }}
 QWidget#Bar {{ background: {panel}; border-bottom: 1px solid {line}; }}
+QFrame#SegmentBar {{ background: {rail}; border: 1px solid {line}; border-radius: 19px; }}
 QFrame#Panel {{ background: {panel}; border: 1px solid {line}; border-radius: 12px; }}
 QFrame#Rule {{ background: {line}; max-height: 1px; border: 0; }}
 /* ---- 弹窗与浮层：必须显式给底色，否则深色主题下会沿用系统浅色底而字已变浅 ---- */
@@ -46,6 +47,11 @@ QPushButton[role="nav"] {{ text-align: left; padding: 8px 12px; background: tran
   border: 1px solid transparent; color: {nav}; }}
 QPushButton[role="nav"]:hover {{ background: {hover}; }}
 QPushButton[role="nav"]:checked {{ background: {selected}; color: {accent}; font-weight: 700; }}
+QPushButton[role="segment"] {{ background: transparent; border: 1px solid transparent;
+  border-radius: 16px; padding: 5px 11px; color: {muted}; }}
+QPushButton[role="segment"]:hover {{ color: {ink}; background: {hover}; }}
+QPushButton[role="segment"]:checked {{ color: {ink}; background: {panel}; }}
+QPushButton[role="segment"]:focus {{ border-color: {accent}; }}
 QPushButton[role="link"] {{ background: transparent; border-color: transparent; color: {accent}; }}
 QPushButton[role="link"]:hover {{ background: {hover}; }}
 QPushButton[role="account"] {{ text-align: left; padding: 5px 11px; border-radius: 9px; }}
@@ -66,18 +72,18 @@ QTabBar::tab {{ background: {panel}; padding: 9px 14px; border-bottom: 2px solid
 QTabBar::tab:selected {{ color: {accent}; border-bottom-color: {accent}; }}
 """
 
-LIGHT = dict(ink="#16253a", bg="#f4f7fb", rail="#edf2f8", line="#dce5f0", panel="#ffffff",
-             muted="#52647b", accent="#1554b5", solid="#185abf", solid_hover="#124a9f",
-             good="#126845", warn="#854e08", bad="#ae3232", hover="#f0f5fd", edge="#bacbe0",
-             selected="#dceaff", nav="#334863")
-DARK = dict(ink="#e5eefc", bg="#111a28", rail="#161f30", line="#31415a", panel="#1b283a",
-            muted="#a8bad1", accent="#9dc5ff", solid="#235bb1", solid_hover="#286bd0",
-            good="#78d9aa", warn="#ffd18b", bad="#ffa5a5", hover="#223650", edge="#4d6688",
-            selected="#213c5f", nav="#ccd9ec")
+LIGHT = dict(ink="#151517", bg="#f8f8fa", rail="#eeeef1", line="#e2e2e6", panel="#fefeff",
+             muted="#60606a", accent="#414147", solid="#27272b", solid_hover="#404047",
+             good="#126845", warn="#854e08", bad="#ae3232", hover="#ededf2", edge="#c4c4cc",
+             selected="#eaeaf0", nav="#51515c")
+DARK = dict(ink="#f3f3f6", bg="#141416", rail="#232326", line="#363639", panel="#1d1d20",
+            muted="#adadb5", accent="#d5d5dd", solid="#48484f", solid_hover="#585860",
+            good="#78d9aa", warn="#ffd18b", bad="#ffa5a5", hover="#2c2c31", edge="#595960",
+            selected="#37373d", nav="#c7c7ce")
 
 THEMES = {
-    "light": ("雾蓝", LIGHT),
-    "dark": ("深海", DARK),
+    "light": ("银灰", LIGHT),
+    "dark": ("曜黑", DARK),
     "pine": ("松林", dict(LIGHT, ink="#172f28", bg="#eef5ef", rail="#e5efe8", line="#d3e3d8",
                          panel="#fbfffc", muted="#4b645a", accent="#185e46", solid="#21674d",
                          solid_hover="#174f3a", hover="#e9f4ec", edge="#a9c8b4", selected="#d8ece0", nav="#35584c")),
@@ -91,24 +97,33 @@ THEMES = {
 
 GLASS = """
 QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {canvas}; }}
-QWidget#Rail {{ background: {rail_glass}; }}
-QWidget#Bar {{ background: {surface}; }}
-QFrame#Panel {{ border-radius: 15px; }}
-QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{
-  background: {surface}; border: 1px solid {line}; border-top-color: {rim}; border-radius: 10px;
+QWidget#Rail, QWidget#Bar {{ background: {canvas}; }}
+QFrame#Panel {{ border-radius: 14px; }}
+QFrame#SegmentBar {{ background: {well}; border-color: {line}; }}
+QLabel[role="title"] {{ font-size: 38px; font-weight: 650; }}
+QPushButton, QComboBox, QSpinBox, QDoubleSpinBox {{
+  background: {surface}; border: 1px solid {line}; border-top-color: {rim}; border-radius: 18px;
 }}
+QLineEdit, QPlainTextEdit {{ border-radius: 13px; }}
 QPushButton:hover, QComboBox:hover {{ background: {surface_hover}; }}
 QPushButton:pressed {{ background: {well}; }}
 QPushButton:disabled {{ background: {rail}; border-color: {line}; }}
 QPushButton:focus, QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QListWidget:focus {{ border-color: {accent}; }}
-QPushButton[role="primary"]:enabled {{ background: {blue}; border: 1px solid {blue_edge}; }}
-QPushButton[role="primary"]:enabled:hover {{ background: {blue_hover}; }}
+QPushButton[role="primary"]:enabled {{ background: {action_fill}; border: 1px solid {action_edge}; }}
+QPushButton[role="primary"]:enabled:hover {{ background: {action_hover}; }}
 QPushButton[role="primary"]:enabled:pressed {{ background: {solid_hover}; }}
 QPushButton[role="primary"]:enabled:focus {{ border-color: {accent}; }}
 QPushButton[role="nav"] {{ border-radius: 10px; }}
-QPushButton[role="nav"]:checked {{ background: transparent; }}
-QPushButton[role="nav"]:focus, QPushButton[role="link"]:focus {{ border: 1px solid {accent}; }}
+QPushButton[role="nav"]:checked {{ background: {selected}; color: {ink}; }}
+QPushButton[role="segment"]:checked, QPushButton[role="segment"]:checked:hover {{ background: transparent; }}
+QPushButton[role="segment"]:focus, QPushButton[role="nav"]:focus, QPushButton[role="link"]:focus {{
+  border: 1px solid {accent};
+}}
+QComboBox[glassArrow="true"] {{ padding-right: 28px; }}
+QComboBox[glassArrow="true"]::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 27px;
+  border: none; border-left: 1px solid {line}; margin: 5px 1px 5px 0; }}
+QComboBox[glassArrow="true"]::down-arrow {{ image: none; }}
 QLineEdit, QPlainTextEdit {{ background: {well}; selection-background-color: {selected}; selection-color: {ink}; }}
 QSpinBox, QDoubleSpinBox {{ padding: 5px 7px; min-width: 50px; }}
 QListWidget::item, QMenu::item {{ border-radius: 8px; }}
@@ -118,7 +133,7 @@ QTabBar::tab {{ background: transparent; border: 1px solid transparent; border-r
 QTabBar::tab:selected {{ background: {selection}; border-color: {edge}; }}
 QTabBar::tab:focus {{ border-color: {accent}; }}
 QProgressBar {{ background: {well}; }}
-QProgressBar::chunk {{ background: {blue}; }}
+QProgressBar::chunk {{ background: {action_fill}; }}
 QScrollBar::handle:vertical {{ background: {scroll}; border-radius: 5px; }}
 QCheckBox[glassSwitch="true"]::indicator {{
   width: 39px; height: 23px; border: none; background: transparent; image: none;
@@ -135,15 +150,14 @@ def glass_colors(colors):
 
     dark = QColor(colors["bg"]).lightness() < 128
     return dict(canvas=colors["bg"], rim=lighter("edge", 108) if dark else "#ffffff",
-                blue_edge=lighter("solid", 126) if dark else colors["solid_hover"],
-                rail_glass=slope(lighter("rail", 118), colors["rail"]),
+                action_edge=lighter("solid", 126) if dark else colors["solid_hover"],
                 surface=slope(lighter("panel", 118), colors["rail"]),
                 surface_hover=slope(lighter("hover", 115), colors["hover"]),
-                well=slope(colors["rail"], colors["panel"]),
+                well=slope(colors["rail"], lighter("rail", 104)),
                 selection=slope(lighter("selected", 118), colors["selected"]),
                 scroll=slope(lighter("edge", 105), colors["edge"]),
-                blue=slope(lighter("solid", 109), colors["solid"]),
-                blue_hover=slope(lighter("solid_hover", 115), colors["solid_hover"]))
+                action_fill=slope(lighter("solid", 109), colors["solid"]),
+                action_hover=slope(lighter("solid_hover", 115), colors["solid_hover"]))
 
 
 GOOSE = dict(ink="#ffffff", bg="#171717", rail="#212121", line="#424242", panel="#242424",

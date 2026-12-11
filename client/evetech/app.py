@@ -310,6 +310,7 @@ def wire_desktop_goose_tray(window, preferences, desktop_goose, open_goose_setti
 
 
 def main():
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setApplicationName("EveTech")
     app.setOrganizationName("EveTech")
