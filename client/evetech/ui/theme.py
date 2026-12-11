@@ -75,6 +75,60 @@ DARK = dict(ink="#e5eefc", bg="#111a28", rail="#161f30", line="#31415a", panel="
             good="#78d9aa", warn="#ffd18b", bad="#ffa5a5", hover="#223650", edge="#4d6688",
             selected="#213c5f", nav="#ccd9ec")
 
+GLASS = """
+QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {canvas}; }}
+QWidget#Rail {{ background: {rail_glass}; }}
+QWidget#Bar {{ background: {surface}; }}
+QFrame#Panel {{ border-radius: 15px; }}
+QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{
+  background: {surface}; border: 1px solid {line}; border-top-color: {rim}; border-radius: 10px;
+}}
+QPushButton:hover, QComboBox:hover {{ background: {surface_hover}; }}
+QPushButton:pressed {{ background: {well}; }}
+QPushButton:disabled {{ background: {rail}; border-color: {line}; }}
+QPushButton:focus, QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QListWidget:focus {{ border-color: {accent}; }}
+QPushButton[role="primary"]:enabled {{ background: {blue}; border: 1px solid {blue_edge}; }}
+QPushButton[role="primary"]:enabled:hover {{ background: {blue_hover}; }}
+QPushButton[role="primary"]:enabled:pressed {{ background: {solid_hover}; }}
+QPushButton[role="primary"]:enabled:focus {{ border-color: {accent}; }}
+QPushButton[role="nav"] {{ border-radius: 10px; }}
+QPushButton[role="nav"]:checked {{ background: transparent; }}
+QPushButton[role="nav"]:focus, QPushButton[role="link"]:focus {{ border: 1px solid {accent}; }}
+QLineEdit, QPlainTextEdit {{ background: {well}; selection-background-color: {selected}; selection-color: {ink}; }}
+QSpinBox, QDoubleSpinBox {{ padding: 5px 7px; min-width: 50px; }}
+QListWidget::item, QMenu::item {{ border-radius: 8px; }}
+QMenu, QToolTip {{ background: {surface}; border-top-color: {rim}; }}
+QMenu::item:selected, QListWidget::item:selected {{ background: {selection}; }}
+QTabBar::tab {{ background: transparent; border: 1px solid transparent; border-radius: 9px; margin: 2px; }}
+QTabBar::tab:selected {{ background: {selection}; border-color: {edge}; }}
+QTabBar::tab:focus {{ border-color: {accent}; }}
+QProgressBar {{ background: {well}; }}
+QProgressBar::chunk {{ background: {blue}; }}
+QScrollBar::handle:vertical {{ background: {scroll}; border-radius: 5px; }}
+QCheckBox[glassSwitch="true"]::indicator {{
+  width: 39px; height: 23px; border: none; background: transparent; image: none;
+}}
+"""
+
+
+def glass_colors(dark):
+    def slope(top, bottom):
+        return f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {top},stop:1 {bottom})"
+
+    if dark:
+        return dict(canvas="#121c2b", rim="#4b6382", blue_edge="#6097df",
+                    rail_glass=slope("#1e2b3f", "#141d2d"), surface=slope("#283951", "#1b293d"),
+                    surface_hover=slope("#324965", "#233a56"), well=slope("#152135", "#1c2b40"),
+                    selection=slope("#304b6d", "#243a58"), scroll=slope("#536d8f", "#384f6e"),
+                    blue=slope("#3474cc", "#2157a6"), blue_hover=slope("#3d81dc", "#2863b5"))
+    return dict(canvas="#f2f6fc", rim="#ffffff", blue_edge="#2b62ad",
+                rail_glass=slope("#f8fbff", "#e8eff9"), surface=slope("#ffffff", "#edf3fb"),
+                surface_hover=slope("#ffffff", "#e1edfc"), well=slope("#e9eff8", "#fafdff"),
+                selection=slope("#f4faff", "#d9e9ff"), scroll=slope("#c1d0e4", "#aebfd6"),
+                blue=slope("#296cca", "#1455b1"), blue_hover=slope("#2b72d2", "#164d9c"))
+
+
 GOOSE = dict(ink="#ffffff", bg="#171717", rail="#212121", line="#424242", panel="#242424",
              muted="#bfbfbf", accent="#ffa500", solid="#ffa500", solid_hover="#ffbf3d",
              good="#ffffff", warn="#ffbf3d", bad="#ffbf3d", hover="#333333", edge="#777777",
@@ -123,7 +177,12 @@ def palette_for(dark=False, *, colors=None):
     return palette
 
 
-def apply_theme(app, dark=False):
+def apply_theme(app, dark=False, *, glass=True):
     app.setStyle("Fusion")
+    app.setProperty("evetechGlass", glass)
     app.setPalette(palette_for(dark))
-    app.setStyleSheet(BASE.format(font=FONT, **(DARK if dark else LIGHT)))
+    colors = DARK if dark else LIGHT
+    stylesheet = BASE.format(font=FONT, **colors)
+    if glass:
+        stylesheet += GLASS.format(**colors, **glass_colors(dark))
+    app.setStyleSheet(stylesheet)

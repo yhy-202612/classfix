@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .glass import GlassNavigation
 from .widgets import Hero, button, horizontal, icon, label, panel, rule
 
 
@@ -75,6 +76,7 @@ class MainWindow(QMainWindow):
             self.group.addButton(item)
             self.rail_layout.addWidget(item)
             self.nav_buttons[key] = item
+        self.nav_lens = GlassNavigation(rail)
         self.rail_layout.addStretch()
         self.rail_layout.addWidget(rule())
         self.rail_layout.addSpacing(7)
@@ -118,6 +120,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(viewport)
         self.location.setText(dict(NAV)[key])
         self.nav_buttons[key].setChecked(True)
+        self.nav_lens.select(self.nav_buttons[key])
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
         return page

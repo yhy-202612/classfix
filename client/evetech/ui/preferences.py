@@ -4,7 +4,7 @@ import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit,
                                QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
@@ -19,6 +19,7 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
 from .. import wallpaper
+from .glass import GlassSwitch
 from .jobs import run_job
 from .theme import apply_goose_theme, apply_theme
 from .widgets import button, horizontal, label, panel
@@ -44,14 +45,14 @@ class SettingsPage(Page):
         background, content = panel()
         content.addWidget(label("后台监视", "heading"))
         content.addWidget(label("EveTech 常驻系统托盘。课件检测在后台完成，只有发现问题时才显示右下角提示。", "muted"))
-        self.monitor = QCheckBox("监视 PowerPoint 课件、报错和放映中的视频")
+        self.monitor = GlassSwitch("监视 PowerPoint 课件、报错和放映中的视频")
         self.monitor.setChecked(settings.get("monitor_enabled", "1") != "0")
-        self.media_etw = QCheckBox("播放出现异常时短时追踪（ETW，最长 8 秒）")
+        self.media_etw = GlassSwitch("播放出现异常时短时追踪（ETW，最长 8 秒）")
         self.media_etw.setChecked(settings.get("media_etw", "1") != "0")
         self.media_etw.setToolTip("仅追踪确认的 PowerPoint 进程，证据保存在本机诊断记录。Windows 权限不足时会跳过。")
-        self.memory_alerts = QCheckBox("系统内存持续偏高时提醒")
+        self.memory_alerts = GlassSwitch("系统内存持续偏高时提醒")
         self.memory_alerts.setChecked(settings.get("memory_alerts", "1") != "0")
-        self.startup = QCheckBox("登录 Windows 后自动启动 EveTech")
+        self.startup = GlassSwitch("登录 Windows 后自动启动 EveTech")
         self.startup.setChecked(startup_enabled())
         threshold_row = horizontal()
         threshold_row.addWidget(label("声音过低提示阈值", "strong"))
@@ -134,14 +135,14 @@ class SettingsPage(Page):
         self.goose_panel, content = panel()
         apply_goose_theme(self.goose_panel)
         content.addWidget(label("桌宠", "heading"))
-        self.goose_enabled = QCheckBox("启用桌鹅")
+        self.goose_enabled = GlassSwitch("启用桌鹅")
         self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")
-        self.goose_weekends = QCheckBox("周末也按课程表外出")
+        self.goose_weekends = GlassSwitch("周末也按课程表外出")
         self.goose_weekends.setChecked(settings.get("desktop_goose_weekends") == "1")
-        self.goose_debug = QCheckBox("调试模式：忽略课程表")
+        self.goose_debug = GlassSwitch("调试模式：忽略课程表")
         self.goose_debug.setChecked(settings.get("desktop_goose_debug_always_show") == "1")
         self.goose_debug.setToolTip("让桌鹅随时走动；PowerPoint 放映时会回窝休息。")
-        self.touch_keyboard = QCheckBox("编辑文字时弹出触摸键盘")
+        self.touch_keyboard = GlassSwitch("编辑文字时弹出触摸键盘")
         self.touch_keyboard.setChecked(settings.get("touch_keyboard_enabled") == "1")
         content.addWidget(self.goose_enabled)
         content.addWidget(self.goose_weekends)
@@ -180,7 +181,20 @@ class SettingsPage(Page):
         self.theme.addItem("浅色", "light")
         self.theme.addItem("深色", "dark")
         self.theme.setCurrentIndex(1 if settings.get("theme") == "dark" else 0)
-        content.addWidget(self.theme)
+        self.theme.setAccessibleName("配色")
+        self.material = QComboBox()
+        self.material.addItem("液态玻璃", "glass")
+        self.material.addItem("经典", "classic")
+        self.material.setCurrentIndex(1 if settings.get("ui_material") == "classic" else 0)
+        self.material.setAccessibleName("外观样式")
+        appearance_row = horizontal()
+        appearance_row.addWidget(self.theme, 1)
+        appearance_row.addWidget(self.material, 1)
+        appearance_row.addWidget(button("应用外观", self.save_appearance))
+        content.addLayout(appearance_row)
+        self.appearance_status = label("", "muted")
+        self.appearance_status.hide()
+        content.addWidget(self.appearance_status)
         content.addWidget(label(f"诊断记录位置 · {location}", "small"))
         self.body.addWidget(appearance)
         self.body.addWidget(self.wallpaper_panel(settings))
@@ -225,7 +239,7 @@ class SettingsPage(Page):
         row.addWidget(button("Windows 聚焦设置", self.open_background_settings, "link"))
         row.addStretch()
         content.addLayout(row)
-        self.bing_at_login = QCheckBox("EveTech 随 Windows 启动时，同时启动 Bing 壁纸")
+        self.bing_at_login = GlassSwitch("EveTech 随 Windows 启动时，同时启动 Bing 壁纸")
         self.bing_at_login.setChecked(settings.get("wallpaper_bing_at_login") == "1")
         content.addWidget(self.bing_at_login)
         self.wallpaper_status = label("", "muted")
@@ -453,7 +467,7 @@ class SettingsPage(Page):
         content.addLayout(row)
         self.update_status = label("", "muted")
         content.addWidget(self.update_status)
-        self.auto_check = QCheckBox("启动时自动检查更新（每天一次）")
+        self.auto_check = GlassSwitch("启动时自动检查更新（每天一次）")
         self.auto_check.setChecked(settings.get("update_check", "1") != "0")
         content.addWidget(self.auto_check)
         self.refresh_update_label()
@@ -834,9 +848,25 @@ class SettingsPage(Page):
         detected = find_ffprobe(self.values.get("ffprobe", ""))
         self.detected.setText(f"已找到 · {detected}" if detected else "尚未检测 · 当前找不到 FFprobe。")
 
+    def appearance_values(self):
+        return {"theme": self.theme.currentData(), "ui_material": self.material.currentData()}
+
+    def apply_appearance(self, values):
+        apply_theme(self.app, values["theme"] == "dark", glass=values["ui_material"] == "glass")
+
+    def save_appearance(self):
+        values = self.appearance_values()
+        if self.save_values(values):
+            self.values.update(values)
+            self.apply_appearance(values)
+            self.appearance_status.setText("外观已保存。")
+        else:
+            self.appearance_status.setText("无法保存外观，请检查数据目录的写入权限。")
+        self.appearance_status.show()
+
     def save(self, *, from_desktop_pet=False):
         message = self.goose_status if from_desktop_pet else self.message
-        values = {"ffprobe": self.path.text().strip(), "theme": self.theme.currentData(),
+        values = {**self.appearance_values(), "ffprobe": self.path.text().strip(),
                   "monitor_enabled": "1" if self.monitor.isChecked() else "0",
                   "media_etw": "1" if self.media_etw.isChecked() else "0",
                   "memory_alerts": "1" if self.memory_alerts.isChecked() else "0",
@@ -866,7 +896,7 @@ class SettingsPage(Page):
             message.setText("Could not save settings. Check write access to the data folder."
                             if from_desktop_pet else "本地设置保存失败，请检查数据目录写入权限。")
             return
-        apply_theme(self.app, values["theme"] == "dark")
+        self.apply_appearance(values)
         self.refresh_on_open()
         self.goose_status.setText("桌宠设置已保存。")
         if self.on_runtime_changed:

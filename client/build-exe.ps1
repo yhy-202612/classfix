@@ -32,6 +32,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Version info generation failed.' }
     (Join-Path $PSScriptRoot 'main.py')
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 $output = Join-Path $Destination 'EveTech'
+$licenses = Join-Path $output 'licenses'
+New-Item -ItemType Directory -Path $licenses | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'licenses\liquid-glass-MIT.txt') -Destination $licenses
 $wallpapers = Join-Path $output 'wallpapers'
 New-Item -ItemType Directory -Path $wallpapers | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\wallpapers\aurora-sky') -Destination $wallpapers -Recurse

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, Q
 from ..audio import read_system_volume, set_system_mute, set_system_volume
 from ..memory_cleanup import CLEANUP_STEPS, CleanupStatus, optimize_system_memory
 from ..performance import open_task_manager
+from .glass import glass_enabled, vertical_gradient
 from .jobs import run_job
 from .popup_stack import PopupStack
 
@@ -52,9 +53,13 @@ class CornerPopup(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(0, 0, 0, 105))
         painter.drawRoundedRect(self.rect().adjusted(3, 4, -1, -1), 13, 13)
-        painter.setPen(QPen(QColor(88, 88, 88, 245), 1))
-        painter.setBrush(QColor(8, 8, 8, 250))
         panel = self._panel_rect()
+        if glass_enabled():
+            painter.setPen(QPen(QColor("#687a90"), 1))
+            painter.setBrush(vertical_gradient(QRectF(panel), (0, "#fb10151d"), (1, "#fd080b11")))
+        else:
+            painter.setPen(QPen(QColor(88, 88, 88, 245), 1))
+            painter.setBrush(QColor(8, 8, 8, 250))
         painter.drawRoundedRect(panel, 12, 12)
         if self._strip_width is not None:
             edge = self._edge_rect()
