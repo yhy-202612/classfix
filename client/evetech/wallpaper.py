@@ -28,6 +28,41 @@ class WallpaperError(Exception):
     """An actionable wallpaper error."""
 
 
+_DEPENDENCIES = {
+    "lively": ("Lively Wallpaper", "rocksdanister.LivelyWallpaper", LIVELY_SITE),
+    "bing": ("Bing 壁纸", "Microsoft.BingWallpaper", BING_SITE),
+}
+
+
+class WallpaperDependencyMissing(WallpaperError):
+    def __init__(self, key):
+        self.key = key
+        self.name = _DEPENDENCIES[key][0]
+        super().__init__(f"未找到 {self.name}。")
+
+
+def install_wallpaper_dependency(key):
+    """Called only after the settings UI obtains consent for this package."""
+    name, package_id, website = _DEPENDENCIES[key]
+    local = _windows_user_data()
+    winget = local / "Microsoft" / "WindowsApps" / "winget.exe"
+    if not winget.is_file():
+        raise WallpaperError(f"未找到 WinGet，请在官网下载 {name}：{website}")
+    try:
+        result = subprocess.run(
+            [str(winget), "install", "--id", package_id, "--exact", "--source", "winget",
+             "--interactive", "--accept-source-agreements"],
+            cwd=winget.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=900, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise WallpaperError(f"等待 {name} 安装超时。若安装器仍开着，请完成或关闭它，再重试启用。") from error
+    except OSError as error:
+        raise WallpaperError(f"无法启动 WinGet，请在官网下载 {name}：{website}") from error
+    if result.returncode:
+        raise WallpaperError(f"{name} 未装好（WinGet 返回 {result.returncode}）。可重试或使用官方链接。")
+
+
 def aurora_source():
     base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
     source = base / "wallpapers" / "aurora-sky"
@@ -121,11 +156,12 @@ def _lively_host():
     local = _windows_user_data()
     exe = lively_executable(local)
     if not exe:
-        raise WallpaperError("未找到 Lively 桌面安装版。可从官网下载，或导出 ZIP 后在商店版的壁纸库导入。")
+        raise WallpaperDependencyMissing("lively")
     return exe, local / "Lively Wallpaper"
 
 
 def apply_aurora():
+    aurora_source()  # Do not offer to install a player if the scene itself is missing.
     exe, data = _lively_host()
     destination = install_aurora(lively_library(data))
     _launch(exe, "setwp", "--file", destination)
@@ -165,8 +201,10 @@ def launch_bing():
             capture_output=True, text=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired as error:
         raise WallpaperError("查找微软商店版 Bing 壁纸超时。可稍后重试，或从开始菜单启动。") from error
+    if result.returncode:
+        raise WallpaperError("无法检查微软商店版 Bing 壁纸。请稍后重试，或从开始菜单启动。")
     app_id = result.stdout.strip()
     if re.fullmatch(r"Microsoft\.BingWallpaper_8wekyb3d8bbwe![A-Za-z0-9._-]+", app_id, re.IGNORECASE):
         os.startfile("shell:AppsFolder\\" + app_id)
         return "已请求启动微软商店版 Bing 壁纸。"
-    raise WallpaperError("未找到 Bing 壁纸。可从微软官网下载，或在 Windows 背景设置里启用 Windows 聚焦。")
+    raise WallpaperDependencyMissing("bing")

@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QProcess
+from PySide6.QtCore import QCoreApplication, QEvent, QProcess
 
 from evetech.ai import AIConfig
 from evetech.app import create_window, wire_desktop_goose_tray
@@ -19,6 +19,44 @@ class DesktopGooseTest(unittest.TestCase):
     def setUpClass(cls):
         from PySide6.QtWidgets import QApplication
         cls.app = QCoreApplication.instance() or QApplication([])
+
+    def test_settings_rechecks_availability_and_shows_install_progress(self):
+        from evetech.ui.preferences import SettingsPage
+
+        with TemporaryDirectory() as directory:
+            helper = Path(directory) / "EveTechGoose.exe"
+            with (patch("evetech.ui.preferences.helper_path", return_value=helper),
+                  patch("evetech.ui.preferences.startup_enabled", return_value=False),
+                  patch("evetech.ui.preferences.original_goose_available", return_value=True),
+                  patch("evetech.ui.preferences.run_job") as job):
+                page = SettingsPage(self.app, {}, Mock(return_value=True), directory)
+                from shiboken6 import delete
+                self.addCleanup(delete, page)
+                self.assertFalse(page.goose_controls.isEnabled())
+                self.assertLess(page.goose_opacity.opacity(), 1)
+                if not page.goose_download.isEnabled():
+                    self.skipTest("one-click setup requires Windows")
+                helper.touch()
+                helper.with_name("EveTechGooseMod.dll").touch()
+                page.refresh_goose_availability()
+                self.assertTrue(page.goose_controls.isEnabled())
+                page.download_goose()
+                self.assertFalse(page.goose_download.isEnabled())
+                self.assertFalse(page.goose_progress.isHidden())
+                page.paint_goose_progress("download", 25, 100)
+                self.assertEqual((page.goose_progress.value(), page.goose_progress.maximum()), (25, 100))
+                page.paint_goose_progress("install", 0, 0)
+                self.assertEqual(page.goose_progress.maximum(), 0)
+                job.call_args.args[1]((directory, ""))
+                # Drain this widget's deferred layout events before other GUI tests.
+                QCoreApplication.sendPostedEvents(page, QEvent.Type.LayoutRequest)
+                self.assertTrue(page.goose_progress.isHidden())
+                self.assertTrue(page.goose_preview.isEnabled())
+                page.save_values.assert_called_once_with({"desktop_goose_folder": directory, "desktop_goose_enabled": "1"})
+                helper.unlink()
+                page.refresh_goose_availability()
+                self.assertFalse(page.goose_preview.isEnabled())
+                self.assertTrue(page.goose_download.isEnabled())
 
     def test_diagnostic_provider_token_is_only_shared_with_official_deepseek(self):
         self.assertEqual(deepseek_token(AIConfig(DEEPSEEK_URL, "model", "example-token")), "example-token")
