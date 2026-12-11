@@ -9,6 +9,7 @@ from ..model import RECOVERY, SYMPTOMS
 from ..pptx import read_deck
 from .jobs import run_job
 from .report import display_comparison, display_report
+from .video_library import VideoLibraryDialog
 from .widgets import button, clear, horizontal, label, panel
 from .window import Page
 
@@ -96,7 +97,20 @@ class VideoPage(Page):
         render = (self.render_cases, self.render_files, self.render_media, self.render_question, self.render_result)
         render[self.stage]()
 
+    def open_video_library(self, *, selected_deck=False):
+        dialog = VideoLibraryDialog(self, self.deck_path if selected_deck else None)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
     def render_cases(self):
+        box, content = panel()
+        content.addWidget(label("课件视频清单", "heading"))
+        content.addWidget(label("选择 PowerPoint 课件，按页查看并播放内嵌视频或本地链接。", "muted"))
+        content.addWidget(button("检索课件视频", self.open_video_library, "primary", "video"),
+                          alignment=Qt.AlignmentFlag.AlignLeft)
+        self.body.addWidget(box)
         for index, (key, symptom) in enumerate(SYMPTOMS.items()):
             box, content = panel()
             row = horizontal(14)
@@ -194,6 +208,8 @@ class VideoPage(Page):
             self.media = choices.currentData()
             choices.currentIndexChanged.connect(lambda _: self.select_media(choices.currentData()))
             content.addWidget(label("按 PowerPoint 实际放映顺序显示页码，每一条后标注本机检测结果。", "small"))
+            content.addWidget(button("查看视频清单并播放", lambda: self.open_video_library(selected_deck=True), "link"),
+                              alignment=Qt.AlignmentFlag.AlignLeft)
         else:
             self.media = None
             content.addWidget(label("可继续回答问题，并用独立视频文件辅助诊断。"))

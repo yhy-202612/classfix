@@ -4,8 +4,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
+from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QSystemTrayIcon
 
 from . import VERSION
 from . import cloud
@@ -14,6 +14,7 @@ from .ai import AIConfig, AIError, validate_config
 from .audio import inspect_audio
 from .desktop_goose import DesktopGoose, original_goose_available
 from .instance import SingleInstance
+from .install_location import install_package, installation_offer, start_installed
 from .layered import LayeredDiagnostics
 from .monitor import PowerPointWatcher
 from .performance import MemoryPressure
@@ -36,6 +37,71 @@ from .ui.theme import apply_theme
 from .ui.video import VideoPage
 from .ui.widgets import button
 from .ui.window import AidPage, HomePage, MainWindow
+
+
+def offer_standard_install():
+    """Return an exit code after an accepted install, or None to continue here."""
+    try:
+        offer = installation_offer()
+    except OSError:
+        return None  # The normal startup path reports inaccessible Windows data.
+    if offer is None:
+        return None
+    source, destination = offer
+    if destination.exists() or destination.is_symlink():
+        QMessageBox.information(
+            None, "EveTech 已有安装目录",
+            f"当前程序不在标准程序目录。目标已有文件，不会覆盖。\n\n{destination}\n\n"
+            "可以打开已安装的 EveTech，或继续运行当前副本。",
+        )
+        return None
+    answer = QMessageBox.question(
+        None, "安装到标准程序目录？",
+        f"当前程序不在标准程序目录。是否将完整程序安装到以下位置并启动？\n\n{destination}\n\n"
+        "无需管理员权限。原副本、设置和诊断记录不会被删除。选「否」则留在原位置运行。",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+    )
+    if answer != QMessageBox.StandardButton.Yes:
+        return None
+
+    progress = QProgressDialog("正在复制 EveTech 程序文件…", "", 0, 0)
+    progress.setWindowTitle("安装 EveTech")
+    progress.setWindowModality(Qt.WindowModality.ApplicationModal)
+    progress.setCancelButton(None)
+    progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+    progress.setMinimumDuration(0)
+    progress.show()
+    loop = QEventLoop()
+    result = []
+
+    def install():
+        try:
+            return install_package(source, destination), ""
+        except OSError as error:
+            return None, str(error)
+
+    def done(value):
+        result.append(value)
+        loop.quit()
+
+    run_job(install, done, lambda _name: done((None, "复制程序文件时发生意外错误。")))
+    if not result:
+        loop.exec()
+    progress.close()
+    executable, detail = result[0]
+    if executable is None:
+        QMessageBox.warning(
+            None, "未能安装 EveTech",
+            f"{detail}\n\n原文件没有改动。若当前目录受限，请在资源管理器中手动复制完整程序目录，"
+            f"然后打开其中的 EveTech.exe。\n\n目标：{destination}",
+        )
+        return 1
+    try:
+        start_installed(executable)
+    except OSError as error:
+        QMessageBox.warning(None, "已安装，但未能启动 EveTech", f"{executable}\n\n{error}\n\n请从资源管理器打开此程序。")
+        return 1
+    return 0
 
 
 def replace_blocking_instance(instance):
@@ -339,6 +405,10 @@ def main():
     app.setApplicationName("EveTech")
     app.setOrganizationName("EveTech")
     app.setQuitOnLastWindowClosed(False)
+
+    install_exit = offer_standard_install()
+    if install_exit is not None:
+        return install_exit
 
     try:
         cleanup_staging()
