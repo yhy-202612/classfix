@@ -2,7 +2,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox,
                                QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog,
@@ -25,6 +25,7 @@ from .. import wallpaper
 from .glass import GlassComboBox, GlassNavigation, GlassSwitch
 from .jobs import run_job
 from .theme import THEMES, apply_goose_theme, apply_theme
+from .theme_transition import ThemeTransition
 from .web_controls import load_settings_controls
 from .widgets import button, horizontal, label, panel
 from .window import Page
@@ -48,6 +49,8 @@ class SettingsPage(Page):
         self.account = account if account is not None else cloud.Account.from_settings(settings)
         # 登录态变化时通知外部（右上角账号栏要跟着刷新）
         self.on_account_changed = on_account_changed or (lambda: None)
+        self.theme_transition = None
+        self.native_options = []
         background, content = panel()
         content.addWidget(label("后台监视", "heading"))
         content.addWidget(label("EveTech 常驻系统托盘。课件检测在后台完成，只有发现问题时才显示右下角提示。", "muted"))
@@ -60,7 +63,9 @@ class SettingsPage(Page):
         self.memory_alerts.setChecked(settings.get("memory_alerts", "1") != "0")
         self.startup = GlassSwitch("登录 Windows 后自动启动 EveTech")
         self.startup.setChecked(startup_enabled())
-        threshold_row = horizontal()
+        threshold_block = QWidget()
+        threshold_row = QHBoxLayout(threshold_block)
+        threshold_row.setContentsMargins(0, 0, 0, 0)
         threshold_row.addWidget(label("声音过低提示阈值", "strong"))
         self.threshold = QSpinBox()
         self.threshold.setRange(5, 80)
@@ -74,7 +79,8 @@ class SettingsPage(Page):
         content.addWidget(self.media_etw)
         content.addWidget(self.memory_alerts)
         content.addWidget(self.startup)
-        content.addLayout(threshold_row)
+        content.addWidget(threshold_block)
+        self.native_options.extend((threshold_block, self.media_etw, self.memory_alerts))
         self.body.addWidget(background)
         media, content = panel()
         content.addWidget(label("媒体检测", "heading"))
@@ -224,11 +230,14 @@ class SettingsPage(Page):
         self.material.setCurrentIndex(1 if settings.get("ui_material") == "classic" else 0)
         self.material.setAccessibleName("外观样式")
         for title, control in (("主题色", self.theme), ("控件样式", self.material)):
-            appearance_row = horizontal()
+            field = QWidget()
+            appearance_row = QHBoxLayout(field)
+            appearance_row.setContentsMargins(0, 0, 0, 0)
             appearance_row.addWidget(label(title, "strong"), 1)
             control.setMinimumWidth(178)
             appearance_row.addWidget(control)
-            content.addLayout(appearance_row)
+            content.addWidget(field)
+            self.native_options.append(field)
         footer = horizontal()
         footer.addWidget(label(f"诊断记录位置 · {location}", "small"), 1)
         self.appearance_apply = button("应用外观", self.save_appearance)
@@ -297,7 +306,7 @@ class SettingsPage(Page):
     def start_controls(self):
         if self.controls_view is None and self.values.get("ui_material") != "classic":
             self.controls_view, self.controls_bridge = load_settings_controls(
-                self.control_slot, install_root() / "examples" / "controls.html",
+                self.control_slot, install_root() / "examples" / "controls.html", self,
             )
             if self.controls_view is not None:
                 self.control_layout.addWidget(self.controls_view)
@@ -306,7 +315,7 @@ class SettingsPage(Page):
                 bridge.section_requested.connect(self.open_section)
                 bridge.monitoring_changed.connect(self.set_monitoring)
                 bridge.examples_requested.connect(self.open_examples)
-                bridge.appearance_requested.connect(self.save_appearance)
+                bridge.update_requested.connect(self.check_web_update)
                 self.controls_view.page().renderProcessTerminated.connect(self.controls_terminated)
         self.sync_controls()
 
@@ -324,17 +333,31 @@ class SettingsPage(Page):
         self.appearance_examples.setVisible(not ready)
         self.appearance_apply.setVisible(not ready)
         self.monitor.setVisible(not ready)
+        for field in self.native_options:
+            field.setVisible(not ready)
         if self.controls_view is not None:
             self.controls_view.setVisible(ready)
             color = self.app.palette().window().color()
             self.controls_view.page().setBackgroundColor(color)
-            self.controls_bridge.state.emit(self.active_section, self.monitor.isChecked(), color.name(),
-                                            color.lightness() < 128)
+            self.controls_bridge.state.emit({
+                "section": self.active_section,
+                "monitor": self.monitor.isChecked(),
+                "etw": self.media_etw.isChecked(),
+                "memory": self.memory_alerts.isChecked(),
+                "threshold": self.threshold.value(),
+                "theme": self.theme.currentData(),
+                "material": self.material.currentData(),
+                "themes": [{"value": key, "label": name} for key, (name, _) in THEMES.items()],
+                "background": color.name(),
+                "dark": color.lightness() < 128,
+            })
 
     def open_section(self, key):
         if key in self.section_widgets:
             self.active_section = key
-            self.scroll_to(self.section_widgets[key])
+            at_controls = self.controls_ready and self.values.get("ui_material") != "classic"
+            self.scroll_to(self.control_slot if at_controls and key == "appearance" else self.section_widgets[key])
+            self.sync_controls()
 
     def set_monitoring(self, enabled):
         values = {"monitor_enabled": "1" if enabled else "0"}
@@ -344,6 +367,39 @@ class SettingsPage(Page):
             if self.on_runtime_changed:
                 self.on_runtime_changed(values)
         self.sync_controls()
+
+    def save_web_monitoring(self, threshold, etw, memory):
+        if not self.threshold.minimum() <= threshold <= self.threshold.maximum():
+            return False
+        values = {"low_volume_threshold": str(threshold), "media_etw": "1" if etw else "0",
+                  "memory_alerts": "1" if memory else "0"}
+        if not self.save_values(values):
+            return False
+        self.values.update(values)
+        self.threshold.setValue(threshold)
+        self.media_etw.setChecked(etw)
+        self.memory_alerts.setChecked(memory)
+        if self.on_runtime_changed:
+            self.on_runtime_changed(values)
+        self.sync_controls()
+        return True
+
+    def apply_web_appearance(self, theme, material, x, y):
+        theme_index = self.theme.findData(theme)
+        material_index = self.material.findData(material)
+        if theme_index < 0 or material_index < 0:
+            return False
+        if self.theme_transition is not None and self.theme_transition.view is not None:
+            return False
+        self.theme.setCurrentIndex(theme_index)
+        self.material.setCurrentIndex(material_index)
+        origin = self.controls_view.mapToGlobal(QPoint(x, y))
+        return self.save_appearance(sweep_origin=origin)
+
+    def check_web_update(self):
+        self.open_section("updates")
+        if self.pending is None and self.update_button.isEnabled():
+            self.check_update()
 
     def scroll_to(self, section):
         ancestor = self.parentWidget()
@@ -1147,15 +1203,24 @@ class SettingsPage(Page):
         apply_theme(self.app, glass=values["ui_material"] == "glass", scheme=values["theme"])
         self.start_controls()
 
-    def save_appearance(self):
+    def save_appearance(self, *, sweep_origin=None):
         values = self.appearance_values()
-        if self.save_values(values):
+        saved = self.save_values(values)
+        if saved:
+            changed = values["theme"] != self.values.get("theme", "light")
             self.values.update(values)
-            self.apply_appearance(values)
+            if changed and sweep_origin is not None and values["ui_material"] == "glass":
+                if self.theme_transition is None:
+                    self.theme_transition = ThemeTransition(self.window(), install_root() / "examples" / "sweep.html")
+                if not self.theme_transition.start(sweep_origin, lambda: self.apply_appearance(values)):
+                    self.apply_appearance(values)
+            else:
+                self.apply_appearance(values)
             self.appearance_status.setText("外观已保存。")
         else:
             self.appearance_status.setText("无法保存外观，请检查数据目录的写入权限。")
         self.appearance_status.show()
+        return saved
 
     def save(self, *, from_desktop_pet=False):
         message = self.goose_status if from_desktop_pet else self.message

@@ -12,12 +12,16 @@ except ImportError:
 
 
 class SettingsBridge(QObject):
-    state = Signal(str, bool, str, bool)
+    state = Signal("QVariantMap")
     available = Signal()
     section_requested = Signal(str)
     monitoring_changed = Signal(bool)
     examples_requested = Signal()
-    appearance_requested = Signal()
+    update_requested = Signal()
+
+    def __init__(self, parent, page):
+        super().__init__(parent)
+        self.page = page
 
     @Slot()
     def ready(self):
@@ -36,11 +40,19 @@ class SettingsBridge(QObject):
         self.examples_requested.emit()
 
     @Slot()
-    def saveAppearance(self):
-        self.appearance_requested.emit()
+    def checkUpdates(self):
+        self.update_requested.emit()
+
+    @Slot(str, str, int, int, result=bool)
+    def applyAppearance(self, theme, material, x, y):
+        return self.page.apply_web_appearance(theme, material, x, y)
+
+    @Slot(int, bool, bool, result=bool)
+    def saveMonitoring(self, threshold, etw, memory):
+        return self.page.save_web_monitoring(threshold, etw, memory)
 
 
-def load_settings_controls(parent, path):
+def load_local_view(parent, path, name, make_bridge):
     if (QWebEngineView is None or QApplication.platformName() in {"offscreen", "minimal"}
             or not path.is_file()):
         return None, None
@@ -53,12 +65,11 @@ def load_settings_controls(parent, path):
     script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
     script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
     view = QWebEngineView(parent)
-    view.setFixedHeight(154)
     view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
     view.hide()
-    bridge = SettingsBridge(view)
+    bridge = make_bridge(view)
     channel = QWebChannel(view)
-    channel.registerObject("settings", bridge)
+    channel.registerObject(name, bridge)
     page = view.page()
     page.setWebChannel(channel)
     page.scripts().insert(script)
@@ -66,4 +77,11 @@ def load_settings_controls(parent, path):
     settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
     settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
     view.setUrl(QUrl.fromLocalFile(str(path)))
+    return view, bridge
+
+
+def load_settings_controls(parent, path, page):
+    view, bridge = load_local_view(parent, path, "settings", lambda view: SettingsBridge(view, page))
+    if view is not None:
+        view.setFixedHeight(398)
     return view, bridge

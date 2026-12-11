@@ -1,23 +1,9 @@
 html, body { overflow: hidden; }
-:root { --ring: #64646a; }
-:root[data-theme="dark"] { --ring: #cacad2; }
 .settings-controls {
-  position: relative; display: grid; place-items: center; gap: 13px;
-  padding: 12px 10px; min-height: 152px;
-  border: 1px solid var(--border); border-radius: 16px; background: var(--stage);
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 16px; padding: 15px 18px 24px;
+  min-height: 390px; border: 1px solid var(--border); border-radius: 16px; background: var(--stage);
 }
-.settings-controls > :first-child { max-width: 100%; }
-.settings-controls-actions { display: flex; align-items: center; justify-content: center; min-height: 38px; gap: 20px; }
-.settings-controls-actions > div:last-child { display: flex; gap: 10px; flex-shrink: 0; }
-.settings-controls-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.settings-controls-switch input {
-  appearance: none; display: inline-flex; align-items: center; width: 39px; height: 23px; padding: 2px;
-  border: 1px solid var(--border-strong); border-radius: 20px; background: var(--muted);
-}
-.settings-controls-switch input:checked { background: #66666e; }
-.settings-controls-switch input::before {
-  content: ''; width: 17px; height: 17px; border-radius: 50%;
-  background: linear-gradient(#fff, #dedee7); transition: transform 160ms ease-out;
-}
-.settings-controls-switch input:checked::before { transform: translateX(16px); }
-.settings-controls-switch input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.settings-controls-row { display: flex; width: min(100%, 650px); align-items: center; justify-content: space-between; gap: 12px; }
+.settings-controls-slider { flex: 1; min-width: 80px; padding: 0 13px; }
+.settings-monitor-options { justify-content: flex-start; flex-wrap: wrap; column-gap: 15px; }
+.settings-controls-row > button { flex-shrink: 0; }

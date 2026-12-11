@@ -37,7 +37,7 @@ New-Item -ItemType Directory -Path $licenses | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'licenses\liquid-glass-MIT.txt') -Destination $licenses
 $examples = Join-Path $output 'examples'
 New-Item -ItemType Directory -Path $examples | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\index.html'),(Join-Path $PSScriptRoot 'examples\controls.html'),(Join-Path $PSScriptRoot 'examples\LICENSES.txt') -Destination $examples
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\index.html'),(Join-Path $PSScriptRoot 'examples\controls.html'),(Join-Path $PSScriptRoot 'examples\sweep.html'),(Join-Path $PSScriptRoot 'examples\LICENSES.txt') -Destination $examples
 $wallpapers = Join-Path $output 'wallpapers'
 New-Item -ItemType Directory -Path $wallpapers | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\wallpapers\aurora-sky') -Destination $wallpapers -Recurse
