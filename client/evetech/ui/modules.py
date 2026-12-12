@@ -1,45 +1,51 @@
 """Module list and the custom sidebar quick-entry selection."""
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QVBoxLayout
+from PySide6.QtWidgets import QGridLayout, QVBoxLayout
 
+from .glass import GlassSwitch
 from .widgets import button, horizontal, icon, label, panel
 from .window import DEFAULT_RAIL_MODULES, MODULES, Page, module_titles
 
 
 class ModulesPage(Page):
     def __init__(self, navigate, current_modules, apply_modules, save_values):
-        super().__init__("模块列表", "查看全部模块，并在「自定义分页」中设置左侧快捷入口。")
+        super().__init__("模块列表", "打开诊断与教学工具，或在下方自定义左侧快捷入口。")
         self.navigate = navigate
         self.current_modules = current_modules
         self.apply_modules = apply_modules
         self.save_values = save_values
 
-        catalog, content = panel()
-        content.addWidget(label("全部模块", "heading"))
-        content.addWidget(label("设置、模块列表、工作台和诊断记录固定在顶部，其余模块可放进左侧快捷入口。", "muted"))
+        self.catalog = QGridLayout()
+        self.catalog.setSpacing(12)
+        self.tiles = []
+        self.columns = 0
         for key, title, description in MODULES:
-            row = horizontal(12)
+            tile, content = panel(16, 7)
+            row = horizontal(10)
             glyph = label("", wrap=False)
-            glyph.setPixmap(icon(key, size=20).pixmap(QSize(20, 20)))
+            glyph.setPixmap(icon(key, size=22).pixmap(QSize(22, 22)))
             row.addWidget(glyph)
-            column = QVBoxLayout()
-            column.setSpacing(3)
-            column.addWidget(label(title, "strong"))
-            column.addWidget(label(description, "small"))
-            row.addLayout(column, 1)
-            row.addWidget(button("打开", lambda _checked=False, route=key: self.navigate(route), "link", "arrow"))
+            row.addWidget(label(title, "strong", wrap=False), 1)
+            launch = button("打开", lambda _checked=False, route=key: self.navigate(route), "link", "arrow")
+            launch.setAccessibleName("打开" + title)
+            row.addWidget(launch)
             content.addLayout(row)
-        self.body.addWidget(catalog)
+            content.addWidget(label(description, "small"))
+            self.tiles.append(tile)
+        self.reflow()
+        self.body.addLayout(self.catalog)
 
         tabs, content = panel()
         content.addWidget(label("自定义分页", "heading"))
         content.addWidget(label("勾选要显示在左侧的快捷入口模块，至少保留一个。", "muted"))
         self.checks = {}
+        choices = QGridLayout()
+        content.addLayout(choices)
         for key, title, _description in MODULES:
-            box = QCheckBox(title)
+            box = GlassSwitch(title)
             box.setAccessibleName(f"快捷入口 · {title}")
-            content.addWidget(box)
+            choices.addWidget(box, len(self.checks) // 2, len(self.checks) % 2)
             self.checks[key] = box
         actions = horizontal(10)
         actions.addWidget(button("保存快捷入口", self.save, "primary"))
@@ -51,12 +57,22 @@ class ModulesPage(Page):
         self.body.addWidget(tabs)
         self.sync()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
+
+    def reflow(self):
+        columns = 2 if self.width() >= 770 else 1
+        if columns != self.columns:
+            self.columns = columns
+            for index, tile in enumerate(self.tiles):
+                self.catalog.removeWidget(tile)
+                self.catalog.addWidget(tile, index // columns, index % columns)
+
     def sync(self):
         chosen = set(self.current_modules())
         for key, box in self.checks.items():
-            box.blockSignals(True)
             box.setChecked(key in chosen)
-            box.blockSignals(False)
 
     def selected(self):
         return [key for key, _title, _description in MODULES if self.checks[key].isChecked()]

@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
-                               QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
@@ -17,26 +17,43 @@ from ..startup import set_startup, startup_enabled
 from ..update import (UpdateError, download, fetch_manifest, install_root, last_update_failure,
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
-from .glass import GlassComboBox, GlassNavigation, GlassSwitch
+from .glass import GlassComboBox, GlassNavigation, GlassSwitch, SlidingStack
 from .jobs import run_job
 from .theme import THEMES, apply_theme
 from .theme_transition import ThemeTransition
 from .web_controls import load_settings_controls
 from .widgets import button, horizontal, label, panel
-from .window import Page
+from .window import enable_touch_scroll
 
 
-class SettingsPage(Page):
+SECTIONS = (("appearance", "外观"), ("monitor", "后台监视"), ("goose", "桌鹅"),
+            ("ai", "AI 服务"), ("wallpaper", "壁纸"), ("updates", "更新"))
+
+
+class SettingsPage(QWidget):
+    scrolls_internally = True
+
     def __init__(self, app, settings, save, location, on_runtime_changed=None,
                  open_module=None):
-        super().__init__("设置", "调整外观、课堂监视、AI 服务与更新。")
+        super().__init__()
+        self.setObjectName("Page")
+        self.location = str(location)
+        self.shell = QStackedWidget()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.shell)
+        native = QWidget()
+        self.shell.addWidget(native)
+        layout = QVBoxLayout(native)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(14)
+        layout.addWidget(label("设置", "title"))
         self.app = app
         self.values = settings
         self.save_values = save
         self.on_runtime_changed = on_runtime_changed
         self.open_module = open_module or (lambda _key: None)
         self.theme_transition = None
-        self.native_options = []
         background, content = panel()
         content.addWidget(label("后台监视", "heading"))
         content.addWidget(label("EveTech 常驻系统托盘。课件检测在后台完成，只有发现问题时才显示右下角提示。", "muted"))
@@ -66,8 +83,6 @@ class SettingsPage(Page):
         content.addWidget(self.memory_alerts)
         content.addWidget(self.startup)
         content.addWidget(threshold_block)
-        self.native_options.extend((threshold_block, self.media_etw, self.memory_alerts))
-        self.body.addWidget(background)
         media, content = panel()
         content.addWidget(label("媒体检测", "heading"))
         row = horizontal()
@@ -78,7 +93,6 @@ class SettingsPage(Page):
         content.addLayout(row)
         self.detected = label("", "muted")
         content.addWidget(self.detected)
-        self.body.addWidget(media)
 
         self.ai_panel, content = panel()
         content.addWidget(label("AI 服务", "heading"))
@@ -128,7 +142,6 @@ class SettingsPage(Page):
         self.ai_status = label("", "muted")
         row.addWidget(self.ai_status, 1)
         content.addLayout(row)
-        self.body.addWidget(self.ai_panel)
 
         appearance, content = panel(22, 13)
         heading = horizontal(8)
@@ -156,7 +169,6 @@ class SettingsPage(Page):
             control.setMinimumWidth(178)
             appearance_row.addWidget(control)
             content.addWidget(field)
-            self.native_options.append(field)
         footer = horizontal()
         footer.addWidget(label(f"诊断记录位置 · {location}", "small"), 1)
         self.appearance_apply = button("应用外观", self.save_appearance)
@@ -165,7 +177,6 @@ class SettingsPage(Page):
         self.appearance_status = label("", "muted")
         self.appearance_status.hide()
         content.addWidget(self.appearance_status)
-        self.body.insertWidget(0, appearance)
 
         self.pending = None
         self.progress = {"done": 0, "total": 0}
@@ -173,58 +184,66 @@ class SettingsPage(Page):
         self.ticker.setInterval(400)
         self.ticker.timeout.connect(self.paint_progress)
         updates = self.update_panel(settings)
-        self.body.addWidget(updates)
 
         self.native_sections = QFrame()
         self.native_sections.setObjectName("SegmentBar")
         shortcuts = QHBoxLayout(self.native_sections)
-        shortcuts.setContentsMargins(5, 4, 5, 4)
-        shortcuts.setSpacing(3)
+        shortcuts.setContentsMargins(4, 4, 4, 4)
+        shortcuts.setSpacing(1)
         group = QButtonGroup(self.native_sections)
-        lens = GlassNavigation(self.native_sections)
-        section_widgets = (
-            ("appearance", "外观", appearance), ("monitor", "后台监视", background),
-            ("ai", "AI 服务", self.ai_panel), ("updates", "更新", updates),
-        )
-        self.section_widgets = {key: section for key, _, section in section_widgets}
+        self.lens = GlassNavigation(self.native_sections)
         self.active_section = "appearance"
-        for key, title, section in section_widgets:
+        self.buttons = {}
+        self.section_widgets = {}
+        self.sections = SlidingStack()
+        panels = {"appearance": (appearance,), "monitor": (background, media),
+                  "ai": (self.ai_panel,), "updates": (updates,)}
+        for key, title in SECTIONS:
             item = button(title, lambda _checked=False, target=key: self.open_section(target), "segment")
-            item.setCheckable(True)
+            item.setCheckable(key in panels)
             item.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             group.addButton(item)
             shortcuts.addWidget(item)
-            if section is appearance:
-                item.setChecked(True)
-                lens.select(item)
-        group.buttonClicked.connect(lens.select)
-        self.control_slot = QWidget()
-        self.control_layout = QVBoxLayout(self.control_slot)
-        self.control_layout.setContentsMargins(0, 0, 0, 0)
-        self.control_layout.setSpacing(0)
-        self.control_layout.addWidget(self.native_sections, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.body.insertWidget(0, self.control_slot)
-        self.controls_view = self.controls_bridge = None
-        self.controls_ready = False
-        self.controls_start = QTimer(self)
-        self.controls_start.setSingleShot(True)
-        self.controls_start.timeout.connect(self.start_controls)
-        self.controls_start.start(0)
-
+            self.buttons[key] = item
+            if key not in panels:
+                continue
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            enable_touch_scroll(area)
+            section = QWidget()
+            section.setObjectName("Page")
+            body = QVBoxLayout(section)
+            body.setContentsMargins(0, 3, 6, 10)
+            body.setSpacing(12)
+            for block in panels[key]:
+                body.addWidget(block)
+            body.addStretch()
+            area.setWidget(section)
+            self.section_widgets[key] = area
+            self.sections.addWidget(area)
+        self.buttons["appearance"].setChecked(True)
+        self.lens.select(self.buttons["appearance"])
+        layout.addWidget(self.native_sections, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.sections, 1)
         row = horizontal()
         row.addWidget(button("保存设置", self.save, "primary"))
         self.message = label("", "muted")
         row.addWidget(self.message, 1)
-        self.body.addLayout(row)
+        layout.addLayout(row)
+        self.controls_view = self.controls_bridge = None
+        self.controls_ready = False
+        self.controls_start = QTimer(self, singleShot=True)
+        self.controls_start.timeout.connect(self.start_controls)
+        self.controls_start.start(0)
         self.refresh_on_open()
 
     def start_controls(self):
         if self.controls_view is None and self.values.get("ui_material") != "classic":
             self.controls_view, self.controls_bridge = load_settings_controls(
-                self.control_slot, install_root() / "examples" / "controls.html", self,
+                self.shell, install_root() / "examples" / "controls.html", self,
             )
             if self.controls_view is not None:
-                self.control_layout.addWidget(self.controls_view)
+                self.shell.addWidget(self.controls_view)
                 bridge = self.controls_bridge
                 bridge.available.connect(self.controls_available)
                 bridge.section_requested.connect(self.open_section)
@@ -236,46 +255,48 @@ class SettingsPage(Page):
 
     def controls_available(self):
         self.controls_ready = True
+        self.controls_bridge.watch()
         self.sync_controls()
 
     def controls_terminated(self, _status, _code):
         self.controls_ready = False
         self.sync_controls()
 
+    def using_web(self):
+        return self.controls_ready and self.values.get("ui_material") != "classic"
+
     def sync_controls(self):
-        ready = self.controls_ready and self.values.get("ui_material") != "classic"
-        self.native_sections.setVisible(not ready)
-        self.appearance_examples.setVisible(not ready)
-        self.appearance_apply.setVisible(not ready)
-        self.monitor.setVisible(not ready)
-        for field in self.native_options:
-            field.setVisible(not ready)
-        if self.controls_view is not None:
-            self.controls_view.setVisible(ready)
-            color = self.app.palette().window().color()
-            self.controls_view.page().setBackgroundColor(color)
-            self.controls_bridge.state.emit({
-                "section": self.active_section,
-                "monitor": self.monitor.isChecked(),
-                "etw": self.media_etw.isChecked(),
-                "memory": self.memory_alerts.isChecked(),
-                "threshold": self.threshold.value(),
-                "theme": self.theme.currentData(),
-                "material": self.material.currentData(),
-                "themes": [{"value": key, "label": name} for key, (name, _) in THEMES.items()],
-                "background": color.name(),
-                "dark": color.lightness() < 128,
-            })
+        if self.using_web():
+            self.controls_view.page().setBackgroundColor(self.app.palette().window().color())
+            self.shell.setCurrentWidget(self.controls_view)
+            self.controls_bridge.publish()
+        else:
+            if self.controls_bridge is not None and hasattr(self.controls_bridge, "rescan"):
+                self.controls_bridge.rescan.stop()
+            self.shell.setCurrentIndex(0)
+            self.show_native(self.active_section if self.active_section in self.section_widgets else "appearance")
+
+    def show_native(self, key):
+        target = self.section_widgets[key]
+        direction = 1 if self.sections.indexOf(target) > self.sections.currentIndex() else -1
+        self.sections.present(target, direction)
+        self.buttons[key].setChecked(True)
+        self.lens.select(self.buttons[key])
 
     def open_section(self, key):
-        if key in self.section_widgets:
-            self.active_section = key
-            at_controls = self.controls_ready and self.values.get("ui_material") != "classic"
-            self.scroll_to(self.control_slot if at_controls and key == "appearance" else self.section_widgets[key])
-            self.sync_controls()
-        elif key in ("goose", "wallpaper"):
-            # 旧版设置页里的「桌鹅 / 壁纸」入口现在打开对应模块。
+        if key not in self.buttons:
+            return
+        if key not in self.section_widgets and not self.using_web():
             self.open_module(key)
+            return
+        self.active_section = key
+        self.sync_controls()
+
+    def warm_sweep(self):
+        if self.theme_transition is None and self.using_web():
+            self.theme_transition = ThemeTransition(self.window(), install_root() / "examples" / "sweep.html")
+        if self.theme_transition is not None:
+            self.theme_transition.prepare()
 
     def set_monitoring(self, enabled):
         values = {"monitor_enabled": "1" if enabled else "0"}
@@ -286,28 +307,42 @@ class SettingsPage(Page):
                 self.on_runtime_changed(values)
         self.sync_controls()
 
-    def save_web_monitoring(self, threshold, etw, memory):
+    def save_web_monitoring(self, threshold, etw, memory, path=None, startup=None):
         if not self.threshold.minimum() <= threshold <= self.threshold.maximum():
             return False
         values = {"low_volume_threshold": str(threshold), "media_etw": "1" if etw else "0",
                   "memory_alerts": "1" if memory else "0"}
+        if path is not None:
+            path = path.strip()
+            if path and not find_ffprobe(path):
+                self.detected.setText("找不到指定的 FFprobe，请检查路径。")
+                return False
+            values["ffprobe"] = path
         if not self.save_values(values):
             return False
         self.values.update(values)
+        if path is not None:
+            self.path.setText(path)
+            self.refresh_on_open()
+        if startup is not None and startup != self.startup.isChecked():
+            if set_startup(startup):
+                self.startup.setChecked(startup)
+            else:
+                self.detected.setText("监视设置已保存，但开机自启更新失败。")
         self.threshold.setValue(threshold)
         self.media_etw.setChecked(etw)
         self.memory_alerts.setChecked(memory)
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         self.sync_controls()
-        return True
+        return startup is None or startup == self.startup.isChecked()
 
     def apply_web_appearance(self, theme, material, x, y):
         theme_index = self.theme.findData(theme)
         material_index = self.material.findData(material)
         if theme_index < 0 or material_index < 0:
             return False
-        if self.theme_transition is not None and self.theme_transition.view is not None:
+        if self.theme_transition is not None and self.theme_transition.active:
             return False
         self.theme.setCurrentIndex(theme_index)
         self.material.setCurrentIndex(material_index)
@@ -318,13 +353,6 @@ class SettingsPage(Page):
         self.open_section("updates")
         if self.pending is None and self.update_button.isEnabled():
             self.check_update()
-
-    def scroll_to(self, section):
-        ancestor = self.parentWidget()
-        while ancestor is not None and not isinstance(ancestor, QScrollArea):
-            ancestor = ancestor.parentWidget()
-        if ancestor is not None:
-            ancestor.verticalScrollBar().setValue(section.mapTo(self, section.rect().topLeft()).y() - 12)
 
     def open_examples(self):
         index = install_root() / "examples" / "index.html"
@@ -578,6 +606,8 @@ class SettingsPage(Page):
         file, _ = QFileDialog.getOpenFileName(self, "选择 FFprobe", "", "FFprobe (ffprobe.exe)")
         if file:
             self.path.setText(file)
+            return True
+        return False
 
     def config(self):
         token = self.token or os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
@@ -654,6 +684,7 @@ class SettingsPage(Page):
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         self.ai_status.setText("AI 设置已保存。")
+        return True
 
     def refresh_on_open(self):
         detected = find_ffprobe(self.values.get("ffprobe", ""))
@@ -671,14 +702,17 @@ class SettingsPage(Page):
         saved = self.save_values(values)
         if saved:
             changed = values["theme"] != self.values.get("theme", "light")
+            material_changed = values["ui_material"] != self.values.get("ui_material", "glass")
             self.values.update(values)
             if changed and sweep_origin is not None and values["ui_material"] == "glass":
                 if self.theme_transition is None:
                     self.theme_transition = ThemeTransition(self.window(), install_root() / "examples" / "sweep.html")
                 if not self.theme_transition.start(sweep_origin, lambda: self.apply_appearance(values)):
                     self.apply_appearance(values)
-            else:
+            elif changed or material_changed:
                 self.apply_appearance(values)
+            else:
+                self.sync_controls()
             self.appearance_status.setText("外观已保存。")
         else:
             self.appearance_status.setText("无法保存外观，请检查数据目录的写入权限。")

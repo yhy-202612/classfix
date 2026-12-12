@@ -6,9 +6,10 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QMessageBox, QSlider,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMessageBox, QSlider,
                                QVBoxLayout, QWidget)
 
+from .glass import GlassComboBox
 from .widgets import button, label
 
 PLAY_RATES = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
@@ -75,7 +76,7 @@ class PlayerWindow(QWidget):
         row.addWidget(self.seek, 1)
         self.clock = label("0:00 / 0:00", "small", False)
         row.addWidget(self.clock)
-        self.rate = QComboBox()
+        self.rate = GlassComboBox()
         self.rate.setAccessibleName("播放倍速")
         for value in PLAY_RATES:
             self.rate.addItem(f"{value:g}×", value)

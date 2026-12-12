@@ -1,10 +1,10 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QScrollArea, QScroller,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 
-from .glass import GlassNavigation
+from .glass import GlassNavigation, SlidingStack
 from .widgets import button, horizontal, icon, label, panel, rule
 
 
@@ -23,7 +23,6 @@ NAV = (
     ("account", "账号与积分"),
 )
 HEADER_ROUTES = {"settings", "modules", "home", "history"}
-# 左侧快捷入口可选模块，按此顺序显示。
 # 左侧快捷入口可选模块，按此顺序显示。
 MODULES = (
     ("aid", "故障急救", "按课堂症状快速进入对应检查。"),
@@ -60,14 +59,15 @@ class Page(QWidget):
     def __init__(self, title, description):
         super().__init__()
         self.setObjectName("Page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(46, 34, 46, 34)
+        outer.setContentsMargins(34, 26, 34, 30)
         outer.setSpacing(7)
         outer.addWidget(label(title, "title"))
         outer.addWidget(label(description, "muted"))
         outer.addSpacing(15)
         self.body = QVBoxLayout()
-        self.body.setSpacing(14)
+        self.body.setSpacing(16)
         outer.addLayout(self.body)
         outer.addStretch(1)
 
@@ -91,7 +91,7 @@ class MainWindow(QMainWindow):
         outer.setSpacing(0)
         bar = QWidget()
         bar.setObjectName("Bar")
-        bar.setFixedHeight(62)
+        bar.setFixedHeight(74)
         tools = QHBoxLayout(bar)
         tools.setContentsMargins(20, 0, 20, 0)
         tools.setSpacing(12)
@@ -115,11 +115,11 @@ class MainWindow(QMainWindow):
         workspace = horizontal(0)
         rail = QWidget()
         rail.setObjectName("Rail")
-        rail.setFixedWidth(206)
+        rail.setFixedWidth(198)
         self.rail_layout = QVBoxLayout(rail)
-        self.rail_layout.setContentsMargins(14, 22, 14, 18)
+        self.rail_layout.setContentsMargins(12, 30, 12, 20)
         self.rail_layout.setSpacing(6)
-        self.rail_layout.addWidget(label("课堂诊断", "railLabel"))
+        self.rail_layout.addWidget(label("   快捷入口", "railLabel"))
         self.rail_layout.addSpacing(7)
         self.group = QButtonGroup(self)
         self.rail_buttons = {}
@@ -144,7 +144,8 @@ class MainWindow(QMainWindow):
         self.rail_layout.addSpacing(7)
         self.rail_layout.addWidget(label("本地检测 · 默认离线", "small"))
         workspace.addWidget(rail)
-        self.stack = QStackedWidget()
+        self.rail_lens = GlassNavigation(rail)
+        self.stack = SlidingStack()
         workspace.addWidget(self.stack, 1)
         outer.addLayout(workspace, 1)
 
@@ -152,7 +153,8 @@ class MainWindow(QMainWindow):
         viewport = QScrollArea()
         viewport.setWidgetResizable(True)
         viewport.setWidget(page)
-        enable_touch_scroll(viewport)
+        if not getattr(page, "scrolls_internally", False):
+            enable_touch_scroll(viewport)
         self.stack.addWidget(viewport)
         self.pages[key] = (page, viewport)
 
@@ -172,6 +174,7 @@ class MainWindow(QMainWindow):
             item.setVisible(key in chosen)
         if self.current_key in self.rail_buttons and self.current_key not in chosen and "modules" in self.pages:
             self.navigate("modules")
+        self.rail_lens.select(self.rail_buttons.get(self.current_key) if self.current_key in chosen else None)
         return list(chosen)
 
     def rail_quick_modules(self):
@@ -179,13 +182,20 @@ class MainWindow(QMainWindow):
 
     def navigate(self, key):
         page, viewport = self.pages[key]
-        self.stack.setCurrentWidget(viewport)
-        if key == "settings":
-            viewport.verticalScrollBar().setValue(0)
+        if key in ("goose", "wallpaper") and "settings" in self.pages:
+            preferences = self.pages["settings"][0]
+            if preferences.using_web():
+                self.navigate("settings")
+                preferences.open_section(key)
+                return page
+        routes = list(dict(NAV))
+        forward = self.current_key is None or routes.index(key) > routes.index(self.current_key)
+        self.stack.present(viewport, 1 if forward else -1)
         self.stack.setAccessibleName(dict(NAV)[key])
         self.current_key = key
         self.nav_buttons[key].setChecked(True)
         self.nav_lens.select(self.nav_buttons[key] if key in HEADER_ROUTES else None)
+        self.rail_lens.select(self.rail_buttons.get(key) if key in self.rail_modules else None)
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
         return page

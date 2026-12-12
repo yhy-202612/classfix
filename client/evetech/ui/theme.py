@@ -97,10 +97,23 @@ THEMES = {
 
 GLASS = """
 QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {canvas}; }}
-QWidget#Rail, QWidget#Bar {{ background: {canvas}; }}
-QFrame#Panel {{ border-radius: 14px; }}
+QWidget#Rail {{ background: {well}; border-right: 1px solid {line}; }}
+QWidget#Bar {{ background: {surface}; border-bottom: 1px solid {line}; }}
+QLabel[role="railLabel"] {{ font-weight: 650; font-size: 13px; }}
+QLabel[role="brand"] {{ font-size: 22px; }}
+QLabel[role="heading"] {{ font-size: 18px; font-weight: 650; }}
+QPushButton[role="nav"] {{ padding: 11px 15px; border-radius: 20px; }}
+QPushButton[role="segment"] {{ padding: 8px 14px; border-radius: 18px; }}
+QFrame#SegmentBar {{ border-radius: 23px; }}
+QSlider:horizontal {{ min-height: 25px; }}
+QSlider::groove:horizontal {{ height: 7px; border-radius: 3px; background: {line}; }}
+QSlider::sub-page:horizontal {{ border-radius: 3px; background: {action_fill}; }}
+QSlider::handle:horizontal {{ width: 23px; margin: -7px 0; border-radius: 10px;
+  border: 1px solid {edge}; background: {surface}; }}
+QSlider::handle:horizontal:hover {{ border-color: {accent}; }}
+QFrame#Panel {{ background: {card}; border-radius: 21px; border-top-color: {rim}; }}
 QFrame#SegmentBar {{ background: {well}; border-color: {line}; }}
-QLabel[role="title"] {{ font-size: 38px; font-weight: 650; }}
+QLabel[role="title"] {{ font-size: 29px; font-weight: 650; }}
 QPushButton, QComboBox, QSpinBox, QDoubleSpinBox {{
   background: {surface}; border: 1px solid {line}; border-top-color: {rim}; border-radius: 18px;
 }}
@@ -114,8 +127,7 @@ QPushButton[role="primary"]:enabled {{ background: {action_fill}; border: 1px so
 QPushButton[role="primary"]:enabled:hover {{ background: {action_hover}; }}
 QPushButton[role="primary"]:enabled:pressed {{ background: {solid_hover}; }}
 QPushButton[role="primary"]:enabled:focus {{ border-color: {accent}; }}
-QPushButton[role="nav"] {{ border-radius: 10px; }}
-QPushButton[role="nav"]:checked {{ background: {selected}; color: {ink}; }}
+QPushButton[role="nav"]:checked {{ background: transparent; color: {ink}; }}
 QPushButton[role="segment"]:checked, QPushButton[role="segment"]:checked:hover {{ background: transparent; }}
 QPushButton[role="segment"]:focus, QPushButton[role="nav"]:focus, QPushButton[role="link"]:focus {{
   border: 1px solid {accent};
@@ -149,7 +161,7 @@ def glass_colors(colors):
         return QColor(colors[key]).lighter(value).name()
 
     dark = QColor(colors["bg"]).lightness() < 128
-    return dict(canvas=colors["bg"], rim=lighter("edge", 108) if dark else "#ffffff",
+    return dict(canvas=colors["bg"], card=slope(lighter("panel", 109), colors["panel"]), rim=lighter("edge", 108) if dark else "#ffffff",
                 action_edge=lighter("solid", 126) if dark else colors["solid_hover"],
                 surface=slope(lighter("panel", 118), colors["rail"]),
                 surface_hover=slope(lighter("hover", 115), colors["hover"]),
@@ -209,11 +221,14 @@ def palette_for(dark=False, *, colors=None):
 
 
 def apply_theme(app, dark=False, *, glass=True, scheme=None):
-    app.setStyle("Fusion")
+    if not app.property("evetechFusion"):
+        app.setStyle("Fusion")
+        app.setProperty("evetechFusion", True)
     app.setProperty("evetechGlass", glass)
     colors = THEMES.get(scheme, THEMES["dark" if dark else "light"])[1]
     app.setPalette(palette_for(colors=colors))
     stylesheet = BASE.format(font=FONT, **colors)
     if glass:
         stylesheet += GLASS.format(**colors, **glass_colors(colors))
-    app.setStyleSheet(stylesheet)
+    if app.styleSheet() != stylesheet:
+        app.setStyleSheet(stylesheet)

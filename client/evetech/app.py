@@ -369,7 +369,7 @@ def create_window(directory=None):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes)
             if answer == QMessageBox.StandardButton.Yes:
-                go("settings")
+                go("settings").open_section("ai")
             return
         AnalysisDialog(window, config, report, recovery, account=account,
                        on_points=points_changed).exec()
@@ -655,7 +655,7 @@ def main():
     memory.high.connect(lambda percent, available: memory_popup.notify(percent, available, window.watcher.show_location))
     memory.timer.start()
     wire_monitor_popups(window.watcher, media_alerts, volume_popup)
-    preferences, settings_scroll = window.pages["settings"]
+    preferences = window.pages["settings"][0]
     goose_page = window.pages["goose"][0]
     wallpaper_page = window.pages["wallpaper"][0]
     desktop_goose = DesktopGoose(window.settings_values, preferences.config, window)
@@ -677,7 +677,7 @@ def main():
         window.raise_()
         window.activateWindow()
         window.navigate("settings")
-        settings_scroll.ensureWidgetVisible(preferences.ai_provider, 20, 80)
+        preferences.open_section("ai")
 
     screenshot = ScreenshotTool(
         preferences.config, open_screenshot_ai_settings,
@@ -717,6 +717,7 @@ def main():
                 page.monitor.blockSignals(True)
                 page.monitor.setChecked(enabled)
                 page.monitor.blockSignals(False)
+                page.sync_controls()
 
         window.tray.monitor_action.toggled.connect(persist_tray_monitor)
         window.tray.show()

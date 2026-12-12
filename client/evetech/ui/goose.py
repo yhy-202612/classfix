@@ -4,11 +4,12 @@ import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QGraphicsOpacityEffect, QLineEdit,
-                               QMessageBox, QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDoubleSpinBox, QFileDialog, QGraphicsOpacityEffect, QLineEdit,
+                               QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget)
 
 from ..desktop_goose import GOOSE_MOTION, goose_motion_value, helper_path, original_goose_available, resolve_goose_folder
 from ..goose_install import GOOSE_PAGE, GooseInstallError, install_goose
+from .glass import GlassButton, GlassSwitch
 from .jobs import run_job
 from .widgets import button, horizontal, label, panel
 from .window import Page
@@ -31,14 +32,14 @@ class GoosePage(Page):
         controls.setContentsMargins(0, 0, 0, 0)
         self.goose_opacity = QGraphicsOpacityEffect(self.goose_controls)
         self.goose_controls.setGraphicsEffect(self.goose_opacity)
-        self.goose_enabled = QCheckBox("启用桌鹅")
+        self.goose_enabled = GlassSwitch("启用桌鹅")
         self.goose_enabled.setChecked(settings.get("desktop_goose_enabled") == "1")
-        self.goose_weekends = QCheckBox("周末也按课程表外出")
+        self.goose_weekends = GlassSwitch("周末也按课程表外出")
         self.goose_weekends.setChecked(settings.get("desktop_goose_weekends") == "1")
-        self.goose_debug = QCheckBox("调试模式：忽略课程表")
+        self.goose_debug = GlassSwitch("调试模式：忽略课程表")
         self.goose_debug.setChecked(settings.get("desktop_goose_debug_always_show") == "1")
         self.goose_debug.setToolTip("让桌鹅随时走动；PowerPoint 放映时会回窝休息。")
-        self.touch_keyboard = QCheckBox("编辑文字时弹出触摸键盘")
+        self.touch_keyboard = GlassSwitch("编辑文字时弹出触摸键盘")
         self.touch_keyboard.setChecked(settings.get("touch_keyboard_enabled") == "1")
         controls.addWidget(self.goose_enabled)
         controls.addWidget(self.goose_weekends)
@@ -68,7 +69,7 @@ class GoosePage(Page):
         actions.addStretch()
         actions.addWidget(button("保存设置", self.save, "primary"))
         controls.addLayout(actions)
-        self.goose_preview = QPushButton("预览桌鹅")
+        self.goose_preview = GlassButton("预览桌鹅")
         self.goose_preview.setToolTip("在当前显示器上显示桌鹅 30 秒，不受课程表限制。")
         controls.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
         controls.addWidget(self.goose_motion_panel(settings))
@@ -100,7 +101,7 @@ class GoosePage(Page):
         content = QVBoxLayout(block)
         content.setContentsMargins(0, 4, 0, 0)
         content.addWidget(label("停步与驻足", "strong"))
-        self.goose_stock_stop = QCheckBox("使用 Desktop Goose 原版停步")
+        self.goose_stock_stop = GlassSwitch("使用 Desktop Goose 原版停步")
         self.goose_stock_stop.setChecked(settings.get("desktop_goose_stock_stop") == "1")
         content.addWidget(self.goose_stock_stop)
         self.goose_motion = {}
@@ -158,6 +159,7 @@ class GoosePage(Page):
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         self.goose_motion_status.setText("已应用。")
+        return True
 
     def choose_goose(self):
         folder = QFileDialog.getExistingDirectory(self, "选择解压后的 Desktop Goose v0.31 文件夹",

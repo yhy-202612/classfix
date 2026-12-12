@@ -1,7 +1,9 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+
+from .glass import GlassButton, GlassPanel
 
 ICONS = {
     "home": '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -20,7 +22,7 @@ ICONS = {
 }
 
 
-def icon(name, color="#285c99", size=18):
+def icon(name, color="#747985", size=18):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</g></svg>'
     pixmap = QPixmap(size * 2, size * 2)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -31,8 +33,17 @@ def icon(name, color="#285c99", size=18):
     return QIcon(pixmap)
 
 
+class StatusLabel(QLabel):
+    textChanged = Signal(str)
+
+    def setText(self, text):
+        if self.text() != text:
+            super().setText(text)
+            self.textChanged.emit(text)
+
+
 def label(text, role="", wrap=True):
-    widget = QLabel()
+    widget = StatusLabel()
     widget.setTextFormat(Qt.TextFormat.PlainText)
     widget.setText(text)
     widget.setWordWrap(wrap)
@@ -42,7 +53,7 @@ def label(text, role="", wrap=True):
 
 
 def button(text, action, role="", glyph=None):
-    widget = QPushButton(text)
+    widget = GlassButton(text)
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     if role:
         widget.setProperty("role", role)
@@ -53,8 +64,7 @@ def button(text, action, role="", glyph=None):
 
 
 def panel(margins=18, spacing=9):
-    widget = QFrame()
-    widget.setObjectName("Panel")
+    widget = GlassPanel()
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(margins, margins, margins, margins)
     layout.setSpacing(spacing)

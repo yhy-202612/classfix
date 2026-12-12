@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QListWidget, QListWidgetItem,
                                QProgressBar)
 
 from ..find import repair, reveal, search
@@ -15,6 +15,7 @@ from .jobs import run_job
 from .player import VIDEO_FILTER, launch_player
 from .report import display_comparison, display_report
 from .video_library import VideoLibraryDialog
+from .glass import GlassComboBox
 from .widgets import button, clear, horizontal, label, panel
 from .window import Page
 
@@ -160,7 +161,7 @@ class VideoPage(Page):
         player_box, content = panel()
         content.addWidget(label("视频播放器", "heading"))
         content.addWidget(label("默认用 EveTech 播放器（独立进程，可调倍速），也可自选程序打开。", "muted"))
-        self.video_mode = QComboBox()
+        self.video_mode = GlassComboBox()
         self.video_mode.setAccessibleName("视频打开方式")
         self.video_mode.addItem("EveTech 播放器（独立进程）", "native")
         self.video_mode.addItem("Windows 默认程序", "default")
@@ -321,7 +322,7 @@ class VideoPage(Page):
                 notice = label("⚠ " + self.deck.missing_summary(), "strong")
                 notice.setProperty("status", "problem")
                 content.addWidget(notice)
-            choices = QComboBox()
+            choices = GlassComboBox()
             choices.addItem("无法确定或仅诊断原视频", None)
             selected = 1 if len(self.deck.media) == 1 and self.select_automatically else 0
             if len(lost) == 1 and self.select_automatically and self.media is None:

@@ -1,8 +1,8 @@
 """Native glass controls and navigation for the workbench."""
 
 from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, QVariantAnimation
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QStyle, QStyleOptionButton, QWidget
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton, QStackedWidget, QStyle, QStyleOptionButton, QWidget
 
 
 def glass_enabled():
@@ -33,7 +33,7 @@ class GlassNavigation(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.target = None
         self.animation = QPropertyAnimation(self, b"geometry", self)
-        self.animation.setDuration(220)
+        self.animation.setDuration(310)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.layout_sync = QTimer(self, interval=0, singleShot=True)
         self.layout_sync.timeout.connect(self.sync_geometry)
@@ -60,7 +60,7 @@ class GlassNavigation(QWidget):
             self.animation.setStartValue(self.geometry())
             self.animation.setEndValue(destination)
             self.animation.start()
-        elif not animate or self.isHidden():
+        elif self.isHidden() or self.animation.endValue() != destination or self.animation.state() == QPropertyAnimation.State.Stopped:
             self.animation.stop()
             self.setGeometry(destination)
         self.lower()
@@ -176,3 +176,206 @@ class GlassComboBox(QComboBox):
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawPath(arrow)
+
+
+class SlidingStack(QStackedWidget):
+    """Animate a pair of adjacent surfaces. The destination stays live throughout."""
+
+    def __init__(self):
+        super().__init__()
+        self.previous = QLabel(self)
+        self.previous.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.previous.hide()
+        self.slide = QVariantAnimation(self, duration=330)
+        self.slide.setStartValue(0.)
+        self.slide.setEndValue(1.)
+        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.slide.valueChanged.connect(self._position)
+        self.slide.finished.connect(self._settle)
+        self.direction = 1
+
+    def present(self, target, direction):
+        current = self.currentWidget()
+        if current is target:
+            return
+        if not self.isVisible() or not glass_enabled() or current is None:
+            self._settle()
+            self.setCurrentWidget(target)
+            return
+        # On a second click, continue from the composite the user actually sees.
+        frame = self.grab()
+        self._settle()
+        self.direction = direction
+        self.previous.setPixmap(frame)
+        self.previous.setGeometry(self.rect())
+        self.setCurrentWidget(target)
+        self.previous.show()
+        self.previous.raise_()
+        self._position(0.)
+        self.slide.start()
+
+    def _position(self, progress):
+        offset = round((1 - progress) * self.width()) * self.direction
+        self.currentWidget().move(offset, 0)
+        self.previous.move(offset - self.direction * self.width(), 0)
+
+    def _settle(self):
+        self.slide.stop()
+        if self.currentWidget():
+            self.currentWidget().move(0, 0)
+        self.previous.hide()
+        self.previous.clear()
+
+    def resizeEvent(self, event):
+        self._settle()
+        super().resizeEvent(event)
+
+    def hideEvent(self, event):
+        self._settle()
+        super().hideEvent(event)
+
+
+class GlassButton(QPushButton):
+    """A focusable Qt button with a travelling highlight and elastic press."""
+
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self.setMouseTracking(True)
+        self.light = 0.
+        self.anchor = .5
+        self.hover = QVariantAnimation(self)
+        self.hover.valueChanged.connect(self._illuminate)
+        self.press = QVariantAnimation(self)
+        self.press.valueChanged.connect(self._compress)
+        self.depth = 0.
+        self.pressed.connect(lambda: self._press(True))
+        self.released.connect(lambda: self._press(False))
+
+    def _illuminate(self, value):
+        self.light = value
+        self.update()
+
+    def _compress(self, value):
+        self.depth = value
+        self.update()
+
+    def _press(self, down):
+        if not glass_enabled():
+            return
+        self.press.stop()
+        self.press.setDuration(90 if down else 290)
+        self.press.setEasingCurve(QEasingCurve.Type.OutCubic if down else QEasingCurve.Type.OutBack)
+        self.press.setStartValue(self.depth)
+        self.press.setEndValue(float(down))
+        self.press.start()
+
+    def _hover(self, inside):
+        if not glass_enabled():
+            return
+        self.hover.stop()
+        self.hover.setDuration(150 if inside else 240)
+        self.hover.setStartValue(self.light)
+        self.hover.setEndValue(float(inside))
+        self.hover.start()
+
+    def enterEvent(self, event):
+        self._hover(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover(False)
+        super().leaveEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if glass_enabled():
+            self.anchor = event.position().x() / max(1, self.width())
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def paintEvent(self, event):
+        if not glass_enabled():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        center = QRectF(self.rect()).center()
+        painter.translate(center)
+        painter.scale(1 - self.depth * .037, 1 - self.depth * .085)
+        painter.translate(-center)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        self.style().drawControl(QStyle.ControlElement.CE_PushButton, option, painter, self)
+        if not self.isEnabled():
+            return
+        role = self.property("role")
+        discreet = role in ("segment", "nav", "link")
+        if discreet and not self.light:
+            return
+        bounds = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        radius = min(18., bounds.height() / 2)
+        path = QPainterPath()
+        path.addRoundedRect(bounds, radius, radius)
+        painter.setClipPath(path)
+        if not discreet:
+            rim = vertical_gradient(bounds, (0, "#84ffffff"), (.48, "#08ffffff"), (1, "#23000000"))
+            painter.setPen(QPen(QBrush(rim), 1.6))
+            painter.drawPath(path)
+        if self.light:
+            highlight = QRadialGradient(bounds.width() * self.anchor, 0, 62)
+            highlight.setColorAt(0, QColor(255, 255, 255, int(55 * self.light)))
+            highlight.setColorAt(1, QColor(255, 255, 255, 0))
+            painter.fillPath(path, highlight)
+
+
+class GlassPanel(QFrame):
+    """Quiet edge lighting that also responds to the pointer over child widgets."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("Panel")
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.focus_x = 0.
+        self.glow = 0.
+        self.fade = QVariantAnimation(self, duration=200)
+        self.fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.fade.valueChanged.connect(self._light)
+
+    def _light(self, value):
+        self.glow = value
+        self.update()
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.HoverMove) and glass_enabled():
+            if kind != QEvent.Type.HoverLeave:
+                self.focus_x = event.position().x()
+                self.update(0, 0, self.width(), 36)
+            if kind != QEvent.Type.HoverMove:
+                self.fade.stop()
+                self.fade.setStartValue(self.glow)
+                self.fade.setEndValue(float(kind == QEvent.Type.HoverEnter))
+                self.fade.start()
+        return super().event(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not glass_enabled():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bounds = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        dark = self.palette().window().color().lightness() < 128
+        rim = vertical_gradient(bounds, (0, "#34ffffff" if dark else "#eaffffff"),
+                                (.48, "#00ffffff"), (1, "#13000000"))
+        painter.setPen(QPen(QBrush(rim), 1.5))
+        painter.drawRoundedRect(bounds, 20, 20)
+        if self.glow:
+            sheen = QRadialGradient(self.focus_x, -105, 140)
+            tint = self.palette().link().color()
+            tint.setAlphaF(.24 * self.glow)
+            sheen.setColorAt(0, tint)
+            tint.setAlpha(0)
+            sheen.setColorAt(1, tint)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(sheen)
+            painter.drawRoundedRect(bounds, 20, 20)
