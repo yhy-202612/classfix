@@ -1,4 +1,4 @@
-# EveTech 1.9.7
+# EveTech 1.9.8
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -186,6 +186,10 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.8
+
+- 修正切换外观时第一帧可能闪白的问题。波纹层就绪前保留原画面，保留全窗扩散、折射和粒子动效。
 
 ### 1.9.7
 

@@ -65,6 +65,7 @@ class ThemeTransition(QObject):
             self.bridge.prepared.connect(self.play)
             self.bridge.finished.connect(self.finish)
             self.view.page().renderProcessTerminated.connect(self.finish)
+            self.view.page().setBackgroundColor(Qt.GlobalColor.transparent)
             self.view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self.view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             self.view.setGeometry(self.root.geometry())
@@ -89,6 +90,7 @@ class ThemeTransition(QObject):
         self.input = self.window.pages["settings"][0].controls_view.focusProxy()
         if self.input is not None:
             self.input.installEventFilter(self)
+        self.playing = False
         self.captured = False
         self.frames = {}
         self.origin = self.root.mapFromGlobal(point)
@@ -101,6 +103,9 @@ class ThemeTransition(QObject):
         self.cover.setPixmap(before)
         self.cover.show()
         self.cover.raise_()
+        # Promote the transparent renderer over the old frame before decoding.
+        # Chromium can use several compositor frames to supply the first texture.
+        self.view.raise_()
         self.timeout.start(3500)
         self.encode("old", before)
         apply_theme()
@@ -138,10 +143,9 @@ class ThemeTransition(QObject):
             self.view.page().runJavaScript("window.revealScene(" + payload + ")")
 
     def play(self):
-        if not self.active or self.sender() is not self.bridge:
+        if not self.active or self.playing or self.sender() is not self.bridge:
             return
-        self.view.raise_()
-        self.cover.hide()
+        self.playing = True
         self.timeout.start(8500)
         self.view.page().runJavaScript("window.playScene()")
 
@@ -153,6 +157,7 @@ class ThemeTransition(QObject):
         self.timeout.stop()
         if self.active:
             self.active = False
+            self.playing = False
             if self.input is not None and isValid(self.input):
                 self.input.removeEventFilter(self)
             self.input = None

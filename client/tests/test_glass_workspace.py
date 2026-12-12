@@ -4,15 +4,16 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from evetech.app import create_window
 from evetech.storage import Store
 from evetech.ui.glass import glass_enabled
+from evetech.ui.theme_transition import SweepBridge, ThemeTransition
 from evetech.ui.web_controls import SettingsBridge
 
 
@@ -58,6 +59,26 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.window.stack.currentWidget().pos(), QPoint(0, 0))
         self.assertTrue(self.window.stack.previous.isHidden())
         self.assertTrue(self.window.stack.previous.pixmap().isNull())
+
+    def test_sweep_retains_old_pixels_until_compositor_finishes(self):
+        view = QWidget(self.window)
+        view.page = Mock()
+        bridge = SweepBridge(view)
+        sweep = ThemeTransition(self.window, Path("sweep.html"))
+        with patch("evetech.ui.theme_transition.load_local_view", return_value=(view, bridge)), \
+                patch.object(self.page, "controls_view", self.page), patch.object(sweep, "encode"):
+            self.assertTrue(sweep.start(self.window.mapToGlobal(QPoint(50, 50)), lambda: None))
+            view.page().setBackgroundColor.assert_called_once_with(Qt.GlobalColor.transparent)
+            bridge.ready()
+            bridge.loaded()
+            bridge.loaded()
+            view.page().runJavaScript.assert_called_once_with("window.playScene()")
+            self.assertTrue(sweep.cover.isVisible())
+            self.assertFalse(sweep.cover.pixmap().isNull())
+            bridge.done()
+            self.assertFalse(sweep.active)
+            self.assertTrue(sweep.cover.isHidden())
+            self.assertTrue(view.isHidden())
 
     def test_classic_same_palette_and_back(self):
         p = self.page
