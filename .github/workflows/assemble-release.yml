@@ -5,8 +5,8 @@ on:
       version:
         description: Release tag to assemble, e.g. v1.9.11
         required: true
-      base_version:
-        description: Previous release tag providing the full ZIP
+      release_id:
+        description: Draft release id that receives the full ZIP
         required: true
       base_asset:
         description: Asset id of the previous full ZIP
@@ -25,17 +25,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11.4'
-      - name: Find draft release id
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $id = gh api "repos/${{ github.repository }}/releases/tags/${{ inputs.version }}" --jq '.id'
-          "id=$id" >> $env:GITHUB_OUTPUT
       - name: Rebuild and verify exact release ZIP
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ steps.release.outputs.id }}
+          RELEASE_ID: ${{ inputs.release_id }}
           BASE_ASSET: ${{ inputs.base_asset }}
           BASE_SHA256: ${{ inputs.base_sha256 }}
           TAG: ${{ inputs.version }}
@@ -43,6 +36,13 @@ jobs:
       - name: Upload verified full package
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
         run: |
           $v = "${{ inputs.version }}".TrimStart('v')
-          gh release upload ${{ inputs.version }} "release-assembly/EveTech-$v-Windows-x64.zip"
+          $file = "release-assembly/EveTech-$v-Windows-x64.zip"
+          if (!(Test-Path $file)) { throw "Missing $file" }
+          $url = "https://uploads.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID/assets?name=EveTech-$v-Windows-x64.zip"
+          curl.exe -sS --fail --max-time 900 -X POST `
+            -H "Authorization: Bearer $env:GH_TOKEN" -H "Content-Type: application/zip" -H "Expect:" `
+            --data-binary "@$file" $url
+          if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
