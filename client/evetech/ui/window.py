@@ -202,12 +202,8 @@ class MainWindow(QMainWindow):
 
     def navigate(self, key):
         page, viewport = self.pages[key]
-        if key in ("goose", "wallpaper") and "settings" in self.pages:
-            preferences = self.pages["settings"][0]
-            if preferences.using_web():
-                self.navigate("settings")
-                preferences.open_section(key)
-                return page
+        # 桌鹅与壁纸是独立模块：即使设置页在用玻璃壳，也要显示各自的原生页面。
+        # 旧版入口经由 SettingsPage.open_section() 调到这里，不能再折回设置，否则会互相递归。
         routes = list(dict(NAV))
         forward = self.current_key is None or routes.index(key) > routes.index(self.current_key)
         self.stack.present(viewport, 1 if forward else -1)

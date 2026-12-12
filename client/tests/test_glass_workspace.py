@@ -132,6 +132,21 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertNotIn("video", [item["value"] for item in view.snapshot()["rail"]])
         self.assertNotIn("video", self.store.settings()["rail_modules"].split(","))
 
+    def test_goose_and_wallpaper_open_as_their_own_modules(self):
+        from unittest.mock import Mock
+        p = self.page
+        p.using_web = lambda: True
+        p.controls_bridge = Mock()
+        p.controls_view = Mock()
+        for key in ("goose", "wallpaper"):
+            with self.subTest(route=key):
+                self.window.navigate(key)
+                self.assertEqual(self.window.current_key, key)
+                self.assertIs(self.window.stack.currentWidget(), self.window.pages[key][1])
+        # 旧设置页入口仍能跳回模块，且不会与 navigate() 互相递归。
+        p.open_section("goose")
+        self.assertEqual(self.window.current_key, "goose")
+
     def test_classic_same_palette_and_back(self):
         p = self.page
         for material in ("classic", "glass"):
