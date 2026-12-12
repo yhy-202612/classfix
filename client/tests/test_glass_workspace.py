@@ -105,6 +105,27 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertTrue(view.perform("video", combo, "select", "1"))
         self.assertEqual(video.video_mode.currentIndex(), 1)
 
+    def test_header_crossing_uses_real_pages_without_activating_them(self):
+        view = Workspace(self.window, lambda *_: None)
+        self.window.navigate("settings")
+        view.snapshot()
+        home = self.window.pages["home"][0]
+        modules = self.window.pages["modules"][0]
+        with patch.object(home, "refresh_on_open") as refresh:
+            self.window.navigate("history")
+            snapshot = view.snapshot()
+            self.assertEqual(list(snapshot["crossing"]), ["modules", "home"])
+            self.assertIn("自定义分页", repr(snapshot["crossing"]["modules"]))
+            self.assertEqual(snapshot["crossing"]["home"]["title"], home.heading)
+            self.assertNotIn(modules.checks["video"], view.targets.values())
+            self.assertFalse(view.perform("history", "", "press", ""))
+            self.assertEqual(view.snapshot(), snapshot)
+            refresh.assert_not_called()
+        self.window.navigate("settings")
+        self.assertEqual(set(view.snapshot()["crossing"]), {"modules", "home"})
+        self.window.navigate("modules")
+        self.assertEqual(view.snapshot()["crossing"], {})
+
     def test_workspace_registry_excludes_secrets_and_hidden_actions(self):
         view = Workspace(self.window, lambda *_: None)
         self.page.secret.setText("never-send-this-secret")
@@ -160,6 +181,29 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.window.surfaces.currentIndex(), 0)
         self.window.navigate("aid")
         self.assertIs(self.window.surfaces.currentWidget(), p.controls_view)
+
+    def test_classic_theme_previews_follow_the_selected_palette(self):
+        p = self.page
+        p.material.setCurrentIndex(p.material.findData("classic"))
+        self.assertTrue(p.save_appearance())
+        self.app.processEvents()
+        self.assertIsNone(p.controls_view)
+        self.assertEqual(len(p.theme_choices.buttons()), p.theme.count())
+        for key in ("pine", "sand", "graphite", "dark", "light"):
+            index = p.theme.findData(key)
+            choice = p.theme_choices.button(index)
+            self.assertTrue(choice.isVisible())
+            self.assertEqual(choice.accessibleName(), p.theme.itemText(index))
+            choice.click()
+            self.assertEqual(p.theme.currentData(), key)
+            self.assertEqual(p.theme_choices.checkedId(), index)
+        self.assertEqual(self.store.settings()["theme"], "light")
+        p.theme.setCurrentIndex(p.theme.findData("pine"))
+        self.assertEqual(p.theme_choices.checkedId(), p.theme.currentIndex())
+        p.appearance_apply.click()
+        self.assertEqual(self.store.settings()["theme"], "pine")
+        self.assertFalse(glass_enabled())
+        self.assertEqual(p.section_widgets["appearance"].horizontalScrollBar().maximum(), 0)
 
     def test_classic_same_palette_and_back(self):
         p = self.page

@@ -95,6 +95,58 @@ THEMES = {
                              solid_hover="#6956b7", hover="#343346", edge="#5e5b75", selected="#3e365b", nav="#dedbea")),
 }
 
+CLASSIC = """
+QWidget#Rail {{ background: {panel}; border-right: 1px solid {line}; }}
+QLabel[role="railLabel"] {{ font-weight: 650; font-size: 13px; }}
+QLabel[role="brand"] {{ font-size: 22px; font-weight: 700; }}
+QLabel[role="small"] {{ font-size: 13px; }}
+QLabel#RailVersion {{ font-size: 12px; }}
+QLabel[role="title"] {{ font-size: 28px; font-weight: 650; }}
+QLabel[role="heading"] {{ font-size: 18px; font-weight: 650; }}
+QFrame#Panel {{ background: {panel}; border: 1px solid {line}; border-radius: 16px; }}
+QFrame#SegmentBar {{ background: {rail}; border: 1px solid {line}; border-radius: 13px; }}
+QPushButton {{ min-height: 22px; padding: 8px 14px; border-radius: 10px; }}
+QPushButton:pressed {{ background: {selected}; }}
+QPushButton[role="primary"]:enabled {{ padding: 8px 17px; font-weight: 600; }}
+QPushButton[role="primary"]:pressed {{ background: {solid}; }}
+QPushButton[role="nav"] {{ padding: 11px 13px; border-radius: 10px; }}
+QPushButton[role="nav"]:checked {{ background: {selected}; color: {ink}; border-color: {line}; }}
+QPushButton[role="segment"] {{ border-radius: 9px; padding: 6px 12px; color: {nav}; font-weight: 550; }}
+QPushButton[role="segment"]:checked {{ background: {panel}; color: {ink}; border-color: {line}; font-weight: 650; }}
+QFrame#SegmentBar[sections="true"] {{ background: transparent; border: none; border-bottom: 1px solid {line}; border-radius: 0; }}
+QFrame#SegmentBar[sections="true"] QPushButton {{ border-radius: 0; padding: 7px 6px;
+  border: none; border-bottom: 3px solid transparent; font-size: 15px; }}
+QFrame#SegmentBar[sections="true"] QPushButton:checked {{ background: transparent; border-bottom-color: {accent}; color: {accent}; }}
+QFrame#SegmentBar[sections="true"] QPushButton:hover {{ background: {hover}; }}
+QFrame#SegmentBar[sections="true"] QPushButton:focus {{ background: {selected}; }}
+QPushButton[role="segment"]:focus, QPushButton[role="nav"]:focus,
+QPushButton[role="link"]:focus {{ border: 1px solid {accent}; }}
+QLineEdit, QComboBox, QPlainTextEdit, QListWidget {{
+  background: {bg}; border-radius: 9px; border: 1px solid {line}; padding: 8px 11px;
+  selection-background-color: {selected}; selection-color: {ink};
+}}
+QComboBox, QLineEdit {{ min-height: 22px; }}
+QSpinBox, QDoubleSpinBox {{ min-height: 34px; min-width: 90px; }}
+QLineEdit:hover, QComboBox:hover {{ border-color: {edge}; }}
+QComboBox[glassArrow="true"] {{ padding-right: 30px; }}
+QComboBox[glassArrow="true"]::drop-down {{ width: 27px; border: none; }}
+QComboBox[glassArrow="true"]::down-arrow {{ image: none; }}
+QComboBox QAbstractItemView {{ padding: 4px; border: 1px solid {line}; outline: none; }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QListWidget:focus {{
+  border-color: {accent}; background: {panel}; }}
+QCheckBox[glassSwitch="true"] {{ spacing: 12px; padding: 5px 1px; }}
+QCheckBox[glassSwitch="true"]::indicator {{
+  width: 40px; height: 25px; border: none; background: transparent; image: none;
+}}
+QScrollBar:vertical {{ width: 10px; }}
+QScrollBar::handle:vertical:hover {{ background: {muted}; }}
+QSlider:horizontal {{ min-height: 24px; }}
+QSlider::groove:horizontal {{ height: 5px; border-radius: 2px; background: {line}; }}
+QSlider::sub-page:horizontal {{ border-radius: 2px; background: {accent}; }}
+QSlider::handle:horizontal {{ width: 18px; margin: -7px 0; border-radius: 9px; background: {accent}; }}
+"""
+
+
 GLASS = """
 QMainWindow, QWidget#Root, QScrollArea, QWidget#Page {{ background: {canvas}; }}
 QWidget#Rail {{ background: {well}; border-right: 1px solid {line}; }}
@@ -230,5 +282,7 @@ def apply_theme(app, dark=False, *, glass=True, scheme=None):
     stylesheet = BASE.format(font=FONT, **colors)
     if glass:
         stylesheet += GLASS.format(**colors, **glass_colors(colors))
+    else:
+        stylesheet += CLASSIC.format(**colors)
     if app.styleSheet() != stylesheet:
         app.setStyleSheet(stylesheet)

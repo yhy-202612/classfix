@@ -15,7 +15,7 @@ type Block = {grow?:boolean} & (Group | {kind:'text', role:string, text:string, 
   {kind:'select',value:number,choices:string[]} | {kind:'list',value:number,choices:Item[]} |
   {kind:'field',name:string})))
 type Page = {title:string, detail:string, body:Block|null, stage:number}
-export type Shell = {route:string,header:Choice[],rail:Choice[],account:string[],capture:boolean,page?:Page}
+export type Shell = {route:string,header:Choice[],rail:Choice[],account:string[],capture:boolean,page?:Page,crossing:Record<string,Page>}
 export type Commands = {
   navigate:(route:string)=>void, capture:()=>void,
   interact:(route:string,id:string,verb:string,value:string,done:(ok:boolean)=>void)=>void
@@ -37,51 +37,153 @@ function Icon({name}:{name:string}){
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={glyphs[name]}/></svg>
 }
 
-// Both surfaces ride one composited track. Keep its final transform in force
-// through React's removal of the outgoing node, even if another tab was clicked.
-type Scene = {id:string,node:ReactNode}
-type Trip = {id:string,previous?:Scene,direction:number}
-export function Slide({id,sequence,children,inner=false,go}:{
-  id:string,sequence:string[],children:ReactNode,inner?:boolean,go?:(key:string)=>void
+// A single strip in page-width units. While the marker travels, stage new
+// surfaces transparently *inside* the viewport. Off-screen glass is culled by
+// the upstream IntersectionObserver and would otherwise have no shadow.
+type Scene = {id:string, node:ReactNode, slot:number}
+type Trip = {id:string, cells:Scene[]}
+type Flight = {animation:Animation, from:number, to:number}
+
+function position(flight:Flight|null){
+  if(!flight)return 0
+  const t=flight.animation.effect?.getComputedTiming().progress??0
+  return flight.from+(flight.to-flight.from)*t
+}
+function markerMoving(tabs:Element|null){
+  if(!tabs)return false
+  // The WebGL lens continues to shine after arriving. Only wait for travel.
+  if(!tabs.closest('.no-gl'))return tabs.hasAttribute('data-glass-traveling')
+  return tabs.getAnimations({subtree:true}).some(a=>a instanceof CSSTransition &&
+    a.transitionProperty==='transform' && (a.pending || a.playState==='running'))
+}
+function extend(trip:Trip,id:string,node:ReactNode,sequence:string[],preview:(key:string)=>ReactNode):Trip{
+  const cells=trip.cells.slice()
+  const from=sequence.indexOf(trip.id), to=sequence.indexOf(id)
+  const step=to>from?1:-1
+  const first=cells[0], last=cells[cells.length-1]
+  // Keep every already visible panel in its existing slot on reversal.
+  const edge=step===1?last:first
+  let slot=edge.slot
+  for(let i=from+step;step*(to-i)>=0;i+=step){
+    const key=sequence[i]
+    if(cells.some(c=>c.id===key))continue
+    const content=key===id?node:preview(key)
+    if(!content)continue
+    slot+=step
+    const scene={id:key,node:content,slot}
+    if(step===1)cells.push(scene)
+    else cells.unshift(scene)
+  }
+  return {id,cells}
+}
+export function Slide({id,sequence,children,inner=false,go,preview,marker}:{
+  id:string,sequence:string[],children:ReactNode,inner?:boolean,go?:(key:string)=>void,
+  preview:(key:string)=>ReactNode,marker:string
 }){
-  const [trip,setTrip]=useState<Trip>({id,direction:0})
+  const [trip,setTrip]=useState<Trip>({id,cells:[{id,node:children,slot:0}]})
   const track=useRef<HTMLDivElement>(null)
-  const shown=useRef<Scene>({id,node:children})
-  const running=useRef<Animation|null>(null)
+  const running=useRef<Flight|null>(null)
+  const shown=useRef(children)
+  const displayed=useRef(new Set([id]))
   const offsets=useRef<Record<string,number>>({})
   const start=useRef<{x:number,y:number}|null>(null)
+
   useLayoutEffect(()=>{
-    if(trip.id===id) {
-      shown.current={id,node:children}
-    } else if(trip.previous) {
-      // Coalesce bursts. No torn-down half-page between rapid selections.
-      running.current?.updatePlaybackRate(2.6)
-    } else {
-      const direction=sequence.indexOf(id)>sequence.indexOf(trip.id)?1:-1
-      setTrip({id,previous:shown.current,direction})
+    if(trip.id===id)shown.current=children
+    else {
+      const cells=trip.cells.map(c=>c.id===trip.id?{...c,node:shown.current}:c)
+      setTrip(extend({id:trip.id,cells},id,children,sequence,preview))
     }
   },[id,trip,children])
+
   useLayoutEffect(()=>{
     const node=track.current!
-    const dest=node.lastElementChild as HTMLElement
-    dest.scrollTop=offsets.current[trip.id]||0
-    if(!trip.previous) return
-    const animation=node.animate([{transform:'translate3d(0,0,0)'},
-      {transform:'translate3d('+(-100*trip.direction)+'%,0,0)'}],
-      {duration:matchMedia('(prefers-reduced-motion:reduce)').matches?1:350,
-        easing:'cubic-bezier(.22,.76,.22,1)',fill:'both'})
-    running.current=animation
-    animation.onfinish=()=>setTrip({id:trip.id,direction:0})
-    return ()=>{
-      animation.onfinish=null
-      animation.cancel()
-      running.current=null
+    function cancel(){
+      const active=running.current
+      if(active){
+        active.animation.onfinish=null
+        active.animation.cancel()
+        running.current=null
+      }
     }
+    if(trip.cells.length===1){
+      // Release the old transform only after React has removed its neighbours.
+      cancel()
+      displayed.current=new Set([trip.id])
+      node.style.removeProperty("transform")
+      node.style.removeProperty("--stage-at")
+      delete node.dataset.phase
+      return
+    }
+    if(running.current)running.current.animation.onfinish=null
+    const dest=trip.cells.find(c=>c.id===trip.id)!
+    const tabs=inner?node.closest('main')?.querySelector(marker):node.closest('.workbench')?.querySelector(marker)
+    const fresh=trip.cells.flatMap((c,i)=>{
+      if(displayed.current.has(c.id))return []
+      const el=node.children[i] as HTMLElement
+      el.dataset.staging=''
+      el.scrollTop=offsets.current[c.id]||0
+      return [el]
+    })
+    node.dataset.phase='prepare'
+    const align=()=>node.style.setProperty('--stage-at',position(running.current)*100+'%')
+    align()
+    const settle=()=>setTrip({id:dest.id,cells:[{...dest,slot:0}]})
+    const translate=(x:number)=>'translate3d('+(-100*x)+'%,0,0)'
+    function launch(){
+      // Sample the compositor at handoff, even if a previous flight is still
+      // running. No queued animations, accelerated catch-up or snap to a tab.
+      const from=position(running.current), to=dest.slot
+      cancel()
+      for(const el of fresh)delete el.dataset.staging
+      node.style.removeProperty('--stage-at')
+      displayed.current=new Set(trip.cells.map(c=>c.id))
+      const distance=Math.abs(to-from)
+      if(distance<0.001){
+        node.style.transform=translate(to)
+        settle()
+        return
+      }
+      node.dataset.phase='slide'
+      const animation=node.animate([{transform:translate(from)},{transform:translate(to)}],{
+        duration:Math.min(820,170+174*distance),
+        easing:distance>1.2?'cubic-bezier(.32,.07,.28,1)':'cubic-bezier(.22,.67,.24,1)',fill:'both'
+      })
+      running.current={animation,from,to}
+      animation.onfinish=settle
+    }
+    let frame=0, samples=0, stable=0, previous=0
+    const prepare=(time:number)=>{
+      if(running.current && fresh.length)align()
+      // Let the lens effect and IntersectionObserver register before checking
+      // arrival. The fallback pill is a CSS transition on ::before.
+      const moving=markerMoving(tabs??null)
+      // A long spring briefly crosses the arrival threshold, overshoots,
+      // then settles. Count stable lens time using the engine's 30 Hz cap.
+      if(moving)stable=0
+      else if(previous)stable+=Math.min(1000/30,time-previous)
+      previous=time
+      const spring=tabs?.hasAttribute('data-glass-moving') && !tabs.closest('.no-gl')
+      if(++samples<3 || moving || (spring && stable<72)){
+        frame=requestAnimationFrame(prepare)
+      }else launch()
+    }
+    if(matchMedia('(prefers-reduced-motion:reduce)').matches){
+      for(const el of fresh)delete el.dataset.staging
+      settle()
+    }else frame=requestAnimationFrame(prepare)
+    return ()=>cancelAnimationFrame(frame)
   },[trip])
-  function scene(s:Scene,offset:number){
+  useLayoutEffect(()=>()=>{
+    if(running.current){
+      running.current.animation.onfinish=null
+      running.current.animation.cancel()
+    }
+  },[])
+  function scene(s:Scene){
     return <div key={s.id} data-section={inner?s.id:undefined} data-route={inner?undefined:s.id}
-      className={inner?'pane':'route'} inert={s.id!==id || trip.id!==id} style={{left:offset*100+'%'}}
-      onScroll={e=>{ offsets.current[s.id]=e.currentTarget.scrollTop }}>{s.node}</div>
+      className={inner?'pane':'route'} inert={s.id!==id || trip.cells.length>1} style={{left:s.slot*100+'%'}}
+      onScroll={e=>{ offsets.current[s.id]=e.currentTarget.scrollTop }}>{s.id===id?children:s.node}</div>
   }
   return <div className={inner?'deck':'routes'} onTouchStart={e=>{
     if(!go)return
@@ -99,8 +201,7 @@ export function Slide({id,sequence,children,inner=false,go}:{
     }
   }}>
     <div className="slide-track" ref={track}>
-      {trip.previous && scene(trip.previous,0)}
-      {scene(id===trip.id?{id,node:children}:shown.current,trip.direction)}
+      {trip.cells.map(scene)}
     </div>
   </div>
 }
@@ -158,6 +259,10 @@ export function Workbench({shell,host,children,color,webgl,version,moduleContent
   shell:Shell,host:Commands,children:ReactNode,color:string,webgl:boolean,version:string,moduleContent?:ReactNode
 }){
   const {header,rail,route,account,page}=shell
+  const middle=(key:string)=>{
+    const body=shell.crossing[key]
+    return body && <PageBody route={key} page={body} host={host} color={color} webgl={webgl}/>
+  }
   const choose=(key:string)=>{if(key!==route)host.navigate(key)}
   function group(items:Choice[],vertical=false){
     const selected=items.findIndex(o=>o.value===route)
@@ -184,7 +289,8 @@ export function Workbench({shell,host,children,color,webgl,version,moduleContent
       <aside><h2>快捷入口</h2>{group(rail,true)}
         <div className="local-info"><span/>本地检测 · 默认离线</div>
         <div className="version-info">版本 {version}</div></aside>
-      <Slide id={route} sequence={order}>
+      <Slide id={route} sequence={order} preview={middle}
+        marker={header.some(item=>item.value===route)?'.main-tabs':'.side-tabs'}>
         {route==='settings'?children:moduleContent ?? (page && <PageBody route={route} page={page} host={host} color={color} webgl={webgl}/>)}
       </Slide>
     </div>

@@ -25,6 +25,7 @@ class Workspace:
         self.bound = WeakSet()
         self.targets = {}
         self.active = None
+        self.crossing = {}
         for page, _ in window.pages.values():
             if isinstance(page, Page):
                 page.content_changed.connect(lambda current=page: self.invalidated(current))
@@ -46,6 +47,7 @@ class Workspace:
         if self.active is window.pages["account"][0] and key != "account":
             self.active.code.clear()
             self.active.phone.clear()
+        previous = self.active
         self.targets.clear()
         self.active = page = window.pages[key][0]
         state = {
@@ -55,10 +57,30 @@ class Workspace:
             "account": [bar.primary.text(), bar.secondary.text(), bar.action.text()],
             "capture": window.capture_button is not None and window.capture_button.isEnabled(),
         }
-        if key not in ("settings", "goose", "wallpaper") and isinstance(page, Page):
-            state["page"] = {"title": page.heading, "detail": page.description,
-                             "body": self.layout(page.body), "stage": getattr(page, "stage", 0)}
+        if isinstance(page, Page) and key not in ("settings", "goose", "wallpaper"):
+            state["page"] = self.describe(page)
+
+        # Project only the intervening controls. Never navigate, run refresh_on_open,
+        # register actions, or open native windows on the way to another page.
+        if previous is not page:
+            self.crossing = {}
+            for group in (state["header"], state["rail"]):
+                routes = [item["value"] for item in group]
+                if key not in routes:
+                    continue
+                origin = next((i for i, k in enumerate(routes) if window.pages[k][0] is previous), None)
+                if origin is not None:
+                    low, high = sorted((origin, routes.index(key)))
+                    for name in routes[low + 1:high]:
+                        middle = window.pages[name][0]
+                        if isinstance(middle, Page) and name not in ("account", "goose", "wallpaper"):
+                            self.crossing[name] = self.describe(middle, preview=True)
+        state["crossing"] = self.crossing
         return state
+
+    def describe(self, page, preview=False):
+        return {"title": page.heading, "detail": page.description,
+                "body": self.layout(page.body, preview), "stage": getattr(page, "stage", 0)}
 
     def bind(self, widget):
         # Stable across status updates, distinct across page/controller rebuilds.
@@ -68,14 +90,14 @@ class Workspace:
         self.targets[key] = widget
         return key
 
-    def layout(self, layout):
+    def layout(self, layout, preview):
         children = []
         for i in range(layout.count()):
             item = layout.itemAt(i)
             if item.layout() is not None:
-                node = self.layout(item.layout())
+                node = self.layout(item.layout(), preview)
             elif item.widget() is not None and not item.widget().isHidden():
-                node = self.control(item.widget())
+                node = self.control(item.widget(), preview)
             else:
                 continue
             if node:
@@ -87,11 +109,11 @@ class Workspace:
         kind = "grid" if isinstance(layout, QGridLayout) else "row" if isinstance(layout, QHBoxLayout) else "column"
         return {"kind": kind, "children": children}
 
-    def control(self, widget):
+    def control(self, widget, preview):
         w = widget
         role = w.property("role") or ""
         if isinstance(w, QLabel):
-            if isinstance(w, StatusLabel) and w not in self.bound:
+            if not preview and isinstance(w, StatusLabel) and w not in self.bound:
                 w.textChanged.connect(self.changed)
                 self.bound.add(w)
             if w.property("glyph"):
@@ -104,7 +126,7 @@ class Workspace:
         if isinstance(w, QProgressBar):
             return {"kind": "progress", "value": w.value(), "max": w.maximum()}
         if w.layout() and not isinstance(w, (QListWidget, QComboBox)):
-            block = self.layout(w.layout())
+            block = self.layout(w.layout(), preview)
             if block and w.objectName() == "Panel":
                 block["kind"] = "panel"
             if block and w.property("severity"):
@@ -129,7 +151,7 @@ class Workspace:
                         label=w.placeholderText())
         else:
             return None
-        return dict(data, id=self.bind(w))
+        return dict(data, id="" if preview else self.bind(w))
 
     def perform(self, route, key, verb, value):
         w = self.targets.get(key)

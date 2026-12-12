@@ -230,6 +230,13 @@ class MainWindow(QMainWindow):
         self.sync_workspace()
         return page
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "account_bar"):
+            wide = event.size().width() >= 960
+            for item in (self.account_bar.avatar, self.account_bar.primary, self.account_bar.secondary):
+                item.setVisible(wide)
+
     def closeEvent(self, event):
         if self.background_enabled and not self.allow_exit:
             event.ignore()

@@ -111,7 +111,7 @@ class GlassSwitch(QCheckBox):
     def move_thumb(self, checked):
         self.motion.stop()
         destination = float(checked)
-        if glass_enabled() and self.isVisible() and self.position != destination:
+        if self.isVisible() and self.position != destination:
             self.motion.setStartValue(self.position)
             self.motion.setEndValue(destination)
             self.motion.start()
@@ -120,8 +120,6 @@ class GlassSwitch(QCheckBox):
 
     def paintEvent(self, event):
         super().paintEvent(event)
-        if not glass_enabled():
-            return
         option = QStyleOptionButton()
         self.initStyleOption(option)
         indicator = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
@@ -142,7 +140,7 @@ class GlassSwitch(QCheckBox):
         if self.hasFocus() or self.underMouse():
             edge = accent
         painter.setPen(QPen(QColor(edge)))
-        painter.setBrush(vertical_gradient(track, (0, top), (1, bottom)))
+        painter.setBrush(vertical_gradient(track, (0, top), (1, bottom)) if glass_enabled() else base)
         painter.drawRoundedRect(track, track.height() / 2, track.height() / 2)
         diameter = track.height() - 5
         position = 1 - self.position if self.layoutDirection() == Qt.LayoutDirection.RightToLeft else self.position
@@ -151,19 +149,18 @@ class GlassSwitch(QCheckBox):
         thumb = QRectF(left, track.top() + 2.5, thumb_width, diameter)
         rim = vertical_gradient(thumb, (0, "#eaffffff"), (1, "#52000000"))
         painter.setPen(QPen(QBrush(rim), 1))
-        painter.setBrush(vertical_gradient(thumb, (0, "#ffffff"), (.48, "#f8f8fc"), (1, "#dbdce3")))
+        painter.setBrush(vertical_gradient(thumb, (0, "#ffffff"), (.48, "#f8f8fc"), (1, "#dbdce3"))
+                         if glass_enabled() else QColor("#ffffff"))
         painter.drawRoundedRect(thumb, diameter / 2, diameter / 2)
 
 
 class GlassComboBox(QComboBox):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self.setProperty("glassArrow", True)
 
     def paintEvent(self, event):
         super().paintEvent(event)
-        if not glass_enabled():
-            return
         x = 14 if self.layoutDirection() == Qt.LayoutDirection.RightToLeft else self.width() - 14
         y = self.height() / 2
         arrow = QPainterPath()

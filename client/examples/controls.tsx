@@ -311,10 +311,13 @@ function Workspace({host}:{host:Bridge}) {
         </GlassDropdownMenu>
       </div>
       <div style={{'--index':keys.indexOf(s.section),'--count':keys.length} as CSSProperties}>
-        <GlassTabs aria-label="设置分区" className="tabs" size="lg" value={s.section} options={sections} onValueChange={go}/>
+        <GlassTabs aria-label="设置分区" className="tabs section-tabs" size="lg" value={s.section} options={sections} onValueChange={go}/>
       </div>
     </header>
-    <Slide id={s.section} sequence={keys} inner go={go}><div className="page-body">{render(s.section)}</div></Slide>
+    <Slide id={s.section} sequence={keys} inner go={go} marker=".section-tabs"
+      preview={key=><div className="page-body">{render(key)}</div>}>
+      <div className="page-body">{render(s.section)}</div>
+    </Slide>
   </main></Workbench><GlassToaster toaster={toast} title="设置通知"/></>
 }
 

@@ -3,7 +3,7 @@ import os
 import sys
 
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
                                QVBoxLayout, QWidget)
@@ -20,9 +20,10 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
 from .glass import GlassComboBox, GlassNavigation, GlassSwitch, SlidingStack
 from .jobs import run_job
 from .theme import THEMES, apply_theme
+from .theme_option import ThemeOption
 from .theme_transition import ThemeTransition
 from .web_controls import load_settings_controls
-from .widgets import button, horizontal, label, panel
+from .widgets import button, horizontal, label, panel, rule
 from .window import enable_touch_scroll
 
 
@@ -43,9 +44,15 @@ class SettingsPage(QWidget):
         native = QWidget()
         outer.addWidget(native)
         layout = QVBoxLayout(native)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(14)
-        layout.addWidget(label("设置", "title"))
+        layout.setContentsMargins(30, 24, 30, 18)
+        layout.setSpacing(16)
+        titlebar = horizontal(12)
+        titlebar.addWidget(label("设置", "title", wrap=False))
+        titlebar.addStretch()
+        self.message = label("", "muted")
+        titlebar.addWidget(self.message)
+        titlebar.addWidget(button("保存设置", self.save))
+        layout.addLayout(titlebar)
         self.app = app
         self.values = settings
         self.save_values = save
@@ -141,40 +148,58 @@ class SettingsPage(QWidget):
         row.addWidget(self.ai_status, 1)
         content.addLayout(row)
 
-        appearance, content = panel(22, 13)
+        appearance, content = panel(22, 16)
         heading = horizontal(8)
-        heading.addWidget(label("外观与数据", "heading"), 1)
+        heading.addWidget(label("主题配色", "heading"), 1)
         self.appearance_examples = button("交互效果示例 ↗", self.open_examples, "link")
         heading.addWidget(self.appearance_examples)
         content.addLayout(heading)
-        self.theme = GlassComboBox()
-        for key, (name, colors) in THEMES.items():
-            swatch = QPixmap(16, 16)
-            swatch.fill(QColor(colors["solid"]))
-            self.theme.addItem(QIcon(swatch), name, key)
+        # Keep one value model for both front ends. The native view exposes
+        # checkable swatches instead of another popup near the screen edge.
+        self.theme = GlassComboBox(self)
+        self.theme.hide()
+        self.theme_choices = QButtonGroup(self)
+        previews = horizontal(12)
+        for index, (key, (name, colors)) in enumerate(THEMES.items()):
+            self.theme.addItem(name, key)
+            option = ThemeOption(name, colors)
+            self.theme_choices.addButton(option, index)
+            previews.addWidget(option, 1)
+        self.theme_choices.idClicked.connect(self.theme.setCurrentIndex)
+        self.theme.currentIndexChanged.connect(self.select_theme_option)
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings.get("theme", "light"))))
+        self.select_theme_option(self.theme.currentIndex())
         self.theme.setAccessibleName("配色")
+        content.addLayout(previews)
+        content.addWidget(rule())
         self.material = GlassComboBox()
         self.material.addItem("液态玻璃", "glass")
         self.material.addItem("经典", "classic")
         self.material.setCurrentIndex(1 if settings.get("ui_material") == "classic" else 0)
         self.material.setAccessibleName("外观样式")
-        for title, control in (("主题色", self.theme), ("控件样式", self.material)):
-            field = QWidget()
-            appearance_row = QHBoxLayout(field)
-            appearance_row.setContentsMargins(0, 0, 0, 0)
-            appearance_row.addWidget(label(title, "strong"), 1)
-            control.setMinimumWidth(178)
-            appearance_row.addWidget(control)
-            content.addWidget(field)
-        footer = horizontal()
-        footer.addWidget(label(f"诊断记录位置 · {location}", "small"), 1)
-        self.appearance_apply = button("应用外观", self.save_appearance)
+        self.material.setMinimumWidth(164)
+        footer = horizontal(12)
+        footer.addWidget(label("控件样式", "strong", wrap=False))
+        footer.addWidget(self.material)
+        self.appearance_status = label("", "muted")
+        footer.addWidget(self.appearance_status, 1)
+        self.material.currentIndexChanged.connect(self.appearance_status.clear)
+        self.theme.currentIndexChanged.connect(self.appearance_status.clear)
+        self.appearance_apply = button("应用外观", self.save_appearance, "primary")
         footer.addWidget(self.appearance_apply)
         content.addLayout(footer)
-        self.appearance_status = label("", "muted")
-        self.appearance_status.hide()
-        content.addWidget(self.appearance_status)
+
+        data_panel, data = panel(22, 8)
+        data_row = horizontal()
+        details = QVBoxLayout()
+        details.setSpacing(6)
+        details.addWidget(label("诊断记录位置", "strong"))
+        path = label(str(location), "muted")
+        path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        details.addWidget(path)
+        data_row.addLayout(details, 1)
+        data_row.addWidget(button("复制路径", lambda: QApplication.clipboard().setText(self.location)))
+        data.addLayout(data_row)
 
         self.pending = None
         self.progress = {"done": 0, "total": 0}
@@ -185,6 +210,7 @@ class SettingsPage(QWidget):
 
         self.native_sections = QFrame()
         self.native_sections.setObjectName("SegmentBar")
+        self.native_sections.setProperty("sections", True)
         shortcuts = QHBoxLayout(self.native_sections)
         shortcuts.setContentsMargins(4, 4, 4, 4)
         shortcuts.setSpacing(1)
@@ -194,14 +220,14 @@ class SettingsPage(QWidget):
         self.buttons = {}
         self.section_widgets = {}
         self.sections = SlidingStack()
-        panels = {"appearance": (appearance,), "monitor": (background, media),
+        panels = {"appearance": (appearance, data_panel), "monitor": (background, media),
                   "ai": (self.ai_panel,), "updates": (updates,)}
         for key, title in SECTIONS:
             item = button(title, lambda _checked=False, target=key: self.open_section(target), "segment")
             item.setCheckable(key in panels)
             item.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             group.addButton(item)
-            shortcuts.addWidget(item)
+            shortcuts.addWidget(item, 1)
             self.buttons[key] = item
             if key not in panels:
                 continue
@@ -221,19 +247,19 @@ class SettingsPage(QWidget):
             self.sections.addWidget(area)
         self.buttons["appearance"].setChecked(True)
         self.lens.select(self.buttons["appearance"])
-        layout.addWidget(self.native_sections, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.native_sections)
         layout.addWidget(self.sections, 1)
-        row = horizontal()
-        row.addWidget(button("保存设置", self.save, "primary"))
-        self.message = label("", "muted")
-        row.addWidget(self.message, 1)
-        layout.addLayout(row)
         self.controls_view = self.controls_bridge = None
         self.controls_ready = False
         self.controls_start = QTimer(self, singleShot=True)
         self.controls_start.timeout.connect(self.start_controls)
         self.controls_start.start(0)
         self.refresh_on_open()
+
+    def select_theme_option(self, index):
+        choice = self.theme_choices.button(index)
+        if choice is not None:
+            choice.setChecked(True)
 
     def start_controls(self):
         surfaces = getattr(self.window(), "surfaces", None)

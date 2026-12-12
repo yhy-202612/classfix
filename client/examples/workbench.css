@@ -45,6 +45,13 @@
 .no-gl .side-tabs:before {inset:0;width:100%;height:44px;transform:translateY(calc(50px * var(--index)))}
 .routes,.deck {position:relative;min-width:0;min-height:0;overflow:hidden;isolation:isolate;contain:layout paint}
 .slide-track {position:absolute;inset:0;width:100%;height:100%}
+.slide-track[data-phase] {will-change:transform}
+.slide-track>[data-staging] {left:var(--stage-at,0%) !important;opacity:0;pointer-events:none}
+/* Keep depth on first paint, including the permanent software fallback. The
+   glass canvas takes over the shadow as soon as it has pixels to show. */
+.workbench [data-glass-host]:not(.tabs):not([data-glass-ready]) {
+  box-shadow:inset 0 1px 1px #ffffff52,0 2px 5px #1717240c,0 9px 17px -9px color-mix(in srgb,var(--ev-ink) 25%,transparent);
+}
 .route,.slide-track>.pane {position:absolute;top:0;bottom:0;right:auto;width:100%;overflow:hidden auto;
   overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:var(--ev-edge) transparent}
 .route[data-route=settings] {overflow:hidden}

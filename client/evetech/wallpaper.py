@@ -255,6 +255,8 @@ def dependency_state(key):
 
 
 def _bing_store_installed():
+    if sys.platform != "win32":
+        return False
     try:
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",

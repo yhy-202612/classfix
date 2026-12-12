@@ -4,12 +4,12 @@
 cloud.Account 对象，任一入口登录/退出后两处都会同步刷新。
 """
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from .. import cloud
 from .jobs import run_job
-from .widgets import button, horizontal, label
+from .widgets import button, horizontal, icon, label
 
 
 def valid_phone(text):
@@ -68,7 +68,7 @@ class AccountBar(QWidget):
             self.action.setProperty("role", "")
             self.action.setToolTip("已登录 · 点开可刷新积分或退出登录")
         else:
-            self.avatar.setText("·")
+            self.avatar.setPixmap(icon("account", size=18).pixmap(QSize(18, 18)))
             self.primary.setText("未登录")
             self.secondary.setText("云端诊断不可用")
             self.action.setText("登录")
