@@ -59,7 +59,7 @@ def button(text, action, role="", glyph=None):
         widget.setProperty("role", role)
     if glyph:
         widget.setIcon(icon(glyph, "#ffffff" if role == "primary" else "#747985"))
-    widget.clicked.connect(action)
+    widget.clicked.connect(lambda _checked=False: action())
     return widget
 
 

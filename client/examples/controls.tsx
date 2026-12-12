@@ -19,9 +19,7 @@ setGlassTempo('quick')
 const sections = [
   { value: 'appearance', label: '外观', keywords: ['主题', '配色', '经典', '玻璃'] },
   { value: 'monitor', label: '后台监视', keywords: ['开机', '音量', '内存', '媒体', '追踪', 'FFprobe', 'PPT'] },
-  { value: 'goose', label: '桌鹅', keywords: ['键盘', 'Goose', '桌宠', '停步'] },
   { value: 'ai', label: 'AI 服务', keywords: ['Ollama', 'DeepSeek', '模型', '密钥'] },
-  { value: 'wallpaper', label: '壁纸', keywords: ['Bing', 'Lively', '极光'] },
   { value: 'updates', label: '更新', keywords: ['版本', '升级', '安装'] },
 ]
 const keys = sections.map(s => s.value)
@@ -236,7 +234,7 @@ function Workspace({host}:{host:Bridge}) {
             <Toggle label="调试模式 · 忽略课程表" color={accent} value={s.debug} change={debug=>change({debug})} disabled={!s.installed}/>
             <Toggle label="编辑文字时弹出触摸键盘" color={accent} value={s.keyboard} change={keyboard=>change({keyboard})} disabled={!s.installed}/>
             <div className="line wrap">{act('preview','预览桌鹅',!s.installed)}
-              <GlassButton onClick={()=>go('ai')}>AI 服务设置</GlassButton>{store(false)}</div>
+              <GlassButton onClick={()=>{host.navigate('settings');host.openSection('ai')}}>AI 服务设置</GlassButton>{store(false)}</div>
           </Panel>
           <Panel title="停步与驻足">
             <Toggle label="使用原版停步" color={accent} value={s.stock} change={stock=>change({stock})} disabled={!s.installed}/>
@@ -295,7 +293,11 @@ function Workspace({host}:{host:Bridge}) {
       </Panel>
     }
   }
-  return <><Workbench shell={s.workspace} host={host} color={accent} webgl={webgl}><main>
+  const moduleRoute = s.workspace.route === 'goose' || s.workspace.route === 'wallpaper' ? s.workspace.route : null
+  return <><Workbench shell={s.workspace} host={host} color={accent} webgl={webgl} version={s.version}
+    moduleContent={moduleRoute && <main><header><h1>{moduleRoute === 'goose' ? '桌鹅' : '壁纸'}</h1></header>
+      <div className="deck"><div className="pane"><div className="page-body">{render(moduleRoute)}</div></div></div>
+    </main>}><main>
     <header>
       <div className="line titlebar"><h1>设置</h1>
         <GlassSearch label="搜索设置" placeholder="搜索设置" layers={searchLayers} limit={4}

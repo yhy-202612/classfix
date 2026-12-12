@@ -38,7 +38,7 @@ class GlassWorkspaceTest(unittest.TestCase):
 
     def test_native_deck_keeps_edits_and_does_not_scroll_the_shell(self):
         p = self.page
-        self.assertEqual(list(p.buttons), ["appearance", "monitor", "goose", "ai", "wallpaper", "updates"])
+        self.assertEqual(list(p.buttons), ["appearance", "monitor", "ai", "updates"])
         p.open_section("ai")
         p.model.setText("draft-model")
         for section in ("updates", "monitor", "appearance", "ai"):

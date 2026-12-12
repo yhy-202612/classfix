@@ -37,12 +37,13 @@ def generate_tone(path=None, seconds=TONE_SECONDS, frequency=TONE_FREQUENCY,
 
 
 class TonePlayer:
-    """Play a local WAV with Qt Multimedia when available, else winsound."""
+    """Play a local file; WAV uses winsound on Windows so the tone always sounds."""
 
     def __init__(self, parent=None):
         self._player = None
         self._audio = None
-        self._backend = "none"
+        self._qt = False
+        self._winsound = False
         try:
             from PySide6.QtCore import QUrl
             from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -54,35 +55,45 @@ class TonePlayer:
             self._player.setAudioOutput(self._audio)
             self._audio.setVolume(0.85)
             self._QUrl = QUrl
-            self._backend = "qt"
-        if self._backend == "none" and sys.platform == "win32":
+            self._qt = True
+        if sys.platform == "win32":
             try:
-                import winsound  # noqa: F401
+                import winsound
             except ImportError:
                 pass
             else:
-                self._backend = "winsound"
+                self._winsound = True
 
     @property
     def available(self):
-        return self._backend != "none"
+        return self._qt or self._winsound
 
     def play(self, path):
-        if self._backend == "qt":
+        path = Path(path)
+        # 生成的测试音是标准 PCM WAV，winsound 不依赖 Qt 插件，最稳妥。
+        if self._winsound and path.suffix.casefold() == ".wav":
+            import winsound
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            return
+        if self._qt:
             self._player.stop()
             self._player.setSource(self._QUrl.fromLocalFile(str(path)))
             self._player.play()
-        elif self._backend == "winsound":
+            return
+        if self._winsound:
             import winsound
             winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
 
     def stop(self):
-        if self._backend == "qt":
+        if self._winsound:
+            try:
+                import winsound
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except OSError:
+                pass
+        if self._qt:
             self._player.stop()
             self._player.setSource(self._QUrl())
-        elif self._backend == "winsound":
-            import winsound
-            winsound.PlaySound(None, winsound.SND_PURGE)
 
 
 class PeakMeter:

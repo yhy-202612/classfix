@@ -154,8 +154,8 @@ function PageBody({route,page,host,color,webgl}:{
   </article>
 }
 
-export function Workbench({shell,host,children,color,webgl}:{
-  shell:Shell,host:Commands,children:ReactNode,color:string,webgl:boolean
+export function Workbench({shell,host,children,color,webgl,version,moduleContent}:{
+  shell:Shell,host:Commands,children:ReactNode,color:string,webgl:boolean,version:string,moduleContent?:ReactNode
 }){
   const {header,rail,route,account,page}=shell
   const choose=(key:string)=>{if(key!==route)host.navigate(key)}
@@ -182,9 +182,10 @@ export function Workbench({shell,host,children,color,webgl}:{
     </div>
     <div className="work-area">
       <aside><h2>快捷入口</h2>{group(rail,true)}
-        <div className="local-info"><span/>本地检测 · 默认离线</div></aside>
+        <div className="local-info"><span/>本地检测 · 默认离线</div>
+        <div className="version-info">版本 {version}</div></aside>
       <Slide id={route} sequence={order}>
-        {route==='settings'?children:page && <PageBody route={route} page={page} host={host} color={color} webgl={webgl}/>}
+        {route==='settings'?children:moduleContent ?? (page && <PageBody route={route} page={page} host={host} color={color} webgl={webgl}/>)}
       </Slide>
     </div>
   </div>

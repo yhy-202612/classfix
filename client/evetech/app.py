@@ -208,7 +208,7 @@ def replace_blocking_instance(instance):
     return False
 
 
-def create_window(directory=None):
+def create_window(directory=None, *, offline=False):
     app = QApplication.instance()
     window = MainWindow()
     go = window.navigate
@@ -534,7 +534,8 @@ def create_window(directory=None):
     window.layered_diagnostics = diagnostics
     window.settings_values = settings
     window.save_settings = save_settings
-    refresh_rules()
+    if not offline:
+        refresh_rules()
     return window
 
 
@@ -576,19 +577,17 @@ def main():
     app.setOrganizationName("EveTech")
     app.setQuitOnLastWindowClosed(False)
 
-    install_exit = offer_standard_install()
-    if install_exit is not None:
-        return install_exit
-
-    try:
-        cleanup_staging()
-        # 上次更新被打断时会在安装目录上一级留下 EveTech-update-*.bat，
-        # 用户容易把它当成安装包去双击（又跑一遍旧流程）。启动即清掉。
-        cleanup_scripts()
-    except OSError:
-        pass
-
-    smoke_mode = "--smoke-test" in sys.argv
+    quick_smoke = sys.argv[1:2] == ["--quick-smoke-test"]
+    smoke_mode = quick_smoke or sys.argv[1:2] == ["--smoke-test"]
+    if not smoke_mode:
+        install_exit = offer_standard_install()
+        if install_exit is not None:
+            return install_exit
+        try:
+            cleanup_staging()
+            cleanup_scripts()
+        except OSError:
+            pass
     instance = None
     if not smoke_mode:
         pending = {}
@@ -622,7 +621,7 @@ def main():
         if state == "blocked" and not replace_blocking_instance(instance):
             return 0
 
-    window = create_window()
+    window = create_window(offline=smoke_mode)
     if instance:
         pending["window"] = window
 
@@ -630,11 +629,19 @@ def main():
         window.show()
         def smoke_test():
             try:
-                if len(sys.argv) != 3 or sys.argv[1] != "--smoke-test":
+                if len(sys.argv) != 3:
                     app.exit(2)
                     return
-                report = inspect_preflight()
-                Path(sys.argv[2]).write_text(json.dumps(report.to_dict(), ensure_ascii=False), encoding="utf-8")
+                if quick_smoke:
+                    page = window.pages["settings"][0]
+                    for key in ("appearance", "monitor", "ai", "updates"):
+                        page.open_section(key)
+                        if page.active_section != key or not page.buttons[key].isChecked():
+                            raise RuntimeError("settings section selection mismatch")
+                    output = {"version": VERSION, "window": window.isVisible(), "sections": list(page.buttons)}
+                else:
+                    output = inspect_preflight().to_dict()
+                Path(sys.argv[2]).write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")
             except Exception:
                 app.exit(1)
             else:

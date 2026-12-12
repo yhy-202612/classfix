@@ -26,8 +26,8 @@ from .widgets import button, horizontal, label, panel
 from .window import enable_touch_scroll
 
 
-SECTIONS = (("appearance", "外观"), ("monitor", "后台监视"), ("goose", "桌鹅"),
-            ("ai", "AI 服务"), ("wallpaper", "壁纸"), ("updates", "更新"))
+SECTIONS = (("appearance", "外观"), ("monitor", "后台监视"),
+            ("ai", "AI 服务"), ("updates", "更新"))
 
 
 class SettingsPage(QWidget):
@@ -286,10 +286,10 @@ class SettingsPage(QWidget):
         self.lens.select(self.buttons[key])
 
     def open_section(self, key):
-        if key not in self.buttons:
-            return
-        if key not in self.section_widgets and not self.using_web():
+        if key in ("goose", "wallpaper"):
             self.open_module(key)
+            return
+        if key not in self.section_widgets:
             return
         self.active_section = key
         self.sync_controls()

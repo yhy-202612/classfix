@@ -95,6 +95,35 @@ class PlayerWindowTest(unittest.TestCase):
         self.assertEqual(PLAY_RATES, (0.5, 0.75, 1.0, 1.25, 1.5, 2.0))
 
 
+class PlayerWindowClicksTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_pause_and_stop_buttons_click_through(self):
+        from shiboken6 import delete
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            clip = Path(temp) / "clip.mp4"
+            clip.write_bytes(b"not a real video")
+            window = PlayerWindow(clip)
+            self.addCleanup(delete, window)
+            from PySide6.QtMultimedia import QMediaPlayer
+            with patch.object(window.player, "playbackState",
+                              return_value=QMediaPlayer.PlaybackState.PlayingState), \
+                 patch.object(window.player, "pause") as pause:
+                window.play_button.click()
+                pause.assert_called_once()
+            with patch.object(window.player, "playbackState",
+                              return_value=QMediaPlayer.PlaybackState.PausedState), \
+                 patch.object(window.player, "play") as play:
+                window.play_button.click()
+                play.assert_called_once()
+            with patch.object(window.player, "stop") as stop:
+                window.stop_button.click()
+                stop.assert_called_once()
+            window.close()
+
+
 class VideoPlayerCardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -174,6 +203,27 @@ class VideoPlayerCardTest(unittest.TestCase):
                 page.video_mode.setCurrentIndex(0)
                 page.play_video(clip)
                 launch.assert_called_with(clip, 1.0)
+
+    def test_library_buttons_click_through_to_preview_and_player(self):
+        from shiboken6 import delete
+        from evetech.ui.video_library import VideoLibraryDialog
+
+        received = []
+        with tempfile.TemporaryDirectory() as temp:
+            deck = Path(temp) / "lesson.pptx"
+            make_deck(deck)
+            with patch("evetech.ui.video_library.run_job", side_effect=lambda run, done, failed: done(run())):
+                dialog = VideoLibraryDialog(deck_path=deck, on_open_player=received.append)
+                self.addCleanup(delete, dialog)
+                if dialog.player is None:
+                    self.skipTest("Qt Multimedia is unavailable")
+                with patch.object(dialog.player, "play") as play:
+                    dialog.play_button.click()
+                play.assert_called_once()
+                dialog.player_button.click()
+            self.assertEqual(len(received), 1)
+            self.assertTrue(received[0].is_file())
+            received[0].unlink()
 
     def test_missing_recent_file_is_reported_without_playing(self):
         page, _values = self.make_page()

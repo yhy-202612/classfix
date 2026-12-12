@@ -61,7 +61,13 @@ class SoundTestDialog(QDialog):
     # ------------------------------------------------------------------ 播放
     def ensure_tone(self):
         path = tone_path()
-        if not path.is_file() or path.stat().st_size < 1024:
+        try:
+            import wave
+            with wave.open(str(path), "rb") as stream:
+                enough = stream.getnframes() >= int(0.5 * TONE_SECONDS * stream.getframerate())
+        except (OSError, EOFError):
+            enough = False
+        if not enough:
             return generate_tone(path)
         return path
 

@@ -104,6 +104,19 @@ class ModulesTest(unittest.TestCase):
         self.assertTrue(window.rail_buttons["wallpaper"].isVisibleTo(window))
         self.assertEqual(Store(base).settings()["rail_modules"], "aid,video,audio,check,ppt_track,goose,wallpaper")
 
+    def test_save_and_reset_buttons_apply_clicked_changes(self):
+        base, window = self.make_window()
+        page = self.modules_page(window)
+        page.checks["video"].setChecked(False)
+        button = next(item for item in page.findChildren(QPushButton) if item.text() == "保存快捷入口")
+        button.click()
+        expected = [key for key in DEFAULT_RAIL_MODULES if key != "video"]
+        self.assertEqual(window.rail_quick_modules(), expected)
+        self.assertEqual(Store(base).settings()["rail_modules"], ",".join(expected))
+        reset = next(item for item in page.findChildren(QPushButton) if item.text() == "恢复默认")
+        reset.click()
+        self.assertEqual(window.rail_quick_modules(), list(DEFAULT_RAIL_MODULES))
+
     def test_hidden_module_stays_reachable(self):
         _base, window = self.make_window()
         page = self.modules_page(window)

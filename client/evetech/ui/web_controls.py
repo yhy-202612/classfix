@@ -110,7 +110,7 @@ class SettingsBridge(QObject):
         if not p.using_web():
             return
         g, w = self.goose, self.wall
-        if p.active_section == "goose" and p.window().current_key == "settings" and self.parent().isVisible():
+        if p.window().current_key == "goose" and self.parent().isVisible():
             if not self.rescan.isActive():
                 self.rescan.start()
                 g.refresh_goose_availability()

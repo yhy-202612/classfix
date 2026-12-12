@@ -33,9 +33,22 @@ class ToneFileTest(unittest.TestCase):
 
     def test_player_reports_backend_availability(self):
         player = TonePlayer()
-        self.assertIn(player._backend, {"qt", "winsound", "none"})
-        self.assertEqual(player.available, player._backend != "none")
+        self.assertTrue(player.available)
+        self.assertTrue(player._winsound or player._qt)
 
+    def test_wav_tone_uses_winsound_so_it_always_sounds(self):
+        player = TonePlayer()
+        if not player._winsound:
+            self.skipTest("winsound is Windows-only")
+        with tempfile.TemporaryDirectory() as temp:
+            tone = generate_tone(Path(temp) / "tone.wav", seconds=0.1)
+            with patch("winsound.PlaySound") as play:
+                player.play(tone)
+            self.assertEqual(play.call_args.args[0], str(tone))
+        with patch("winsound.PlaySound") as play:
+            player.stop()
+        import winsound
+        self.assertEqual(play.call_args.args[1], winsound.SND_PURGE)
 
 class SoundTestDialogTest(unittest.TestCase):
     @classmethod
@@ -59,6 +72,18 @@ class SoundTestDialogTest(unittest.TestCase):
         dialog.player = player
         dialog.clock = lambda: clock[0]
         return dialog, player, clock
+
+    def test_short_or_broken_tone_file_is_regenerated(self):
+        from shiboken6 import delete
+        dialog = SoundTestDialog(player=Mock(), peak_reader=lambda: 0.0)
+        self.addCleanup(delete, dialog)
+        with tempfile.TemporaryDirectory() as temp:
+            with patch("evetech.ui.sound_test.tone_path", return_value=Path(temp) / "t.wav"):
+                generate_tone(Path(temp) / "t.wav", seconds=0.05)
+                path = dialog.ensure_tone()
+                with wave.open(str(path), "rb") as stream:
+                    self.assertGreaterEqual(stream.getnframes(), int(0.5 * engine.TONE_SECONDS * stream.getframerate()))
+
 
     def test_level_follows_reported_peak_and_finishes_with_verdict(self):
         dialog, player, clock = self.dialog([0.4, 0.42])
@@ -105,6 +130,15 @@ class SoundTestDialogTest(unittest.TestCase):
         self.assertTrue(dialog.play_button.isEnabled())
         self.assertFalse(dialog.stop_button.isEnabled())
         self.assertIn("已停止", dialog.status.text())
+
+    def test_clicking_play_and_stop_buttons_runs_and_stops_the_test(self):
+        dialog, player, _clock = self.dialog([0.5], duration=10.0)
+        dialog.play_button.click()
+        self.assertTrue(dialog.running)
+        player.play.assert_called_once()
+        dialog.stop_button.click()
+        self.assertFalse(dialog.running)
+        player.stop.assert_called_once()
 
     def test_unavailable_player_explains_instead_of_playing(self):
         dialog, player, _clock = self.dialog([], available=False)

@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .. import VERSION
 from .glass import GlassNavigation, SlidingStack
 from .widgets import button, horizontal, icon, label, panel, rule
 
@@ -152,6 +153,9 @@ class MainWindow(QMainWindow):
         self.rail_layout.addWidget(rule())
         self.rail_layout.addSpacing(7)
         self.rail_layout.addWidget(label("本地检测 · 默认离线", "small"))
+        version = label(f"版本 {VERSION}", "small", wrap=False)
+        version.setObjectName("RailVersion")
+        self.rail_layout.addWidget(version)
         workspace.addWidget(rail)
         self.rail_lens = GlassNavigation(rail)
         self.stack = SlidingStack()
