@@ -12,6 +12,7 @@
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -176,7 +177,11 @@ def changed_files():
             continue
         text = file.read_text(encoding="utf-8").replace("\r\n", "\n")
         if git_blob(text) != digest:
-            changed.append(path)
+            # Repository blobs may keep CRLF; compare the decoded text, not the hash alone.
+            remote = api("GET", f"/git/blobs/{digest}")
+            stored = base64.b64decode(remote["content"]).decode("utf-8").replace("\r\n", "\n")
+            if stored != text:
+                changed.append(path)
     for file in sorted(ROOT.rglob("*")):
         if not file.is_file() or SKIP & set(file.parts) or PACKAGE_SKIP.search(file.name):
             continue
