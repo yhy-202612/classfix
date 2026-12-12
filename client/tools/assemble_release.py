@@ -53,8 +53,12 @@ def main():
     release = api('/releases/' + str(release_id))
     assert release['draft'] and release['tag_name'] == tag, release['tag_name']
     names = {asset['name']: asset['id'] for asset in release['assets'] if asset['state'] == 'uploaded'}
-    for name in ['patch.zip', 'zip-recipe.json']:
-        download(names[name], root / name)
+    patch = next((name for name in names if name != 'zip-recipe.json' and name.endswith('.zip')
+                  and '-to-' in name), None)
+    if patch is None or 'zip-recipe.json' not in names:
+        raise SystemExit('Release is missing the patch or the recipe')
+    download(names[patch], root / 'patch.zip')
+    download(names['zip-recipe.json'], root / 'zip-recipe.json')
     download(int(os.environ['BASE_ASSET']), root / 'base.zip')
     assert hashlib.sha256((root / 'base.zip').read_bytes()).hexdigest() == os.environ['BASE_SHA256']
     recipe = json.loads((root / 'zip-recipe.json').read_text(encoding='utf-8'))
