@@ -9,8 +9,8 @@ from itertools import count
 from weakref import WeakSet
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout,
-                               QLabel, QListWidget, QProgressBar, QPushButton)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton, QSpinBox)
 from shiboken6 import isValid
 
 from .widgets import StatusLabel
@@ -57,7 +57,9 @@ class Workspace:
             "account": [bar.primary.text(), bar.secondary.text(), bar.action.text()],
             "capture": window.capture_button is not None and window.capture_button.isEnabled(),
         }
-        if isinstance(page, Page) and key not in ("settings", "goose", "wallpaper"):
+        # Goose and the wallpaper manager are ordinary modules: the web shell
+        # projects their live widgets like every other page.
+        if isinstance(page, Page) and key != "settings":
             state["page"] = self.describe(page)
 
         # Project only the intervening controls. Never navigate, run refresh_on_open,
@@ -140,6 +142,18 @@ class Workspace:
         elif isinstance(w, QComboBox):
             data.update(kind="select", choices=[w.itemText(i) for i in range(w.count())],
                         value=w.currentIndex())
+        elif isinstance(w, QLineEdit):
+            if self.active is self.window.pages["account"][0] and w in (self.active.phone, self.active.code):
+                # Sign-in fields are write-only across the bridge, including the one-time code.
+                data.update(kind="field", name="phone" if w is self.active.phone else "code",
+                            label=w.placeholderText())
+            elif w.echoMode() != QLineEdit.EchoMode.Normal:
+                return None  # Never project passwords or API keys.
+            else:
+                data.update(kind="field", value=w.text(), label=w.accessibleName() or w.placeholderText())
+        elif isinstance(w, (QSpinBox, QDoubleSpinBox)):
+            data.update(kind="field", value=str(w.value()), label=w.accessibleName(),
+                        numeric=True, suffix=w.suffix())
         elif isinstance(w, QListWidget):
             data.update(kind="list", value=w.currentRow(),
                         choices=[{"text": w.item(i).text(),
@@ -181,6 +195,17 @@ class Workspace:
                         w.itemDoubleClicked.emit(item)
             else:
                 return False
+        elif verb == "input" and isinstance(w, QLineEdit):
+            if len(value) > 260:
+                return False
+            w.setText(value)
+            w.editingFinished.emit()
+        elif verb == "input" and isinstance(w, (QSpinBox, QDoubleSpinBox)):
+            try:
+                number = float(value)
+            except ValueError:
+                return False
+            w.setValue(round(number) if isinstance(w, QSpinBox) else number)
         elif route == "account" and verb == "input" and w in (self.active.phone, self.active.code):
             if len(value) > 32:
                 return False

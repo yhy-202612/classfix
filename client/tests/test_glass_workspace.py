@@ -18,6 +18,12 @@ from evetech.ui.web_controls import SettingsBridge
 from evetech.ui.workspace import Workspace
 
 
+def _flatten(block):
+    yield block
+    for child in block.get("children") or ():
+        yield from _flatten(child)
+
+
 class GlassWorkspaceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -153,34 +159,120 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertNotIn("video", [item["value"] for item in view.snapshot()["rail"]])
         self.assertNotIn("video", self.store.settings()["rail_modules"].split(","))
 
-    def test_goose_and_wallpaper_open_as_their_own_modules(self):
-        from unittest.mock import Mock
+    def test_goose_and_wallpaper_render_inside_the_web_shell(self):
         p = self.page
         p.using_web = lambda: True
-        p.controls_bridge = Mock()
-        p.controls_view = Mock()
-        for key in ("goose", "wallpaper"):
-            with self.subTest(route=key):
-                self.window.navigate(key)
-                self.assertEqual(self.window.current_key, key)
-                self.assertIs(self.window.stack.currentWidget(), self.window.pages[key][1])
-        # 旧设置页入口仍能跳回模块，且不会与 navigate() 互相递归。
-        p.open_section("goose")
-        self.assertEqual(self.window.current_key, "goose")
-
-    def test_web_shell_hands_native_module_routes_back_to_their_own_layer(self):
-        from unittest.mock import Mock
-        p = self.page
-        p.using_web = lambda: True
-        from PySide6.QtWidgets import QWidget
         p.controls_bridge = Mock()
         p.controls_view = QWidget()
         self.window.surfaces.addWidget(p.controls_view)
         self.window.surfaces.setCurrentWidget(p.controls_view)
-        self.window.navigate("wallpaper")
-        self.assertEqual(self.window.surfaces.currentIndex(), 0)
-        self.window.navigate("aid")
-        self.assertIs(self.window.surfaces.currentWidget(), p.controls_view)
+        view = Workspace(self.window, lambda *_: None)
+        for key in ("goose", "wallpaper"):
+            with self.subTest(route=key):
+                self.window.navigate(key)
+                self.assertEqual(self.window.current_key, key)
+                # 不再切回原生层：网页层直接投影这两个模块。
+                self.assertIs(self.window.surfaces.currentWidget(), p.controls_view)
+                state = view.snapshot()
+                page = self.window.pages[key][0]
+                self.assertEqual(state["page"]["title"], page.heading)
+                self.assertTrue(state["page"]["body"]["children"])
+        # 旧设置页入口仍能跳回模块，且不会与 navigate() 互相递归。
+        p.open_section("goose")
+        self.assertEqual(self.window.current_key, "goose")
+
+    def test_goose_fields_and_numbers_round_trip_through_the_bridge(self):
+        p = self.page
+        p.using_web = lambda: True
+        p.controls_bridge = Mock()
+        p.controls_view = QWidget()
+        self.window.surfaces.addWidget(p.controls_view)
+        view = Workspace(self.window, lambda *_: None)
+        goose = self.window.navigate("goose")
+        state = view.snapshot()
+        fields = [node for node in _flatten(state["page"]["body"])
+                  if node.get("kind") == "field" and node.get("id")]
+        self.assertTrue(fields, "桌鹅页应投影出可编辑字段")
+        self.assertTrue(all("value" in node for node in fields))
+        folder = fields[0]
+        self.assertTrue(view.perform("goose", folder["id"], "input", "D:/Goose"))
+        self.assertEqual(goose.goose_folder.text(), "D:/Goose")
+        # 停步参数在未安装桌鹅时保持禁用：仍要投影出来，但桥接必须拒绝写入。
+        numeric = [node for node in _flatten(view.snapshot()["page"]["body"])
+                   if node.get("kind") == "field" and node.get("numeric")]
+        self.assertTrue(numeric, "停步参数应投影为数值字段")
+        self.assertFalse(view.perform("goose", numeric[0]["id"], "input", "2"))
+
+    def test_workspace_registry_excludes_secrets_and_hidden_actions(self):
+        view = Workspace(self.window, lambda *_: None)
+        self.page.secret.setText("never-send-this-secret")
+        account = self.window.navigate("account")
+        view.snapshot()
+        code = account.code._workspace_key
+        self.assertTrue(view.perform("account", code, "input", "test-one-time-code"))
+        self.assertNotIn("test-one-time-code", repr(view.snapshot()))
+        self.assertNotIn("never-send-this-secret", repr(view.snapshot()))
+        account.sign_in.hide()
+        self.assertFalse(view.perform("account", code, "input", "new-code"))
+        self.window.navigate("history")
+        history = view.snapshot()
+        self.assertEqual(account.code.text(), "")
+        self.assertEqual(history["route"], "history")
+        disabled = self.window.pages["history"][0].open
+        self.assertFalse(view.perform("history", disabled._workspace_key, "press", ""))
+
+    def test_workspace_saves_shortcuts_via_the_module_controller(self):
+        view = Workspace(self.window, lambda *_: None)
+        modules = self.window.navigate("modules")
+        view.snapshot()
+        self.assertTrue(view.perform("modules", modules.checks["video"]._workspace_key, "switch", "0"))
+        self.assertTrue(modules.save())
+        self.assertNotIn("video", [item["value"] for item in view.snapshot()["rail"]])
+        self.assertNotIn("video", self.store.settings()["rail_modules"].split(","))
+
+    def test_goose_and_wallpaper_render_inside_the_web_shell(self):
+        p = self.page
+        p.using_web = lambda: True
+        p.controls_bridge = Mock()
+        p.controls_view = QWidget()
+        self.window.surfaces.addWidget(p.controls_view)
+        self.window.surfaces.setCurrentWidget(p.controls_view)
+        view = Workspace(self.window, lambda *_: None)
+        for key in ("goose", "wallpaper"):
+            with self.subTest(route=key):
+                self.window.navigate(key)
+                self.assertEqual(self.window.current_key, key)
+                # 不再切回原生层：网页层直接投影这两个模块。
+                self.assertIs(self.window.surfaces.currentWidget(), p.controls_view)
+                state = view.snapshot()
+                page = self.window.pages[key][0]
+                self.assertEqual(state["page"]["title"], page.heading)
+                self.assertTrue(state["page"]["body"]["children"])
+        # 旧设置页入口仍能跳回模块，且不会与 navigate() 互相递归。
+        p.open_section("goose")
+        self.assertEqual(self.window.current_key, "goose")
+
+    def test_goose_fields_and_numbers_round_trip_through_the_bridge(self):
+        p = self.page
+        p.using_web = lambda: True
+        p.controls_bridge = Mock()
+        p.controls_view = QWidget()
+        self.window.surfaces.addWidget(p.controls_view)
+        view = Workspace(self.window, lambda *_: None)
+        goose = self.window.navigate("goose")
+        state = view.snapshot()
+        fields = [node for node in _flatten(state["page"]["body"])
+                  if node.get("kind") == "field" and node.get("id")]
+        self.assertTrue(fields, "桌鹅页应投影出可编辑字段")
+        self.assertTrue(all("value" in node for node in fields))
+        folder = fields[0]
+        self.assertTrue(view.perform("goose", folder["id"], "input", "D:/Goose"))
+        self.assertEqual(goose.goose_folder.text(), "D:/Goose")
+        # 未安装桌鹅时停步参数保持禁用：仍要投影成数值字段，但桥接必须拒绝写入。
+        numeric = [node for node in _flatten(view.snapshot()["page"]["body"])
+                   if node.get("kind") == "field" and node.get("numeric")]
+        self.assertTrue(numeric, "停步参数应投影为数值字段")
+        self.assertFalse(view.perform("goose", numeric[0]["id"], "input", "2"))
 
     def test_classic_theme_previews_follow_the_selected_palette(self):
         p = self.page

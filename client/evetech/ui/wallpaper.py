@@ -114,6 +114,7 @@ class WallpaperPage(Page):
             uninstall.setVisible(state["installed"])
             open_button.setEnabled(state["installed"])
         self.refresh_wallpapers()
+        self.content_changed.emit()
 
     def refresh_wallpapers(self):
         clear(self.wallpaper_list)
@@ -134,6 +135,7 @@ class WallpaperPage(Page):
             row.addLayout(words, 1)
             row.addWidget(button("应用", apply, "primary"))
             self.wallpaper_list.addLayout(row)
+        self.content_changed.emit()
 
     def add_wallpaper(self):
         path = QFileDialog.getExistingDirectory(self, "选择 Lively 壁纸文件夹")

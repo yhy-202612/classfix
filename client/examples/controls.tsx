@@ -210,80 +210,6 @@ function Workspace({host}:{host:Bridge}) {
             ()=>forget('threshold','etw','memory','startup','path'))}</div>
         </Panel>
       </>
-      case 'goose': {
-        const values = Object.fromEntries(Object.entries(s.motion).map(([k,item])=>[k,motion[k]??item.value]))
-        const minKey='desktop_goose_rest_min_ms', maxKey='desktop_goose_rest_max_ms'
-        values[maxKey] = Math.max(values[minKey],values[maxKey])
-        const store = (only:boolean)=>save(only?'应用停步参数':'保存桌鹅设置',
-          done=>host.saveGoose(s.goose,s.weekends,s.debug,s.keyboard,s.stock,values,only,done),
-          ()=>{setMotion({});forget('stock');if(!only)forget('weekends','debug','keyboard','goose')},
-          {disabled:!s.installed})
-        return <>
-          <Panel title="Desktop Goose">
-            <Notice text={s.availability}/>
-            {s.folder && <code>{s.folder}</code>}
-            <div className="line wrap">{act('choose','选择文件夹',!s.canInstall)}{act('download','一键下载安装',!s.canInstall)}
-              {act('import','导入 ZIP',!s.canInstall)}{act('gooseSite','官方下载页面')}</div>
-            {s.installing && <progress value={s.total>0?s.progress:undefined} max={s.total||1}/>}
-            <p>首次启用时，请核对桌鹅的模块加载提示，只允许信任的安装包。</p>
-            <Notice text={s.gooseStatus}/>
-          </Panel>
-          <Panel title="课堂行为">
-            <Toggle label="启用桌鹅" color={accent} value={s.goose} change={goose=>change({goose})} disabled={!s.installed}/>
-            <Toggle label="周末也按课程表外出" color={accent} value={s.weekends} change={weekends=>change({weekends})} disabled={!s.installed}/>
-            <Toggle label="调试模式 · 忽略课程表" color={accent} value={s.debug} change={debug=>change({debug})} disabled={!s.installed}/>
-            <Toggle label="编辑文字时弹出触摸键盘" color={accent} value={s.keyboard} change={keyboard=>change({keyboard})} disabled={!s.installed}/>
-            <div className="line wrap">{act('preview','预览桌鹅',!s.installed)}
-              <GlassButton onClick={()=>{host.navigate('settings');host.openSection('ai')}}>AI 服务设置</GlassButton>{store(false)}</div>
-          </Panel>
-          <Panel title="停步与驻足">
-            <Toggle label="使用原版停步" color={accent} value={s.stock} change={stock=>change({stock})} disabled={!s.installed}/>
-            <div className="grid-2" inert={s.stock || !s.installed}>
-              {Object.entries(s.motion).map(([k,m])=><Slider key={k} color={accent}
-                item={{...m,value:values[k],min:k===maxKey?values[minKey]:m.min}}
-                change={v=>setMotion(old=>({...old,[k]:v}))}/>)}
-            </div>
-            <div className="line wrap">{store(true)}<Notice text={s.motionStatus}/></div>
-          </Panel>
-        </>
-      }
-      case 'ai': return <Panel title="AI 服务">
-        <GlassSelect label="服务来源" options={providers} value={s.provider} className="w-full!"
-          onValueChange={v=>v&&change({provider:v})}/>
-        {s.provider==='ollama' ? <>
-          {field('Ollama 本机地址',s.ollama,ollama=>change({ollama}))}
-          <div className="line options">
-            <GlassSelect label="本机模型" placeholder="请选择模型" options={s.models} className="flex-1 min-w-0"
-              value={s.ollamaModel||null} onValueChange={v=>v&&change({ollamaModel:v})}/>
-            <GlassButton disabled={s.readingModels} onClick={()=>{forget('ollamaModel');host.refreshModels(s.ollama)}}>
-              {s.readingModels?'读取中…':'刷新模型'}</GlassButton>
-          </div>
-          <Notice text={s.localStatus}/>
-        </> : <>
-          {field('Chat Completions 请求地址',s.url,url=>change({url}),'https://服务地址/v1/chat/completions')}
-          {field('模型名称',s.model,model=>change({model}),'服务提供的模型标识')}
-          {field('API 密钥',secret,setSecret,'仅本次运行使用，也可通过 EVETECH_AI_KEY 提供',true)}
-        </>}
-        <Notice text={s.aiStatus}/>
-        <div className="actions">{save('保存 AI 设置',
-          done=>host.saveAI(s.provider,s.url,s.model,secret,s.ollama,s.ollamaModel,done),
-          ()=>forget('provider','url','model','ollama','ollamaModel'))}</div>
-      </Panel>
-      case 'wallpaper': return <>
-        <Panel title="极光天幕 2.3">
-          <p>使用 Lively 播放内置动态壁纸。可在 Lively 性能设置里启用全屏暂停。</p>
-          <div className="line wrap">{act('aurora','应用极光',s.wallpaperBusy)}{act('lively','打开 Lively',s.wallpaperBusy)}
-            {act('export','导出壁纸 ZIP')}{act('livelySite','Lively 官网')}</div>
-        </Panel>
-        <Panel title="Bing 每日壁纸">
-          <p>由微软的 Bing 壁纸应用每日更换。显示每日图片前可在 Lively 暂停动态壁纸。</p>
-          <div className="line wrap">{act('bing','启动 Bing 壁纸',s.wallpaperBusy)}{act('bingSite','微软官方下载')}
-            {act('spotlight','Windows 聚焦设置')}</div>
-          <Toggle label="随 EveTech 登录启动 Bing 壁纸" value={s.bing} color={accent}
-            change={v=>host.saveBing(v,ok=>{if(!ok) toast('登录设置保存失败')})}/>
-        </Panel>
-        <Notice text={s.wallpaperStatus}/>
-      </>
       case 'updates': return <Panel title={'EveTech  '+s.version}>
         <Notice text={s.updateLabel}/>
         <div className="line wrap">{act('check',s.updateAction,s.updating)}{act('local','从文件更新…',s.updating)}</div>
@@ -293,11 +219,7 @@ function Workspace({host}:{host:Bridge}) {
       </Panel>
     }
   }
-  const moduleRoute = s.workspace.route === 'goose' || s.workspace.route === 'wallpaper' ? s.workspace.route : null
-  return <><Workbench shell={s.workspace} host={host} color={accent} webgl={webgl} version={s.version}
-    moduleContent={moduleRoute && <main><header><h1>{moduleRoute === 'goose' ? '桌鹅' : '壁纸'}</h1></header>
-      <div className="deck"><div className="pane"><div className="page-body">{render(moduleRoute)}</div></div></div>
-    </main>}><main>
+  return <><Workbench shell={s.workspace} host={host} color={accent} webgl={webgl} version={s.version}><main>
     <header>
       <div className="line titlebar"><h1>设置</h1>
         <GlassSearch label="搜索设置" placeholder="搜索设置" layers={searchLayers} limit={4}

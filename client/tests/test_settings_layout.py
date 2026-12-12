@@ -17,7 +17,10 @@ class SettingsLayoutTest(unittest.TestCase):
         for key in ('goose', 'wallpaper'):
             self.assertIn(key, {item[0] for item in MODULES})
             self.assertNotIn(key, DEFAULT_RAIL_MODULES)
-            self.assertIn(f"s.workspace.route === '{key}'", source)
+        # 桌鹅和壁纸管理不再走设置内的专用面板，而由网页层投影各自页面。
+        self.assertNotIn('moduleContent', source)
+        workbench = (examples / 'workbench.tsx').read_text(encoding='utf-8')
+        self.assertIn('page && <PageBody', workbench)
         bundle = (examples / 'controls.html').read_text(encoding='utf-8')
         self.assertIn('外观与数据', bundle)
         self.assertIn('version-info', bundle)

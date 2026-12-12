@@ -207,9 +207,9 @@ export function Slide({id,sequence,children,inner=false,go,preview,marker}:{
 }
 
 function Entry({field,send}:{field:Control & {name:string},send:(value:string)=>void}){
-  const [value,set]=useState('')
+  const [value,set]=useState(field.value ?? '')
   return <GlassInput aria-label={field.label} placeholder={field.label} autoComplete="off"
-    value={value} disabled={field.disabled} inputMode="numeric" maxLength={32}
+    value={value} disabled={field.disabled} maxLength={field.numeric ? 12 : 260}
     onValueChange={v=>{set(v);send(v)}}/>
 }
 
@@ -255,8 +255,8 @@ function PageBody({route,page,host,color,webgl}:{
   </article>
 }
 
-export function Workbench({shell,host,children,color,webgl,version,moduleContent}:{
-  shell:Shell,host:Commands,children:ReactNode,color:string,webgl:boolean,version:string,moduleContent?:ReactNode
+export function Workbench({shell,host,children,color,webgl,version}:{
+  shell:Shell,host:Commands,children:ReactNode,color:string,webgl:boolean,version:string
 }){
   const {header,rail,route,account,page}=shell
   const middle=(key:string)=>{
@@ -291,7 +291,7 @@ export function Workbench({shell,host,children,color,webgl,version,moduleContent
         <div className="version-info">版本 {version}</div></aside>
       <Slide id={route} sequence={order} preview={middle}
         marker={header.some(item=>item.value===route)?'.main-tabs':'.side-tabs'}>
-        {route==='settings'?children:moduleContent ?? (page && <PageBody route={route} page={page} host={host} color={color} webgl={webgl}/>)}
+        {route==='settings'?children:page && <PageBody route={route} page={page} host={host} color={color} webgl={webgl}/>}
       </Slide>
     </div>
   </div>

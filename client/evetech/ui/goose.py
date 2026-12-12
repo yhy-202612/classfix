@@ -186,6 +186,8 @@ class GoosePage(Page):
             self.setup_goose(archive)
 
     def refresh_goose_availability(self):
+        # Rebuilds progress/availability widgets, so the web shell must repaint.
+        self.content_changed.emit()
         windows = sys.platform == "win32"
         helper = helper_path()
         has_runtime = windows and helper.is_file() and helper.with_name("EveTechGooseMod.dll").is_file()
@@ -219,6 +221,7 @@ class GoosePage(Page):
 
     @Slot(str, int, int)
     def paint_goose_progress(self, phase, done, total):
+        self.content_changed.emit()
         if not self.goose_busy:
             return
         if phase == "download" and total > 0:

@@ -200,18 +200,6 @@ class MainWindow(QMainWindow):
             if preferences.using_web():
                 preferences.controls_bridge.schedule()
 
-    def show_route_surface(self, key):
-        """玻璃壳绘制大部分页面；桌鹅和壁纸只有原生页面，必须切回原生层。"""
-        if "settings" not in self.pages:
-            return
-        preferences = self.pages["settings"][0]
-        if not preferences.using_web() or preferences.controls_view is None:
-            return
-        if key in ("goose", "wallpaper"):
-            self.surfaces.setCurrentIndex(0)
-        else:
-            self.surfaces.setCurrentWidget(preferences.controls_view)
-
     def navigate(self, key):
         page, viewport = self.pages[key]
         # 桌鹅与壁纸是独立模块：即使设置页在用玻璃壳，也要显示各自的原生页面。
@@ -226,7 +214,6 @@ class MainWindow(QMainWindow):
         self.rail_lens.select(self.rail_buttons.get(key) if key in self.rail_modules else None)
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
-        self.show_route_surface(key)
         self.sync_workspace()
         return page
 
