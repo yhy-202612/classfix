@@ -147,6 +147,20 @@ class GlassWorkspaceTest(unittest.TestCase):
         p.open_section("goose")
         self.assertEqual(self.window.current_key, "goose")
 
+    def test_web_shell_hands_native_module_routes_back_to_their_own_layer(self):
+        from unittest.mock import Mock
+        p = self.page
+        p.using_web = lambda: True
+        from PySide6.QtWidgets import QWidget
+        p.controls_bridge = Mock()
+        p.controls_view = QWidget()
+        self.window.surfaces.addWidget(p.controls_view)
+        self.window.surfaces.setCurrentWidget(p.controls_view)
+        self.window.navigate("wallpaper")
+        self.assertEqual(self.window.surfaces.currentIndex(), 0)
+        self.window.navigate("aid")
+        self.assertIs(self.window.surfaces.currentWidget(), p.controls_view)
+
     def test_classic_same_palette_and_back(self):
         p = self.page
         for material in ("classic", "glass"):
