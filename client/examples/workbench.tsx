@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { GlassButton, GlassTabs } from '@/components/liquid-glass'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
-import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
 import './workbench.css'
 
@@ -10,9 +9,7 @@ type Choice = {value: string, label: string}
 type Item = {text: string, disabled: boolean}
 type Group = {kind:'column'|'row'|'grid'|'panel', children:Block[], severity?:string}
 type Control = {id:string, label:string, disabled:boolean, hint:string}
-type Fader = Control & {kind:'fader',min:number,max:number,value:number,hz?:number}
-type ResponseData = {kind:'response',values:number[],low:number,high:number}
-type Block = {grow?:boolean} & (Group | ResponseData | Fader | {kind:'curve',bands:Fader[]} | {kind:'text', role:string, text:string, status?:string} |
+type Block = {grow?:boolean} & (Group | {kind:'text', role:string, text:string, status?:string} |
   {kind:'icon',name:string} | {kind:'rule'} | {kind:'progress',value:number,max:number} | (Control & (
   {kind:'button',role:string,text:string} | {kind:'switch',text:string,checked:boolean} |
   {kind:'select',value:number,choices:string[]} | {kind:'list',value:number,choices:Item[]} |
@@ -216,94 +213,6 @@ function Entry({field,send}:{field:Control & {name:string},send:(value:string)=>
     onValueChange={v=>{set(v);send(v)}}/>
 }
 
-// Keep the moving handle on the compositor side of the Qt bridge while dragging.
-// Only the final half-decibel step is committed on release.
-function Curve({bands,commit}:{bands:Fader[],commit:(item:Fader,n:number)=>void}){
-  const [drag,setDrag]=useState<{id:string,value:number}|null>(null)
-  const active=useRef<string|null>(null)
-  useLayoutEffect(()=>{
-    if(drag && !active.current)setDrag(null)
-  },[bands])
-  const values=bands.map(b=>drag?.id===b.id?drag.value:b.value)
-  const x=(i:number)=>(i+.5)*100
-  const y=(v:number)=>24-v
-  let trace='M'+x(0)+' '+y(values[0])
-  for(let i=1;i<values.length;i++){
-    const middle=i*100
-    trace+=' C'+middle+' '+y(values[i-1])+' '+middle+' '+y(values[i])+' '+x(i)+' '+y(values[i])
-  }
-  function send(b:Fader,n:number){
-    active.current=null
-    setDrag(n===b.value?null:{id:b.id,value:n})
-    commit(b,n)
-  }
-  const signed=(n:number)=>(n>0?'+':'')+n
-  return <div className="eq-curve">
-    <div className="eq-axis"><span>dB</span>{[12,6,0,-6,-12].map(n=><span key={n}>{signed(n)}</span>)}<span>Hz</span></div>
-    <div className="eq-plot">
-      <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 1200 48">
-        {[0,12,24,36,48].map(v=><line key={v} x1="0" x2="1200" y1={v} y2={v} strokeDasharray={v===24?'none':'3 5'}/>)}
-        <path d={trace+' V48 H50Z'} className="eq-area"/>
-        <path d={trace} className="eq-line"/>
-      </svg>
-      {bands.map((b,i)=><div key={i} className="eq-band" aria-disabled={b.disabled}>
-        <span>{signed(values[i]/2)}</span>
-        <input type="range" aria-label={b.label} aria-valuetext={values[i]/2+' dB'} min={b.min} max={b.max}
-          step={1} value={values[i]} title={b.hint} disabled={b.disabled}
-          onPointerDown={e=>{active.current=b.id;e.currentTarget.setPointerCapture(e.pointerId)}}
-          onChange={e=>{
-            const v=e.target.valueAsNumber
-            if(active.current===b.id)setDrag({id:b.id,value:v})
-            else send(b,v)
-          }}
-          onLostPointerCapture={e=>{if(active.current===b.id)send(b,e.currentTarget.valueAsNumber)}}
-          onDoubleClick={()=>send(b,0)}/>
-        <i style={{top:y(values[i])/48*100+'%'}}/>
-        <small>{(b.hz??0)>=1000?(b.hz??0)/1000+'k':b.hz}</small>
-      </div>)}
-    </div>
-  </div>
-}
-
-function FrequencyResponse({data}:{data:ResponseData}){
-  const [cursor,inspect]=useState<number|null>(null)
-  const {values,low,high}=data
-  const end=values.length-1
-  const y=(v:number)=>100*(high-v)/(high-low)
-  const x=(hz:number)=>Math.log10(hz/20)*100/3
-  const at=cursor??values.indexOf(Math.max(...values))
-  const hz=Math.round(20*1000**(at/end))
-  const ticks=Array.from({length:(high-low)/6+1},(_,i)=>low+6*i)
-    .filter(n=>high-low<=36||n%12===0||n===low||n===high)
-  const line=values.map((v,i)=>(i?'L':'M')+(100*i/end)+' '+y(v)).join(' ')
-  function move(target:HTMLDivElement,clientX:number){
-    const bounds=target.getBoundingClientRect()
-    inspect(Math.round(end*Math.max(0,Math.min(1,(clientX-bounds.left)/bounds.width))))
-  }
-  return <div className="eq-response" role="slider" aria-label="频响预估" tabIndex={0}
-    aria-valuemin={20} aria-valuemax={20000} aria-valuenow={hz} aria-valuetext={hz+' Hz, '+values[at]+' dB'}
-    onPointerMove={e=>move(e.currentTarget,e.clientX)}
-    onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);move(e.currentTarget,e.clientX)}}
-    onPointerLeave={e=>{if(e.pointerType==='mouse')inspect(null)}} onBlur={()=>inspect(null)}
-    onKeyDown={e=>{
-      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-        inspect(Math.max(0,Math.min(end,at+(e.key==='ArrowLeft'?-1:1))))
-        e.preventDefault()
-      }
-    }}>
-    <output>{cursor===null?'峰值　':''}{hz} Hz　{values[at]>0?'+':''}{values[at].toFixed(2)} dB</output>
-    <span>dB</span>
-    {ticks.map(v=><div key={v} className="eq-db" style={{top:y(v)+'%'}} data-zero={v===0}><span>{v>0?'+':''}{v}</span></div>)}
-    {[20,50,100,200,500,1000,2000,5000,10000,20000].map(v=>
-      <div key={v} className="eq-hz" style={{left:x(v)+'%'}}><span>{v<1000?v:v/1000+'k'}</span></div>)}
-    <svg preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
-      <path d={line+' V'+y(0)+' H0Z'} className="eq-area"/>
-      <path d={line} className="eq-line" vectorEffect="non-scaling-stroke"/>
-    </svg>
-    <div className="eq-cursor" style={{left:(at/end*100)+'%'}}><i style={{top:y(values[at])+'%'}}/></div>
-  </div>
-}
-
 function PageBody({route,page,host,color,webgl}:{
   route:string,page:Page,host:Commands,color:string,webgl:boolean
 }){
@@ -322,14 +231,6 @@ function PageBody({route,page,host,color,webgl}:{
       case 'icon':return <Icon key={key} name={b.name}/>
       case 'rule':return <hr key={key}/>
       case 'progress':return <progress key={key} value={b.value} max={b.max}/>
-      case 'response':return <FrequencyResponse key={key} data={b}/>
-      case 'curve':return <Curve key={key} bands={b.bands} commit={(item,n)=>host.interact(route,item.id,'adjust',String(n),()=>{})}/>
-      case 'fader':return <div className="range eq-range" key={key} inert={b.disabled} aria-disabled={b.disabled}>
-        {webgl ? <RangeSlider label={b.label} min={b.min} max={b.max} step={1}
-          value={b.value} color={color} showValue={false} onChange={n=>send('adjust',String(Math.round(n)))}/> :
-          <input type="range" aria-label={b.label} disabled={b.disabled} min={b.min} max={b.max}
-            value={b.value} onChange={e=>send('adjust',e.target.value)}/>}
-        </div>
       case 'field':return <Entry key={key} field={b} send={v=>send('input',v)}/>
       case 'button':return <GlassButton key={key} disabled={b.disabled} title={b.hint}
         aria-label={b.label||b.text} size={b.role==='link'?'sm':'md'} className={'work-button '+b.role}
@@ -339,7 +240,6 @@ function PageBody({route,page,host,color,webgl}:{
         <label className="plain" key={key}><input type="checkbox" role="switch" disabled={b.disabled}
           checked={b.checked} onChange={e=>send('switch',e.target.checked?'1':'0')}/>{b.text}</label>
       case 'select':return <GlassSelect key={key} label={b.label||'选择项目'} disabled={b.disabled}
-        className={route==='audio'?(b.grow?'eq-device eq-select':'eq-select'):''}
         value={String(b.value)} options={b.choices.map((label,j)=>({value:String(j),label}))}
         onValueChange={v=>v!=null && send('select',v)}/>
       case 'list':return <div className="work-list" key={key} aria-label={b.label||'诊断记录'}>

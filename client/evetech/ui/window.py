@@ -201,10 +201,6 @@ class MainWindow(QMainWindow):
                 preferences.controls_bridge.schedule()
 
     def navigate(self, key):
-        if self.current_key == "audio" and key != "audio":
-            tuner = getattr(self.pages["audio"][0], "tuner", None)
-            if tuner is not None:
-                tuner.stop_sync()
         page, viewport = self.pages[key]
         # 桌鹅与壁纸是独立模块：即使设置页在用玻璃壳，也要显示各自的原生页面。
         # 旧版入口经由 SettingsPage.open_section() 调到这里，不能再折回设置，否则会互相递归。

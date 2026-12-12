@@ -35,7 +35,6 @@ class DevicePage(Page):
         self.verification = verification
         self.actions = actions
         self.sound_test = sound_test
-        self.tuner = None
         self.busy = False
         self.initial = self.latest = None
         self.record_id = None
@@ -96,43 +95,19 @@ class DevicePage(Page):
         finally:
             dialog.deleteLater()
 
-    def toggle_tuner(self):
-        if self.tuner is None:
-            from .tuner import Tuner
-
-            self.tuner = Tuner()
-            self.body.insertWidget(1, self.tuner)
-            self.tuner.show()
-        elif self.tuner.isHidden():
-            self.tuner.show()
-            self.tuner.refresh()
-        else:
-            self.tuner.stop_sync()
-            self.tuner.hide()
-        self.tuner_button.setText("整机音效" if self.tuner.isHidden() else "收起音效")
-        self.content_changed.emit()
-
     def render(self):
         self.content_changed.emit()
-        if self.tuner is not None:
-            self.body.removeWidget(self.tuner)
         clear(self.body)
         card, content = panel()
         if self.latest:
             content.addWidget(label(self.latest.summary(), "tag"))
         elif not self.busy:
             content.addWidget(label("尚未检测", "tag"))
-        row = horizontal(5 if self.sound_test else 10)
-        if self.sound_test:
-            content.setContentsMargins(10, 16, 10, 16)
+        row = horizontal()
         start = button("正在检查…" if self.busy else "重新检测" if self.latest else "开始检查",
                        lambda: self.start(self.latest is not None), "primary", "check")
         start.setEnabled(not self.busy)
         row.addWidget(start)
-        if self.sound_test:
-            opened = self.tuner is not None and not self.tuner.isHidden()
-            self.tuner_button = button("收起音效" if opened else "整机音效", self.toggle_tuner)
-            row.addWidget(self.tuner_button)
         for target, caption in self.links:
             row.addWidget(button(caption, lambda _checked=False, name=target: open_settings(self, name)))
         for caption, action in self.actions:
@@ -157,8 +132,6 @@ class DevicePage(Page):
             checks.addStretch()
             content.addLayout(checks)
         self.body.addWidget(card)
-        if self.tuner is not None:
-            self.body.addWidget(self.tuner)
         if self.latest:
             display_report(self.body, self.latest, expanded=self.expanded, on_toggle=self.toggle_extra)
             if self.initial is not self.latest:

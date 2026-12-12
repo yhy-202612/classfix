@@ -26,7 +26,30 @@ const keys = sections.map(s => s.value)
 const materials = [{value:'glass', label:'液态玻璃'}, {value:'classic', label:'经典'}]
 const providers = [{value:'api', label:'自己的 API / DeepSeek'}, {value:'ollama', label:'本机 Ollama'}]
 const searchLayers = [{value:'settings', label:'设置', items:sections}]
-const webgl = !!document.createElement('canvas').getContext('webgl2')
+// WebView2 may bring its GPU process up a moment after the document runs, so a
+// single early probe would downgrade the whole UI to the flat fallback. Probe
+// again for a short while before settling.
+let webglAvailable = !!document.createElement('canvas').getContext('webgl2')
+
+function useWebgl() {
+  const [ready, setReady] = useState(webglAvailable)
+  useEffect(() => {
+    if (ready) return
+    let tries = 0
+    const timer = window.setInterval(() => {
+      tries += 1
+      if (document.createElement('canvas').getContext('webgl2')) {
+        webglAvailable = true
+        setReady(true)
+        window.clearInterval(timer)
+      } else if (tries > 20) {
+        window.clearInterval(timer)
+      }
+    }, 100)
+    return () => window.clearInterval(timer)
+  }, [ready])
+  return ready
+}
 type Option = {value:string, label:string}
 type Palette = Record<string,string>
 type Motion = {value:number, min:number, max:number, step:number, title:string, suffix:string}
@@ -65,7 +88,7 @@ function Toggle({label, value, change, check=false, disabled=false, color}:{
   label:string, value:boolean, change:(value:boolean)=>void, check?:boolean, disabled?:boolean, color:string
 }) {
   const Control = check ? Checkbox : Switch
-  return webgl ? <Control label={label} checked={value} onChange={change} color={color} disabled={disabled}/> :
+  return webglAvailable ? <Control label={label} checked={value} onChange={change} color={color} disabled={disabled}/> :
     <label className="plain"><input type="checkbox" role={check ? 'checkbox' : 'switch'} checked={value}
        onChange={e=>change(e.target.checked)} disabled={disabled}/> {label}</label>
 }
@@ -74,7 +97,7 @@ function Slider({item, change, color}:{item:Motion, change:(n:number)=>void, col
   const {value,min,max,step,title,suffix} = item
   return <div className="range">
     <div className="line"><span>{title}</span><output>{value}{suffix}</output></div>
-    {webgl && min < max ? <RangeSlider label={title} min={min} max={max} step={step} value={value}
+    {webglAvailable && min < max ? <RangeSlider label={title} min={min} max={max} step={step} value={value}
             onChange={v=>change(+v.toFixed(2))} showValue={false} color={color}/> :
       <input type="range" aria-label={title} min={min} max={max} step={step} value={value}
              onChange={e=>change(e.target.valueAsNumber)}/>}
@@ -121,13 +144,14 @@ function Proof({theme, themes, select}:{theme:string, themes:State['themes'], se
 }
 
 function Workspace({host}:{host:Bridge}) {
+  const webgl = useWebgl()
   const [source,setSource] = useState<State>()
   const [changes,edit] = useState<Partial<State>>({})
   const [secret,setSecret] = useState('')
   const [motion,setMotion] = useState<Record<string,number>>({})
   const [toast] = useState(()=>createToaster())
   useEffect(()=>{
-    app.renderSettings=state=>{
+    hostWindow.renderSettings=state=>{
       setSource(state)
       const root = document.documentElement
       root.dataset.theme = state.dark ? 'dark':'light'
@@ -243,7 +267,72 @@ function Workspace({host}:{host:Bridge}) {
   </main></Workbench><GlassToaster toaster={toast} title="设置通知"/></>
 }
 
-const app = window as QtWindow
-if(app.qt && app.QWebChannel) new app.QWebChannel(app.qt.webChannelTransport,channel=>{
-  createRoot(document.getElementById('root')!).render(<Workspace host={channel.objects.settings}/>)
-})
+type Pywv2 = {
+  on: (event: string, handler: (detail: unknown) => void) => void
+}
+
+type Host = {
+  renderSettings?: (state: State) => void
+  pywv2?: Pywv2
+  chrome?: { webview?: { postMessage: (text: string) => void } }
+}
+
+const COMMANDS = [
+  'ready', 'openSection', 'setMonitoring', 'openExamples', 'checkUpdates',
+  'applyAppearance', 'saveMonitoring', 'saveMonitor', 'saveUpdates', 'saveBing',
+  'saveAI', 'saveGoose', 'refreshModels', 'navigate', 'capture', 'interact',
+  'action', 'painted', 'prepareSweep',
+] as const
+
+const hostWindow = window as unknown as Host
+
+// The glass layer talks to Python over WebView2's message channel: commands are
+// posted with an id and answered with a dispatched "result" event.
+function connect(bridge: Pywv2): Bridge {
+  const pending = new Map<number, ((value: unknown) => void)[]>()
+  let next = 1
+  bridge.on('result', detail => {
+    const answer = detail as { id?: number; ok?: unknown }
+    const callbacks = pending.get(Number(answer?.id))
+    if (!callbacks) return
+    pending.delete(Number(answer.id))
+    callbacks.forEach(done => done(answer.ok))
+  })
+  const post = hostWindow.chrome?.webview?.postMessage
+  const host: Record<string, (...args: unknown[]) => void> = {}
+  for (const name of COMMANDS) {
+    host[name] = (...args: unknown[]) => {
+      const callbacks = args.filter(arg => typeof arg === 'function') as ((value: unknown) => void)[]
+      const plain = args.filter(arg => typeof arg !== 'function')
+      const id = next++
+      if (callbacks.length) pending.set(id, callbacks)
+      try {
+        post?.(JSON.stringify({ id, name, args: plain }))
+      } catch {
+        callbacks.forEach(done => done(false))
+      }
+    }
+  }
+  return host as unknown as Bridge
+}
+
+let booted = false
+
+function boot() {
+  const bridge = hostWindow.pywv2
+  if (!bridge || booted) return
+  booted = true
+  // The component installs window.renderSettings from its effect and then calls
+  // host.ready(), which is what makes Python publish the first state.
+  bridge.on('state', state => hostWindow.renderSettings?.(state as State))
+  createRoot(document.getElementById('root')!).render(<Workspace host={connect(bridge)}/>)
+}
+
+// The WebView2 shim may arrive after the bundled module script, so poll briefly
+// as well as listening for its announcement.
+boot()
+window.addEventListener('pywv2ready', boot)
+const bootTimer = window.setInterval(() => {
+  if (booted) window.clearInterval(bootTimer)
+  else boot()
+}, 150)

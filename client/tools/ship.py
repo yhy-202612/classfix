@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "yhy-202612/classfix"
 ASSEMBLE_WORKFLOW = "assemble-release.yml"
-SKIP = {"__pycache__", ".venv", "build", "dist", "node_modules", ".git"}
+SKIP = {"__pycache__", ".venv", "build", "dist", "node_modules", ".git", "release", "delta"}
 PACKAGE_SKIP = re.compile(r"(\.pyc$|~$|\.tmp$)")
 
 
@@ -112,7 +112,11 @@ def cmd_build(args):
          "--paths", str(ROOT), "--distpath", str(out), "--workpath", str(work / "work"),
          "--specpath", str(work), "--hidden-import", "comtypes.client.dynamic",
          "--hidden-import", "pythoncom", "--hidden-import", "win32com.client",
-         "--hidden-import", "win32timezone", str(ROOT / "main.py")])
+         "--collect-data", "pywv2", "--hidden-import", "pywv2",
+         "--exclude-module", "PySide6.QtWebEngineCore",
+         "--exclude-module", "PySide6.QtWebEngineWidgets",
+         "--exclude-module", "PySide6.QtWebEngineQuick",
+         "--exclude-module", "PySide6.QtWebChannel", str(ROOT / "main.py")])
     app = out / "EveTech"
     shutil.copytree(ROOT / "examples", app / "examples", dirs_exist_ok=True)
     shutil.copytree(ROOT / "licenses", app / "licenses", dirs_exist_ok=True)
@@ -165,27 +169,41 @@ def cmd_package(args):
     print(f"package 完成：{full.name} {recipe['size']} 字节 {recipe['sha256'][:12]}…；增量 {patch.name}")
 
 
+def repo_root():
+    """Paths in the repository start one level above this client directory."""
+    return ROOT.parent if (ROOT.parent / "client").is_dir() else ROOT
+
+
 def changed_files():
+    base = repo_root()
     tree = api("GET", "/git/trees/main?recursive=1")
     if tree["truncated"]:
         raise SystemExit("main 的目录树过大，无法比对；请手动指定文件。")
     tracked = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob"}
     changed, added = [], []
     for path, digest in sorted(tracked.items()):
-        file = ROOT / path
+        file = base / path
         if not file.is_file():
             continue
-        text = file.read_text(encoding="utf-8").replace("\r\n", "\n")
+        data = file.read_bytes()
+        try:
+            text = data.decode("utf-8").replace("\r\n", "\n")
+        except UnicodeDecodeError:
+            # Binary asset: compare the raw blob hash and stop there.
+            raw = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            if raw != digest:
+                changed.append(path)
+            continue
         if git_blob(text) != digest:
             # Repository blobs may keep CRLF; compare the decoded text, not the hash alone.
             remote = api("GET", f"/git/blobs/{digest}")
             stored = base64.b64decode(remote["content"]).decode("utf-8").replace("\r\n", "\n")
             if stored != text:
                 changed.append(path)
-    for file in sorted(ROOT.rglob("*")):
+    for file in sorted(base.rglob("*")):
         if not file.is_file() or SKIP & set(file.parts) or PACKAGE_SKIP.search(file.name):
             continue
-        relative = file.relative_to(ROOT).as_posix()
+        relative = file.relative_to(base).as_posix()
         if relative not in tracked:
             added.append(relative)
     return changed + added
@@ -202,7 +220,7 @@ def publish(args):
     parent = api("GET", f"/git/commits/{main}")
     entries = []
     for path in files:
-        text = (ROOT / path).read_text(encoding="utf-8").replace("\r\n", "\n")
+        text = (repo_root() / path).read_text(encoding="utf-8").replace("\r\n", "\n")
         entries.append({"path": path, "mode": "100644", "type": "blob", "content": text})
     tree = api("POST", "/git/trees", {"base_tree": parent["tree"]["sha"], "tree": entries})
     commit = api("POST", "/git/commits",

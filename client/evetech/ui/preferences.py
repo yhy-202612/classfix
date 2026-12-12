@@ -277,7 +277,9 @@ class SettingsPage(QWidget):
                 bridge.monitoring_changed.connect(self.set_monitoring)
                 bridge.examples_requested.connect(self.open_examples)
                 bridge.update_requested.connect(self.check_web_update)
-                self.controls_view.page().renderProcessTerminated.connect(self.controls_terminated)
+                self.controls_view.renderProcessTerminated.connect(self.controls_terminated)
+                if getattr(bridge, "ready_seen", False):
+                    self.controls_available()
         self.sync_controls()
 
     def controls_available(self):

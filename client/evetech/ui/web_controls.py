@@ -1,8 +1,9 @@
 """Connect the upstream Liquid Glass controls to local settings."""
 
 import json
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFile, QTimer, QIODevice, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl, QTimer, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
@@ -12,12 +13,7 @@ from ..goose_install import GOOSE_PAGE
 from .theme import THEMES
 from .workspace import Workspace
 
-try:
-    from PySide6.QtWebChannel import QWebChannel
-    from PySide6.QtWebEngineCore import QWebEngineScript, QWebEngineSettings
-    from PySide6.QtWebEngineWidgets import QWebEngineView
-except ImportError:
-    QWebEngineView = None
+from .weblayer import WebLayer, webview2_available
 
 
 class SettingsBridge(QObject):
@@ -33,6 +29,9 @@ class SettingsBridge(QObject):
 
     @Slot()
     def ready(self):
+        # The page can announce readiness while start_controls() is still wiring
+        # signals, so remember it and let the page catch up after connecting.
+        self.ready_seen = True
         self.last_payload = None
         self.available.emit()
 
@@ -106,6 +105,15 @@ class SettingsBridge(QObject):
 
     @Slot()
     def publish(self):
+        # Never push state from inside a WebView2 bridge callback: dispatching a
+        # WebView2 event there needs the message loop the call is blocking.
+        if getattr(self, "_push_pending", False):
+            return
+        self._push_pending = True
+        QTimer.singleShot(0, self._publish_now)
+
+    def _publish_now(self):
+        self._push_pending = False
         p = self.page
         if not p.using_web():
             return
@@ -119,7 +127,7 @@ class SettingsBridge(QObject):
         combo = p.ollama_model
         color = p.app.palette().window().color()
         theme = p.values.get("theme", "light")
-        payload = json.dumps({
+        state = {
             "workspace": self.workspace.snapshot(),
             "section": p.active_section, "location": p.location, "version": VERSION,
             "theme": p.theme.currentData(), "material": p.material.currentData(),
@@ -153,12 +161,13 @@ class SettingsBridge(QObject):
             "progress": g.goose_progress.value(), "total": g.goose_progress.maximum(),
             "wallpaperStatus": w.wallpaper_status.text(), "bing": w.bing_at_login.isChecked(),
             "wallpaperBusy": not w.aurora_apply.isEnabled(),
-        })
-        # The isolated, bundled document subscribes before ready(). JSON is the only
-        # expression inserted, including user-entered paths and provider labels.
+        }
+        # The bundled document renders only these allowlisted values; user-entered
+        # paths and provider labels travel as plain JSON, never as script text.
+        payload = json.dumps(state)
         if payload != self.last_payload:
             self.last_payload = payload
-            self.parent().page().runJavaScript("window.renderSettings?.(" + payload + ")")
+            self.parent().push_state(state)
 
     @Slot(str)
     def navigate(self, route):
@@ -276,41 +285,14 @@ class SettingsBridge(QObject):
         return bool(result)
 
 
-def load_local_view(parent, path, name, make_bridge):
-    if (QWebEngineView is None or QApplication.platformName() in {"offscreen", "minimal"}
-            or not path.is_file()):
-        return None, None
-    resource = QFile(":/qtwebchannel/qwebchannel.js")
-    if not resource.open(QIODevice.OpenModeFlag.ReadOnly):
-        return None, None
-    script = QWebEngineScript()
-    script.setName("SettingsWebChannel")
-    script.setSourceCode(bytes(resource.readAll()).decode("utf-8"))
-    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-    script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-    view = QWebEngineView(parent)
-    view.setAcceptDrops(False)
-    view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-    view.hide()
-    bridge = make_bridge(view)
-    channel = QWebChannel(view)
-    channel.registerObject(name, bridge)
-    page = view.page()
-    page.setWebChannel(channel)
-    page.scripts().insert(script)
-    settings = view.settings()
-    settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
-    settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
-    local = QUrl.fromLocalFile(str(path))
-
-    def restrict(request):
-        if request.url() != local:
-            request.reject()
-
-    page.navigationRequested.connect(restrict)
-    view.setUrl(local)
-    return view, bridge
-
-
 def load_settings_controls(parent, path, page):
-    return load_local_view(parent, path, "settings", lambda view: SettingsBridge(view, page))
+    """Render the glass settings document in the system WebView2 runtime."""
+    if (not webview2_available() or QApplication.platformName() in {"offscreen", "minimal"}
+            or not Path(path).is_file()):
+        return None, None
+    layer = WebLayer(parent, lambda view: SettingsBridge(view, page))
+    if not layer.start(Path(path)):
+        layer.stop()
+        layer.deleteLater()
+        return None, None
+    return layer, layer.bridge

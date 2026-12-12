@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QLabel
 from shiboken6 import isValid
 
 from .jobs import run_job
-from .web_controls import load_local_view
 
 
 class SweepBridge(QObject):
@@ -54,26 +53,8 @@ class ThemeTransition(QObject):
         self.timeout.timeout.connect(self.finish)
 
     def prepare(self):
-        if self.active or not self.window.isVisible():
-            return
-        if self.view is None:
-            self.view, self.bridge = load_local_view(self.window, self.path, "sweep", SweepBridge)
-            if self.view is None:
-                return
-            self.ready = False
-            self.bridge.available.connect(self._ready)
-            self.bridge.prepared.connect(self.play)
-            self.bridge.finished.connect(self.finish)
-            self.view.page().renderProcessTerminated.connect(self.finish)
-            self.view.page().setBackgroundColor(Qt.GlobalColor.transparent)
-            self.view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            self.view.setGeometry(self.root.geometry())
-            self.view.lower()
-            self.view.show()
-            self.window.installEventFilter(self)
-        # Don't keep a second renderer alive after just browsing the palettes.
-        self.timeout.start(30000)
+        """No bundled Chromium view any more: the sweep stays disabled."""
+        return
 
     def _ready(self):
         self.ready = True

@@ -67,25 +67,15 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertIsNone(self.window.stack.previous)
         self.assertEqual(sum(self.window.stack.widget(i).isVisible() for i in range(self.window.stack.count())), 1)
 
-    def test_sweep_retains_old_pixels_until_compositor_finishes(self):
-        view = QWidget(self.window)
-        view.page = Mock()
-        bridge = SweepBridge(view)
+    def test_theme_sweep_is_disabled_without_a_bundled_engine(self):
+        # The glass layer now uses the system WebView2, so the Chromium sweep
+        # overlay is gone and appearance changes apply instantly.
         sweep = ThemeTransition(self.window, Path("sweep.html"))
-        with patch("evetech.ui.theme_transition.load_local_view", return_value=(view, bridge)), \
-                patch.object(self.page, "controls_view", self.page), patch.object(sweep, "encode"):
-            self.assertTrue(sweep.start(self.window.mapToGlobal(QPoint(50, 50)), lambda: None))
-            view.page().setBackgroundColor.assert_called_once_with(Qt.GlobalColor.transparent)
-            bridge.ready()
-            bridge.loaded()
-            bridge.loaded()
-            view.page().runJavaScript.assert_called_once_with("window.playScene()")
-            self.assertTrue(sweep.cover.isVisible())
-            self.assertFalse(sweep.cover.pixmap().isNull())
-            bridge.done()
-            self.assertFalse(sweep.active)
-            self.assertTrue(sweep.cover.isHidden())
-            self.assertTrue(view.isHidden())
+        applied = []
+        self.assertFalse(sweep.start(self.window.mapToGlobal(QPoint(50, 50)),
+                                     lambda: applied.append(True)))
+        self.assertFalse(sweep.active)
+        self.assertEqual(applied, [])
 
     def test_active_workspace_only_accepts_live_buttons(self):
         # The WebEngine surface, not the native controller stack, is visible.
