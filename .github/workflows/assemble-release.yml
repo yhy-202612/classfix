@@ -1,0 +1,48 @@
+name: Assemble release ZIP
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to assemble, e.g. v1.9.11
+        required: true
+      base_version:
+        description: Previous release tag providing the full ZIP
+        required: true
+      base_asset:
+        description: Asset id of the previous full ZIP
+        required: true
+      base_sha256:
+        description: Expected sha256 of the previous full ZIP
+        required: true
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.4'
+      - name: Find draft release id
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $id = gh api "repos/${{ github.repository }}/releases/tags/${{ inputs.version }}" --jq '.id'
+          "id=$id" >> $env:GITHUB_OUTPUT
+      - name: Rebuild and verify exact release ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          BASE_ASSET: ${{ inputs.base_asset }}
+          BASE_SHA256: ${{ inputs.base_sha256 }}
+          TAG: ${{ inputs.version }}
+        run: python client/tools/assemble_release.py
+      - name: Upload verified full package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ inputs.version }}".TrimStart('v')
+          gh release upload ${{ inputs.version }} "release-assembly/EveTech-$v-Windows-x64.zip"

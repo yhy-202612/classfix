@@ -102,5 +102,172 @@ class WallpaperTests(unittest.TestCase):
             launch.assert_called_once_with(exe)
 
 
+
+class WallpaperManagerTests(unittest.TestCase):
+    """1.9.11: the module manages several wallpapers and their host apps."""
+
+    def test_dependency_state_reports_install_and_running(self):
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            exe = local / "Lively Wallpaper" / "Lively.exe"
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            with patch.object(wallpaper, "_windows_user_data", return_value=local), \
+                 patch.object(wallpaper, "lively_executable", return_value=exe), \
+                 patch.object(wallpaper, "_process_running", return_value=True), \
+                 patch.object(wallpaper, "_bing_store_installed", return_value=False):
+                state = wallpaper.dependency_state("lively")
+            self.assertEqual((state["installed"], state["running"], state["path"]),
+                             (True, True, exe))
+
+    def test_dependency_state_survives_missing_windows_session(self):
+        with patch.object(wallpaper, "_windows_user_data", side_effect=wallpaper.WallpaperError("no session")), \
+             patch.object(wallpaper, "_bing_store_installed", return_value=False):
+            lively = wallpaper.dependency_state("lively")
+            bing = wallpaper.dependency_state("bing")
+        self.assertFalse(lively["installed"] or lively["running"] or bing["installed"])
+
+    def test_library_lists_only_real_lively_wallpapers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            library = data / "Library" / "wallpapers"
+            good = library / "Aurora"
+            good.mkdir(parents=True)
+            (good / "LivelyInfo.json").write_text(json.dumps({"Title": "极光", "Type": "web"}), encoding="utf-8")
+            (library / "not-a-wallpaper").mkdir()
+            with patch.object(wallpaper, "_lively_host", return_value=(data / "Lively.exe", data)):
+                items = wallpaper.lively_wallpapers()
+        self.assertEqual([(item["name"], item["type"]) for item in items], [("极光", "web")])
+
+    def test_apply_sends_a_library_wallpaper_to_lively(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            folder = data / "Library" / "wallpapers" / "Mine"
+            folder.mkdir(parents=True)
+            (folder / "LivelyInfo.json").write_text("{}", encoding="utf-8")
+            with patch.object(wallpaper, "_lively_host", return_value=(data / "Lively.exe", data)), \
+                 patch.object(wallpaper, "_launch") as launch:
+                self.assertIn("Mine", wallpaper.apply_lively_wallpaper(folder))
+                launch.assert_called_once_with(data / "Lively.exe", "setwp", "--file", folder)
+
+    def test_apply_rejects_folder_without_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(wallpaper, "_lively_host", return_value=(Path(temp) / "Lively.exe", Path(temp))):
+                with self.assertRaises(wallpaper.WallpaperError):
+                    wallpaper.apply_lively_wallpaper(Path(temp) / "empty")
+
+    def test_pause_and_resume_use_play_flag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            calls = []
+            with patch.object(wallpaper, "_lively_host", return_value=(data / "Lively.exe", data)), \
+                 patch.object(wallpaper, "_launch", side_effect=lambda *args: calls.append(args)):
+                self.assertIn("暂停", wallpaper.set_lively_playback(False))
+                self.assertIn("恢复", wallpaper.set_lively_playback(True))
+        self.assertEqual([call[-1] for call in calls], ["false", "true"])
+
+    def test_uninstall_uses_exact_winget_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            winget = local / "Microsoft" / "WindowsApps" / "winget.exe"
+            winget.parent.mkdir(parents=True)
+            winget.touch()
+            with (patch.object(wallpaper, "_windows_user_data", return_value=local),
+                  patch.object(wallpaper.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                  patch.object(wallpaper.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run):
+                self.assertIn("已请求卸载", wallpaper.uninstall_wallpaper_dependency("lively"))
+            self.assertEqual(run.call_args.args[0][:6],
+                             [str(winget), "uninstall", "--id", "rocksdanister.LivelyWallpaper",
+                              "--exact", "--source"])
+
+    def test_uninstall_failure_explains_manual_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            (local / "Microsoft" / "WindowsApps").mkdir(parents=True)
+            (local / "Microsoft" / "WindowsApps" / "winget.exe").touch()
+            with (patch.object(wallpaper, "_windows_user_data", return_value=local),
+                  patch.object(wallpaper.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                  patch.object(wallpaper.subprocess, "run", return_value=SimpleNamespace(returncode=1))):
+                with self.assertRaises(wallpaper.WallpaperError) as raised:
+                    wallpaper.uninstall_wallpaper_dependency("bing")
+        self.assertIn("设置 → 应用", str(raised.exception))
+
+    def test_quit_bing_reports_when_not_running(self):
+        with patch.object(wallpaper, "_process_running", return_value=False):
+            self.assertIn("没有在运行", wallpaper.quit_bing())
+
+
+
+class WallpaperPageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def page(self):
+        from shiboken6 import delete
+        states = {
+            "lively": {"key": "lively", "name": "Lively Wallpaper", "installed": True,
+                       "running": False, "path": None},
+            "bing": {"key": "bing", "name": "Bing 壁纸", "installed": False,
+                     "running": False, "path": None},
+        }
+        with patch.object(wallpaper, "dependency_state", side_effect=lambda key: states[key]), \
+             patch.object(wallpaper, "lively_wallpapers",
+                          return_value=[{"name": "我的壁纸", "path": Path("C:/wallpapers/mine"), "type": "web"}]):
+            page = WallpaperPage({}, lambda values: True)
+        self.addCleanup(delete, page)
+        return page
+
+    def test_page_lists_wallpapers_and_hosts(self):
+        page = self.page()
+        self.assertEqual(page.heading, "壁纸管理")
+        self.assertIn("Lively Wallpaper · 已安装", page.summary.text())
+        self.assertIn("Bing 壁纸 · 未安装", page.summary.text())
+        self.assertEqual(page.wallpaper_list.count(), 3)  # Aurora, Bing, one library item
+        state, install, open_button, uninstall = page.host_rows["lively"]
+        self.assertEqual(state.text(), "已安装")
+        self.assertTrue(install.isHidden())
+        self.assertFalse(uninstall.isHidden())
+        bing_state, bing_install, bing_open, bing_uninstall = page.host_rows["bing"]
+        self.assertEqual(bing_state.text(), "未安装")
+        self.assertFalse(bing_install.isHidden())
+        self.assertFalse(bing_open.isEnabled())
+
+    def test_install_confirmation_installs_and_refreshes(self):
+        page = self.page()
+        with patch("evetech.ui.wallpaper.run_job",
+                   side_effect=lambda job, done, failed: done(job())), \
+             patch("evetech.ui.wallpaper.QMessageBox.question",
+                   return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(wallpaper, "install_wallpaper_dependency") as install, \
+             patch.object(page, "refresh") as refresh:
+            page.install_host("bing")
+        install.assert_called_once_with("bing")
+        refresh.assert_called_once()
+
+    def test_cancelled_install_does_nothing(self):
+        page = self.page()
+        with patch("evetech.ui.wallpaper.run_job") as job, \
+             patch("evetech.ui.wallpaper.QMessageBox.question",
+                   return_value=QMessageBox.StandardButton.No), \
+             patch.object(wallpaper, "install_wallpaper_dependency") as install:
+            page.install_host("lively")
+        job.assert_not_called()
+        install.assert_not_called()
+
+    def test_uninstall_requires_confirmation(self):
+        page = self.page()
+        with patch("evetech.ui.wallpaper.run_job",
+                   side_effect=lambda job, done, failed: done(job())), \
+             patch("evetech.ui.wallpaper.QMessageBox.question",
+                   return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(wallpaper, "uninstall_wallpaper_dependency",
+                          return_value="已请求卸载") as uninstall, \
+             patch.object(page, "refresh"):
+            page.uninstall_host("lively")
+        uninstall.assert_called_once_with("lively")
+
+
 if __name__ == "__main__":
     unittest.main()

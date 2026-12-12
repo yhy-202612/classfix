@@ -34,6 +34,14 @@ _DEPENDENCIES = {
 }
 
 
+def dependency_name(key):
+    return _DEPENDENCIES[key][0]
+
+
+def dependency_site(key):
+    return _DEPENDENCIES[key][2]
+
+
 class WallpaperDependencyMissing(WallpaperError):
     def __init__(self, key):
         self.key = key
@@ -208,3 +216,126 @@ def launch_bing():
         os.startfile("shell:AppsFolder\\" + app_id)
         return "已请求启动微软商店版 Bing 壁纸。"
     raise WallpaperDependencyMissing("bing")
+
+
+def _process_running(name):
+    target = name.casefold()
+    try:
+        return any((process.info.get("name") or "").casefold() == target
+                   for process in psutil.process_iter(["name"]))
+    except (psutil.Error, OSError):
+        return False
+
+
+def bing_executable(local=None):
+    """Official desktop Bing Wallpaper app; the Store edition is started by AppID."""
+    local = local or _windows_user_data()
+    exe = local / "Microsoft" / "BingWallpaperApp" / "BingWallpaperApp.exe"
+    return exe if exe.is_file() else None
+
+
+def dependency_state(key):
+    """What the manager UI needs: installed, running and where it lives."""
+    if key == "lively":
+        try:
+            exe = lively_executable(_windows_user_data())
+        except WallpaperError:
+            return {"key": key, "name": dependency_name(key), "installed": False,
+                    "running": False, "path": None}
+        return {"key": key, "name": dependency_name(key), "installed": bool(exe),
+                "running": _process_running("Lively.exe"), "path": exe}
+    exe = None
+    try:
+        exe = bing_executable()
+    except WallpaperError:
+        pass
+    installed = bool(exe) or _bing_store_installed()
+    return {"key": key, "name": dependency_name(key), "installed": installed,
+            "running": _process_running("BingWallpaperApp.exe"), "path": exe}
+
+
+def _bing_store_installed():
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-AppxPackage -Name Microsoft.BingWallpaper | Select-Object -First 1 -ExpandProperty Name"],
+            capture_output=True, text=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "Microsoft.BingWallpaper"
+
+
+def uninstall_wallpaper_dependency(key):
+    """Remove a wallpaper host only after the UI obtains consent."""
+    name, package_id, website = _DEPENDENCIES[key]
+    local = _windows_user_data()
+    winget = local / "Microsoft" / "WindowsApps" / "winget.exe"
+    if not winget.is_file():
+        raise WallpaperError(f"未找到 WinGet，请在「设置 → 应用」中卸载 {name}，或访问：{website}")
+    try:
+        result = subprocess.run(
+            [str(winget), "uninstall", "--id", package_id, "--exact", "--source", "winget",
+             "--accept-source-agreements"],
+            cwd=winget.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=600, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise WallpaperError(f"等待 {name} 卸载超时。可在「设置 → 应用」中继续卸载。") from error
+    except OSError as error:
+        raise WallpaperError(f"无法启动 WinGet，请在「设置 → 应用」中卸载 {name}。") from error
+    if result.returncode:
+        raise WallpaperError(f"{name} 未卸载（WinGet 返回 {result.returncode}）。"
+                             "商店版可在「设置 → 应用 → 已安装的应用」中卸载。")
+    return f"已请求卸载 {name}。若仍能看到它，可在「设置 → 应用」中确认。"
+
+
+def lively_wallpapers():
+    """Wallpapers already inside the user's Lively library, for the manager list."""
+    try:
+        _exe, data = _lively_host()
+    except (WallpaperDependencyMissing, WallpaperError):
+        return []
+    library = lively_library(data)
+    if not library.is_dir():
+        return []
+    found = []
+    for entry in sorted(library.iterdir(), key=lambda item: item.name.casefold()):
+        if not entry.is_dir():
+            continue
+        info = _read_json(entry / "LivelyInfo.json")
+        if not isinstance(info, dict):
+            continue
+        title = str(info.get("Title") or "").strip() or entry.name
+        kind = str(info.get("Type") or "").strip()
+        found.append({"name": title, "path": entry, "type": kind})
+    return found
+
+
+def apply_lively_wallpaper(path):
+    exe, _data = _lively_host()
+    path = Path(path)
+    if not (path / "LivelyInfo.json").is_file():
+        raise WallpaperError("这个文件夹不是 Lively 壁纸。请选择含 LivelyInfo.json 的文件夹。")
+    _launch(exe, "setwp", "--file", path)
+    return f"已向 Lively 发送应用指令：{path.name}。若桌面没变化，可在 Lively 壁纸库中选择。"
+
+
+def set_lively_playback(playing):
+    exe, _data = _lively_host()
+    _launch(exe, "app", "--play", "true" if playing else "false")
+    return "已恢复动态壁纸。" if playing else "已暂停动态壁纸。"
+
+
+def quit_bing():
+    if not _process_running("BingWallpaperApp.exe"):
+        return "Bing 壁纸没有在运行。"
+    closed = False
+    for process in psutil.process_iter(["name"]):
+        if (process.info.get("name") or "").casefold() == "bingwallpaperapp.exe":
+            try:
+                process.terminate()
+                closed = True
+            except (psutil.Error, OSError):
+                continue
+    return "已请求退出 Bing 壁纸。" if closed else "无法退出 Bing 壁纸，可在任务栏托盘图标上右键退出。"
+
