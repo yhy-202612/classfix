@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout
                                QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton, QSpinBox)
 from shiboken6 import isValid
 
+from .tuner_controls import Equalizer, Fader, Response
 from .widgets import StatusLabel
 from .window import HEADER_ROUTES, MODULES, NAV, Page
 
@@ -127,6 +128,10 @@ class Workspace:
             return {"kind": "rule"}
         if isinstance(w, QProgressBar):
             return {"kind": "progress", "value": w.value(), "max": w.maximum()}
+        if isinstance(w, Response):
+            return {"kind": "response", **w.plot}
+        if isinstance(w, Equalizer):
+            return {"kind": "curve", "bands": [self.control(fader, preview) for fader in w.bands]}
         if w.layout() and not isinstance(w, (QListWidget, QComboBox)):
             block = self.layout(w.layout(), preview)
             if block and w.objectName() == "Panel":
@@ -135,7 +140,9 @@ class Workspace:
                 block["severity"] = w.property("severity")
             return block
         data = {"disabled": not w.isEnabled(), "label": w.accessibleName(), "hint": w.toolTip()}
-        if isinstance(w, QPushButton):
+        if isinstance(w, Fader):
+            data.update(kind="fader", min=w.minimum(), max=w.maximum(), value=w.value(), hz=w.frequency)
+        elif isinstance(w, QPushButton):
             data.update(kind="button", text=w.text(), role=role)
         elif isinstance(w, QCheckBox):
             data.update(kind="switch", text=w.text(), checked=w.isChecked())
@@ -173,7 +180,14 @@ class Workspace:
                 or self.active is not self.window.pages[route][0] or not w.isEnabled()
                 or not w.isVisibleTo(self.active)):
             return False
-        if isinstance(w, QPushButton) and verb == "press":
+        if isinstance(w, Fader) and route == "audio" and verb == "adjust":
+            if len(value) > 4 or not value.removeprefix("-").isdecimal():
+                return False
+            number = int(value)
+            if not w.minimum() <= number <= w.maximum():
+                return False
+            w.setValue(number)
+        elif isinstance(w, QPushButton) and verb == "press":
             w.click()
         elif isinstance(w, QCheckBox) and verb == "switch" and value in ("1", "0"):
             w.setChecked(value == "1")

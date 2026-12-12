@@ -1,0 +1,186 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from evetech import apo
+from evetech.audio import AudioState, Endpoint
+from evetech.equalizer import FREQUENCIES, PRESETS, Profile
+from evetech.ui.device import DevicePage
+from evetech.ui.workspace import Workspace
+
+
+A = "{11111111-2222-3333-4444-555555555555}"
+B = "{22222222-2222-3333-4444-555555555555}"
+SPEECH = Profile(PRESETS["清晰人声"])
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(root) / "config.txt"
+        self.original = b"\xef\xbb\xbfPreamp: -1 dB\r\n# original \xc3\xa9\nInclude: local.txt"
+        self.path.write_bytes(self.original)
+
+    def test_outputs_are_active_render_ids_default_first(self):
+        speakers = Endpoint("{0.0.0.00000000}." + A, "Speakers", "可用")
+        hdmi = Endpoint(B, "HDMI", "可用")
+        state = AudioState([speakers, Endpoint(A, "", "未插入"), Endpoint("invalid", "", "可用"), hdmi], hdmi)
+        with patch.object(apo, "read_audio", return_value=state):
+            self.assertEqual(apo.outputs(), [apo.Output(B, "HDMI", True), apo.Output(A, "Speakers")])
+
+    def test_profile_limits_and_import(self):
+        self.assertEqual(Profile.loads(SPEECH.dumps()), SPEECH)
+        with self.assertRaises(ValueError):
+            SPEECH.filters(A + "\nDevice: all")
+        for data in ({"bands": [0]}, {"bands": [0.01]*12}, {"gain": float("nan")},
+                     {"protect": 1}, {"width": True}, {"balance": -101}, {"bass": "4"},
+                     {"extra": "Include: other.txt"}, {"gain": 1}, {"gain": -999}, {"format": "unknown"}):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                Profile.loads(json.dumps({**json.loads(SPEECH.dumps()), **data}))
+
+    def test_exact_filters_and_headroom(self):
+        p = Profile(PRESETS["音乐"], True, 4, 20)
+        self.assertEqual(p.preamp, -9)
+        self.assertEqual(Profile(gain=5, protect=False).preamp, 5)
+        text = p.filters(A)
+        self.assertTrue(text.startswith(f"Device: {A}\r\n"))
+        self.assertEqual(len(FREQUENCIES), 12)
+        self.assertEqual(text.count("; "), 11)
+        self.assertIn("LSC Fc 120 Hz Gain 4.0 dB", text)
+        self.assertIn("If: outputChannelCount == 2", text)
+        self.assertIn("L=0.800000*L R=1.000000*R", text)
+        self.assertTrue(text.endswith("EndIf:\r\nDevice: all\r\n"))
+        self.assertNotIn("Copy:", Profile().filters(A))
+        self.assertIn("L=0.000000*L R=1.000000*R", Profile(balance=100).filters(A))
+
+    def test_response_before_balance_matches_apo_benchmark(self):
+        self.assertEqual(Profile().response_plot()["values"], [0]*241)
+        self.assertAlmostEqual(SPEECH.response_db(40), -8.67, delta=.05)
+        self.assertEqual(SPEECH.response_db(3000), 0)
+        bass = Profile(bass_on=True, bass=6)
+        self.assertAlmostEqual(bass.response_db(40), -.08, delta=.04)
+        self.assertAlmostEqual(bass.response_db(120), -3, places=4)
+        self.assertAlmostEqual(bass.response_db(3000), -6, places=3)
+        self.assertEqual(Profile(balance=65).response_plot(), Profile().response_plot())
+        self.assertNotIn("width", bass.dumps())
+        with self.assertRaises(ValueError):
+            bass.response_db(0)
+
+    def test_reversible_per_endpoint_even_after_restart(self):
+        state = apo.Config.open(self.path).update(A, SPEECH).update(B, Profile())
+        self.assertEqual(self.path.with_suffix(".evetech.bak").read_bytes(), self.original)
+        state = state.update(A, Profile(bass_on=True))
+        self.assertEqual(state.profiles, apo.Config.open(self.path).profiles)
+        self.assertEqual(state.raw.count(b"EveTech EQ BEGIN"), 2)
+        state = state.update(A, None)
+        self.assertEqual(apo.Config.open(self.path).profiles, {B: Profile()})
+        self.path.write_bytes(self.path.read_bytes() + b"\n# added elsewhere")
+        apo.Config.open(self.path).update(B, None)
+        self.assertEqual(self.path.read_bytes(), self.original + b"\n# added elsewhere")
+
+    def test_external_edits_are_not_overwritten(self):
+        state = apo.Config.open(self.path).update(A, SPEECH)
+        altered = state.raw.replace(b"31 -5.0", b"31 -9.0")
+        self.path.write_bytes(altered)
+        with self.assertRaises(ValueError):
+            state.update(A, Profile())
+        with self.assertRaises(ValueError):
+            apo.Config.open(self.path)
+        self.assertEqual(self.path.read_bytes(), altered)
+
+    def test_failed_replace_never_truncates_config(self):
+        with patch("evetech.apo.os.replace", side_effect=PermissionError), self.assertRaises(PermissionError):
+            apo.Config.open(self.path).update(A, SPEECH)
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertFalse(list(self.path.parent.glob("evetech-*")))
+
+
+class TunerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.txt"
+        self.path.write_bytes(b"# original")
+        self.enterContext(patch.object(apo, "config_file", return_value=self.path))
+        self.enterContext(patch.object(apo, "device_status", return_value="registered"))
+        self.enterContext(patch("evetech.ui.tuner.run_job", side_effect=lambda fn, ok, fail:
+                                ok([apo.Output(A, "Speaker"), apo.Output(B, "Display")])))
+        self.page = DevicePage("声音诊断", "", lambda _: None, (), sound_test=True)
+        self.page.resize(840, 1000)
+        self.page.show()
+        self.addCleanup(self.page.close)
+        self.page.tuner_button.click()
+        self.app.processEvents()
+        self.t = self.page.tuner
+
+    def test_adjust_and_lock_without_writing(self):
+        t = self.t
+        self.assertEqual(t.profile(), SPEECH)
+        f = t.eq.bands[0]
+        QTest.mouseClick(f, Qt.MouseButton.LeftButton, pos=QPoint(10, 36))
+        self.assertEqual(t.profile().bands[0], 12)
+        self.assertEqual(t.preset_box.currentText(), "自定义")
+        t.lock.click()
+        self.assertFalse(f.isEnabled())
+        t.lock.click()
+        t.bass_on.click()
+        t.protect.click()
+        t.gain.setValue(32)
+        t.protect.click()
+        self.assertEqual(t.gain.value(), 0)
+        self.page.render()
+        self.assertIs(self.page.tuner, t)
+        self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def test_confirm_sync_cancel_and_undo(self):
+        t = self.t
+        with patch.object(QMessageBox, "exec", return_value=0):
+            t.apply()
+        self.assertEqual(self.path.read_bytes(), b"# original")
+
+        def confirm(box):
+            box.checkBox().setChecked(True)
+            next(b for b in box.buttons() if b.text() == "确认应用").click()
+
+        with patch.object(QMessageBox, "exec", confirm):
+            t.apply()
+        self.assertEqual(apo.Config.open(self.path).profiles, {A: SPEECH})
+        t.balance.setValue(20)
+        t.balance.setValue(45)
+        self.assertTrue(t.sync.isActive())
+        t._sync()
+        self.assertEqual(apo.Config.open(self.path).profiles[A].balance, 45)
+        t.devices.setCurrentIndex(1)
+        self.assertFalse(t.sync.isActive())
+        t.balance.setValue(99)
+        t.devices.setCurrentIndex(0)
+        self.assertEqual(t.profile().balance, 45)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            t.restore()
+        self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def test_projected_commands_are_bounded_and_lockable(self):
+        class Host:
+            pages = {"audio": (self.page, None)}
+            current_key = "audio"
+
+        bridge = Workspace.__new__(Workspace)
+        bridge.active = self.page
+        bridge.window = Host
+        bridge.changed = lambda: None
+        bridge.targets = {"id": self.t.eq.bands[1]}
+        for value in ("25", "-25", "0.5", "nan", "0\n", "1e4"):
+            self.assertFalse(bridge.perform("audio", "id", "adjust", value))
+        self.assertTrue(bridge.perform("audio", "id", "adjust", "-11"))
+        self.assertEqual(self.t.profile().bands[1], -5.5)
+        self.t.lock.click()
+        self.assertFalse(bridge.perform("audio", "id", "adjust", "0"))
+        self.assertEqual(self.path.read_bytes(), b"# original")
