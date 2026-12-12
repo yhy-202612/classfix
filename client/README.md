@@ -142,6 +142,23 @@ To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGo
 
 安全边界：只接受 HTTPS 下载地址（本机回环地址例外，方便自测）、强制核对 SHA256、压缩包内只允许单层目录、所有路径都做穿越检查；升级只替换程序目录，诊断记录与设置留在 `%LOCALAPPDATA%\EveTech`，不会被覆盖。
 
+## 开发与发布（精简流程）
+
+日常改动用一条命令验证，只跑 20 秒内的门槛，不跑全量测试、不截图、不预先构建：
+
+```powershell
+python tools/ship.py test                                   # 门槛：1～3 秒
+python tools/ship.py test --tests tests/test_wallpaper.py   # 需要时再点跑相关用例
+```
+
+需要交付时用一条命令走完测试、构建、打包、发布：
+
+```powershell
+python tools/ship.py all --previous 1.9.12 --base-dir "$env:LOCALAPPDATA\Programs\EveTech" --notes 说明.md
+```
+
+`ship.py` 各步也可单独运行：`build`（PyInstaller 目录式构建）、`package`（全量包＋增量＋重建清单）、`publish`（提交差异文件 → 草稿 → 上传约 3.5 MB 增量 → GitHub 重建完整包并校验 → 打标签正式发布）。发布只提交与 `main` 有差异的文件；完整包不再从本机上传。
+
 ## 测试
 
 ```powershell
