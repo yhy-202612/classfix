@@ -48,6 +48,7 @@ p, code, .location { color: var(--ev-muted); font-size: 13px; overflow-wrap: any
 .range input[type=range], progress { width:100%; }
 .plain { display: inline-flex; align-items: center; gap: 10px; }
 .plain input { height: 19px; width: 19px; }
+.sheet > .proof { align-self: stretch; }
 .proof {
   overflow: hidden; position: relative; isolation: isolate; min-height: clamp(197px,35vh,330px);
   display: flex; align-items: center; padding: 30px clamp(24px,4vw,52px);

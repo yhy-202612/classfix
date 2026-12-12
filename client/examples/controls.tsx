@@ -174,10 +174,9 @@ function Workspace({host}:{host:Bridge}) {
 
   function render(key:string) {
     switch (key) {
-      case 'appearance': return <>
+      case 'appearance': return <Panel title="外观与数据">
         <Proof theme={s.theme} themes={s.themes} select={pick}/>
-        <section className="sheet appearance">
-          <div className="line options">
+        <div className="line options">
             <GlassSelect label="主题" className="flex-1 min-w-0" options={s.themes} value={s.theme}
                          onValueChange={v=>v && pick(v)}/>
             <GlassSelect label="控件样式" className="flex-1 min-w-0" options={materials} value={s.material}
@@ -186,12 +185,11 @@ function Workspace({host}:{host:Bridge}) {
               const rect=document.querySelector('[data-apply-appearance]')!.getBoundingClientRect()
               host.applyAppearance(s.theme,s.material,Math.round(rect.left+rect.width/2),Math.round(rect.top+rect.height/2),done)
             },()=>forget('theme','material'),{appearance:true})}
-          </div>
-        </section>
+        </div>
         <div className="location"><span>诊断记录位置</span><code>{s.location}</code></div>
-      </>
+      </Panel>
       case 'monitor': return <>
-        <Panel title="课堂监视">
+        <Panel title="后台监视">
           <Toggle label="监视 PowerPoint" color={accent} value={s.monitor} change={v=>host.setMonitoring(v)}/>
           <Notice text={s.eventLog}/>
           <div className="line wrap">
