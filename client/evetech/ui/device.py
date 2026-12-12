@@ -96,6 +96,7 @@ class DevicePage(Page):
             dialog.deleteLater()
 
     def render(self):
+        self.content_changed.emit()
         clear(self.body)
         card, content = panel()
         if self.latest:

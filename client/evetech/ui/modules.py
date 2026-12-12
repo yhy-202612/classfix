@@ -24,6 +24,7 @@ class ModulesPage(Page):
             tile, content = panel(16, 7)
             row = horizontal(10)
             glyph = label("", wrap=False)
+            glyph.setProperty("glyph", key)
             glyph.setPixmap(icon(key, size=22).pixmap(QSize(22, 22)))
             row.addWidget(glyph)
             row.addWidget(label(title, "strong", wrap=False), 1)

@@ -82,6 +82,7 @@ class VideoPage(Page):
         self.render()
 
     def render(self):
+        self.content_changed.emit()
         clear(self.body)
         if self.stage:
             progress = QProgressBar()

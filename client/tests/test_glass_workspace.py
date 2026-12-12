@@ -15,6 +15,7 @@ from evetech.storage import Store
 from evetech.ui.glass import glass_enabled
 from evetech.ui.theme_transition import SweepBridge, ThemeTransition
 from evetech.ui.web_controls import SettingsBridge
+from evetech.ui.workspace import Workspace
 
 
 class GlassWorkspaceTest(unittest.TestCase):
@@ -42,12 +43,12 @@ class GlassWorkspaceTest(unittest.TestCase):
         p.model.setText("draft-model")
         for section in ("updates", "monitor", "appearance", "ai"):
             p.open_section(section)
-        self.assertFalse(p.sections.previous.isHidden())
+        self.assertTrue(p.sections.previous.isVisible())
         QTest.qWait(450)
         self.assertIs(p.sections.currentWidget(), p.section_widgets["ai"])
         self.assertEqual(p.model.text(), "draft-model")
         self.assertTrue(p.buttons["ai"].isChecked())
-        self.assertTrue(p.sections.previous.isHidden())
+        self.assertIsNone(p.sections.previous)
         self.assertEqual(self.window.pages["settings"][1].verticalScrollBar().value(), 0)
 
     def test_swapping_routes_during_slide_and_resize_resets_the_offset(self):
@@ -57,8 +58,8 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.window.resize(1040, 690)
         self.app.processEvents()
         self.assertEqual(self.window.stack.currentWidget().pos(), QPoint(0, 0))
-        self.assertTrue(self.window.stack.previous.isHidden())
-        self.assertTrue(self.window.stack.previous.pixmap().isNull())
+        self.assertIsNone(self.window.stack.previous)
+        self.assertEqual(sum(self.window.stack.widget(i).isVisible() for i in range(self.window.stack.count())), 1)
 
     def test_sweep_retains_old_pixels_until_compositor_finishes(self):
         view = QWidget(self.window)
@@ -79,6 +80,57 @@ class GlassWorkspaceTest(unittest.TestCase):
             self.assertFalse(sweep.active)
             self.assertTrue(sweep.cover.isHidden())
             self.assertTrue(view.isHidden())
+
+    def test_active_workspace_only_accepts_live_buttons(self):
+        # The WebEngine surface, not the native controller stack, is visible.
+        self.window.surfaces.widget(0).hide()
+        view = Workspace(self.window, lambda *_: None)
+        self.window.navigate("aid")
+        state = view.snapshot()
+        self.assertEqual([item["value"] for item in state["header"]],
+                         ["settings", "modules", "home", "history"])
+        enter = next(iter(view.targets))
+        self.assertFalse(view.perform("settings", enter, "press", ""))
+        self.assertTrue(view.perform("aid", enter, "press", ""))
+        self.assertFalse(view.perform("aid", enter, "press", ""))
+        self.assertEqual(self.window.current_key, "video")
+        self.assertEqual(view.snapshot()["page"]["stage"], 1)
+        expired = next(iter(view.targets))
+        self.window.pages["video"][0].set_stage(0)
+        self.assertFalse(view.perform("video", expired, "press", ""))
+        view.snapshot()
+        video = self.window.pages["video"][0]
+        combo = video.video_mode._workspace_key
+        self.assertFalse(view.perform("video", combo, "select", "-1"))
+        self.assertTrue(view.perform("video", combo, "select", "1"))
+        self.assertEqual(video.video_mode.currentIndex(), 1)
+
+    def test_workspace_registry_excludes_secrets_and_hidden_actions(self):
+        view = Workspace(self.window, lambda *_: None)
+        self.page.secret.setText("never-send-this-secret")
+        account = self.window.navigate("account")
+        view.snapshot()
+        code = account.code._workspace_key
+        self.assertTrue(view.perform("account", code, "input", "test-one-time-code"))
+        self.assertNotIn("test-one-time-code", repr(view.snapshot()))
+        self.assertNotIn("never-send-this-secret", repr(view.snapshot()))
+        account.sign_in.hide()
+        self.assertFalse(view.perform("account", code, "input", "new-code"))
+        self.window.navigate("history")
+        history = view.snapshot()
+        self.assertEqual(account.code.text(), "")
+        self.assertEqual(history["route"], "history")
+        disabled = self.window.pages["history"][0].open
+        self.assertFalse(view.perform("history", disabled._workspace_key, "press", ""))
+
+    def test_workspace_saves_shortcuts_via_the_module_controller(self):
+        view = Workspace(self.window, lambda *_: None)
+        modules = self.window.navigate("modules")
+        view.snapshot()
+        self.assertTrue(view.perform("modules", modules.checks["video"]._workspace_key, "switch", "0"))
+        self.assertTrue(modules.save())
+        self.assertNotIn("video", [item["value"] for item in view.snapshot()["rail"]])
+        self.assertNotIn("video", self.store.settings()["rail_modules"].split(","))
 
     def test_classic_same_palette_and_back(self):
         p = self.page

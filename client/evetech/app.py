@@ -684,7 +684,9 @@ def main():
         lambda message: QMessageBox.warning(window, "截图问 AI", message),
     )
     desktop_goose.circle_requested.connect(lambda: screenshot.start(english=True))
-    window.bar_extra.insertWidget(0, button("截图问 AI", screenshot.start))
+    window.capture_button = button("截图问 AI", screenshot.start)
+    window.bar_extra.insertWidget(0, window.capture_button)
+    window.sync_workspace()
 
     def quit_application():
         window.allow_exit = True

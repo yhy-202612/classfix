@@ -10,6 +10,7 @@ from .. import VERSION, wallpaper
 from ..desktop_goose import GOOSE_MOTION
 from ..goose_install import GOOSE_PAGE
 from .theme import THEMES
+from .workspace import Workspace
 
 try:
     from PySide6.QtWebChannel import QWebChannel
@@ -32,6 +33,7 @@ class SettingsBridge(QObject):
 
     @Slot()
     def ready(self):
+        self.last_payload = None
         self.available.emit()
 
     @Slot(str)
@@ -67,6 +69,8 @@ class SettingsBridge(QObject):
         self.wall = w = p.window().pages["wallpaper"][0]
         self.changed = QTimer(self, interval=16, singleShot=True)
         self.changed.timeout.connect(self.publish)
+        self.workspace = Workspace(p.window(), self.schedule)
+        self.last_payload = None
         for item in (p.event_log_status, p.update_status, p.ai_status, p.ollama_status, p.detected,
                      g.goose_status, g.goose_availability, g.goose_motion_status, w.wallpaper_status):
             item.textChanged.connect(self.schedule)
@@ -83,12 +87,12 @@ class SettingsBridge(QObject):
         # The native module's own availability timer only runs when it is on screen.
         self.rescan = QTimer(self, interval=2000)
         self.rescan.timeout.connect(g.refresh_goose_availability)
-        p.installEventFilter(self)
+        self.parent().installEventFilter(self)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.EnabledChange:
             self.schedule()
-        elif watched is self.page:
+        elif watched is self.parent():
             if event.type() == QEvent.Type.Hide:
                 self.rescan.stop()
             elif event.type() == QEvent.Type.Show:
@@ -106,7 +110,7 @@ class SettingsBridge(QObject):
         if not p.using_web():
             return
         g, w = self.goose, self.wall
-        if p.active_section == "goose" and p.isVisible():
+        if p.active_section == "goose" and p.window().current_key == "settings" and self.parent().isVisible():
             if not self.rescan.isActive():
                 self.rescan.start()
                 g.refresh_goose_availability()
@@ -116,6 +120,7 @@ class SettingsBridge(QObject):
         color = p.app.palette().window().color()
         theme = p.values.get("theme", "light")
         payload = json.dumps({
+            "workspace": self.workspace.snapshot(),
             "section": p.active_section, "location": p.location, "version": VERSION,
             "theme": p.theme.currentData(), "material": p.material.currentData(),
             "themes": [{"value": key, "label": name, "colors": colors}
@@ -151,7 +156,26 @@ class SettingsBridge(QObject):
         })
         # The isolated, bundled document subscribes before ready(). JSON is the only
         # expression inserted, including user-entered paths and provider labels.
-        self.parent().page().runJavaScript("window.renderSettings?.(" + payload + ")")
+        if payload != self.last_payload:
+            self.last_payload = payload
+            self.parent().page().runJavaScript("window.renderSettings?.(" + payload + ")")
+
+    @Slot(str)
+    def navigate(self, route):
+        window = self.page.window()
+        if self.page.using_web() and route in window.pages:
+            window.navigate(route)
+            self.publish()
+
+    @Slot()
+    def capture(self):
+        button = self.page.window().capture_button
+        if self.page.using_web() and button is not None and button.isEnabled():
+            QTimer.singleShot(0, button.click)
+
+    @Slot(str, str, str, str, result=bool)
+    def interact(self, route, key, verb, value):
+        return self.page.using_web() and self.workspace.perform(route, key, verb, value)
 
     @Slot(str)
     def painted(self, theme):

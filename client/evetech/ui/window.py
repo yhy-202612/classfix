@@ -1,7 +1,7 @@
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QScrollArea, QScroller,
-    QVBoxLayout, QWidget,
+    QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .glass import GlassNavigation, SlidingStack
@@ -56,8 +56,12 @@ def enable_touch_scroll(area):
 
 
 class Page(QWidget):
+    content_changed = Signal()
+
     def __init__(self, title, description):
         super().__init__()
+        self.heading = title
+        self.description = description
         self.setObjectName("Page")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
@@ -85,7 +89,12 @@ class MainWindow(QMainWindow):
         self.allow_exit = False
         root = QWidget()
         root.setObjectName("Root")
-        self.setCentralWidget(root)
+        # The glass workbench is a single persistent document. The native pages
+        # remain the controllers and a complete fallback for classic mode.
+        self.surfaces = QStackedWidget()
+        self.surfaces.addWidget(root)
+        self.setCentralWidget(self.surfaces)
+        self.capture_button = None
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -175,10 +184,17 @@ class MainWindow(QMainWindow):
         if self.current_key in self.rail_buttons and self.current_key not in chosen and "modules" in self.pages:
             self.navigate("modules")
         self.rail_lens.select(self.rail_buttons.get(self.current_key) if self.current_key in chosen else None)
+        self.sync_workspace()
         return list(chosen)
 
     def rail_quick_modules(self):
         return list(self.rail_modules)
+
+    def sync_workspace(self):
+        if "settings" in self.pages:
+            preferences = self.pages["settings"][0]
+            if preferences.using_web():
+                preferences.controls_bridge.schedule()
 
     def navigate(self, key):
         page, viewport = self.pages[key]
@@ -198,6 +214,7 @@ class MainWindow(QMainWindow):
         self.rail_lens.select(self.rail_buttons.get(key) if key in self.rail_modules else None)
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
+        self.sync_workspace()
         return page
 
     def closeEvent(self, event):
@@ -247,6 +264,7 @@ class HomePage(Page):
             card, box = panel(14)
             row = horizontal()
             glyph = label("")
+            glyph.setProperty("glyph", route)
             glyph.setPixmap(icon(route, size=21).pixmap(QSize(21, 21)))
             row.addWidget(glyph)
             lines = QVBoxLayout()

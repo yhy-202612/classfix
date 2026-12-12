@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { GlassActionButton, GlassTabs, GlassButton } from '@/components/liquid-glass'
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
@@ -9,8 +9,12 @@ import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { GlassSearch } from '@/components/liquid-glass/glass-search'
 import { GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger } from '@/components/liquid-glass/glass-dropdown-menu'
 import { createToaster, GlassToaster } from '@/components/liquid-glass/glass-toast'
+import {setGlassTempo} from '@/components/liquid-glass/engine'
 import './src/styles.css'
 import './controls.css'
+import { Slide, Workbench, type Shell, type Commands } from './workbench'
+
+setGlassTempo('quick')
 
 const sections = [
   { value: 'appearance', label: '外观', keywords: ['主题', '配色', '经典', '玻璃'] },
@@ -29,6 +33,7 @@ type Option = {value:string, label:string}
 type Palette = Record<string,string>
 type Motion = {value:number, min:number, max:number, step:number, title:string, suffix:string}
 type State = {
+  workspace:Shell,
   section:string, version:string, location:string, theme:string, material:string, dark:boolean, palette:Palette,
   themes:(Option & {colors:Palette})[], monitor:boolean, etw:boolean, memory:boolean, threshold:number,
   startup:boolean, eventLog:string, path:string, detected:string, provider:string, url:string, model:string,
@@ -40,7 +45,7 @@ type State = {
   wallpaperBusy:boolean, wallpaperStatus:string, bing:boolean,
 }
 type Result = (ok:boolean) => void
-type Bridge = {
+type Bridge = Commands & {
   ready:()=>void, painted:(theme:string)=>void, prepareSweep:()=>void, openSection:(section:string)=>void
   openExamples:()=>void, checkUpdates:()=>void, setMonitoring:(on:boolean)=>void
   action:(name:string, done:Result)=>void
@@ -117,48 +122,6 @@ function Proof({theme, themes, select}:{theme:string, themes:State['themes'], se
   </div>
 }
 
-// Retain only the departing and incoming views. A new navigation can interrupt either one.
-function Deck({active, render, go}:{active:string, render:(key:string)=>ReactNode, go:(key:string)=>void}) {
-  const [pages,setPages] = useState([active])
-  const scroll = useRef<Record<string,number>>({})
-  const deck = useRef<HTMLDivElement>(null)
-  const start = useRef<{x:number,y:number}|null>(null)
-  if (pages.at(-1) !== active) setPages([pages.at(-1)!, active])
-  useLayoutEffect(()=>{
-    const root = deck.current!
-    const next = root.lastElementChild as HTMLElement
-    next.scrollTop = scroll.current[active] || 0
-    if (pages.length < 2) return
-    const prev = root.firstElementChild as HTMLElement
-    const sign = keys.indexOf(active) > keys.indexOf(pages[0]) ? 1 : -1
-    const timing = {duration:matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 370,
-                    easing:'cubic-bezier(.22,.78,.2,1)',fill:'both' as const}
-    const out = prev.animate([{transform:getComputedStyle(prev).transform},{transform:`translate3d(${-100*sign}%,0,0)`}],timing)
-    const enter = next.animate([{transform:`translate3d(${100*sign}%,0,0)`},{transform:'translate3d(0,0,0)'}],timing)
-    enter.onfinish = ()=>{ setPages([active]); enter.cancel(); out.cancel() }
-    return ()=>{ enter.onfinish = null; out.cancel(); enter.cancel() }
-  },[active])
-  return <div ref={deck} className="deck" onTouchStart={e=>{
-    const t = e.touches[0]
-    start.current = e.touches.length===1 && !(e.target as Element).closest('input,button,select,[role=slider],.range,[data-glass-host]') ?
-      {x:t.clientX,y:t.clientY}:null
-  }} onTouchCancel={()=>{start.current=null}} onTouchEnd={e=>{
-    const from=start.current
-    start.current=null
-    if (!from) return
-    const t=e.changedTouches[0], dx=t.clientX-from.x, dy=t.clientY-from.y
-    if(Math.abs(dx)>65 && Math.abs(dx)>Math.abs(dy)*1.8){
-      const dest=keys[keys.indexOf(active)-Math.sign(dx)]
-      if(dest) go(dest)
-    }
-  }}>
-    {pages.map(key=><div key={key} className="pane" data-section={key} inert={key!==active}
-      onScroll={e=>{scroll.current[key]=e.currentTarget.scrollTop}}>
-      <div className="page-body">{render(key)}</div>
-    </div>)}
-  </div>
-}
-
 function Workspace({host}:{host:Bridge}) {
   const [source,setSource] = useState<State>()
   const [changes,edit] = useState<Partial<State>>({})
@@ -214,7 +177,7 @@ function Workspace({host}:{host:Bridge}) {
       case 'appearance': return <>
         <Proof theme={s.theme} themes={s.themes} select={pick}/>
         <section className="sheet appearance">
-          <div className="line options" onPointerDownCapture={()=>host.prepareSweep()}>
+          <div className="line options">
             <GlassSelect label="主题" className="flex-1 min-w-0" options={s.themes} value={s.theme}
                          onValueChange={v=>v && pick(v)}/>
             <GlassSelect label="控件样式" className="flex-1 min-w-0" options={materials} value={s.material}
@@ -334,7 +297,7 @@ function Workspace({host}:{host:Bridge}) {
       </Panel>
     }
   }
-  return <main>
+  return <><Workbench shell={s.workspace} host={host} color={accent} webgl={webgl}><main>
     <header>
       <div className="line titlebar"><h1>设置</h1>
         <GlassSearch label="搜索设置" placeholder="搜索设置" layers={searchLayers} limit={4}
@@ -347,11 +310,12 @@ function Workspace({host}:{host:Bridge}) {
           </GlassDropdownMenuContent>
         </GlassDropdownMenu>
       </div>
-      <GlassTabs aria-label="设置分区" className="tabs" size="lg" value={s.section} options={sections} onValueChange={go}/>
+      <div style={{'--index':keys.indexOf(s.section),'--count':keys.length} as CSSProperties}>
+        <GlassTabs aria-label="设置分区" className="tabs" size="lg" value={s.section} options={sections} onValueChange={go}/>
+      </div>
     </header>
-    <Deck active={s.section} render={render} go={go}/>
-    <GlassToaster toaster={toast} title="设置通知"/>
-  </main>
+    <Slide id={s.section} sequence={keys} inner go={go}><div className="page-body">{render(s.section)}</div></Slide>
+  </main></Workbench><GlassToaster toaster={toast} title="设置通知"/></>
 }
 
 const app = window as QtWindow

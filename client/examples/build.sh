@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 curl -fsSL "https://codeload.github.com/bilalgursen/liquid-glass/tar.gz/$revision" |
   tar xz -C "$work" --strip-components=1
-cp "$root"/gallery.{tsx,css} "$root"/controls.{tsx,css} "$root"/sweep.ts "$root"/vite.config.mjs "$root"/package.json "$work/"
+cp "$root"/gallery.{tsx,css} "$root"/controls.{tsx,css} "$root"/workbench.{tsx,css} "$root"/sweep.ts "$root"/vite.config.mjs "$root"/package.json "$work/"
 cp "$root/index.template.html" "$work/index.html"
 if [ -f "$root/package-lock.json" ]; then cp "$root/package-lock.json" "$work/"; fi
 cd "$work"

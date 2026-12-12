@@ -89,6 +89,7 @@ class PptTrackPage(Page):
         self.refresh()
 
     def refresh(self):
+        self.content_changed.emit()
         self.track_switch.blockSignals(True)
         self.track_switch.setChecked(self.enabled)
         self.track_switch.blockSignals(False)

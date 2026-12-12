@@ -1,4 +1,4 @@
-# EveTech 1.9.8
+# EveTech 1.9.9
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -186,6 +186,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.9
+
+- 液态玻璃模式的主窗口改为单个本地 Web 页面，顶部四个主入口、侧栏和六个设置分区共用原版 GlassTabs。诊断、记录、账号和模块操作仍由 Python 执行。
+- 切页取消同步截图。前后页面在同一条轨道上移动，移除旧页面前保持动画结束位置。快速连点时以最后选择的页面为准。
+- 保留全窗主题扩散、经典模式、原生文件选择与系统确认窗口。没有 WebGL 的设备也可使用滑动选中效果。
 
 ### 1.9.8
 

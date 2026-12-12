@@ -1,0 +1,170 @@
+"""Project the current page's public controls into the bundled glass UI.
+
+The capability table is rebuilt from the active body. Neither arbitrary Qt
+objects, callables, URLs, file paths from list data nor dialog children can be
+requested by the web client.
+"""
+
+from itertools import count
+from weakref import WeakSet
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout,
+                               QLabel, QListWidget, QProgressBar, QPushButton)
+from shiboken6 import isValid
+
+from .widgets import StatusLabel
+from .window import HEADER_ROUTES, MODULES, NAV, Page
+
+
+class Workspace:
+    def __init__(self, window, changed):
+        self.window = window
+        self.changed = changed
+        self.serial = count(1)
+        self.bound = WeakSet()
+        self.targets = {}
+        self.active = None
+        for page, _ in window.pages.values():
+            if isinstance(page, Page):
+                page.content_changed.connect(lambda current=page: self.invalidated(current))
+        bar = window.account_bar
+        for item in (bar.primary, bar.secondary):
+            item.textChanged.connect(changed)
+        window.pages["account"][0].cooldown.timeout.connect(changed)
+
+    def invalidated(self, page):
+        # Rebuilt panels must reject queued commands for the removed buttons.
+        if self.active is page:
+            self.targets.clear()
+            self.changed()
+
+    def snapshot(self):
+        window = self.window
+        key = window.current_key
+        bar = window.account_bar
+        if self.active is window.pages["account"][0] and key != "account":
+            self.active.code.clear()
+            self.active.phone.clear()
+        self.targets.clear()
+        self.active = page = window.pages[key][0]
+        state = {
+            "route": key,
+            "header": [{"value": k, "label": name} for k, name in NAV if k in HEADER_ROUTES],
+            "rail": [{"value": k, "label": name} for k, name, _ in MODULES if k in window.rail_modules],
+            "account": [bar.primary.text(), bar.secondary.text(), bar.action.text()],
+            "capture": window.capture_button is not None and window.capture_button.isEnabled(),
+        }
+        if key not in ("settings", "goose", "wallpaper") and isinstance(page, Page):
+            state["page"] = {"title": page.heading, "detail": page.description,
+                             "body": self.layout(page.body), "stage": getattr(page, "stage", 0)}
+        return state
+
+    def bind(self, widget):
+        # Stable across status updates, distinct across page/controller rebuilds.
+        if not hasattr(widget, "_workspace_key"):
+            widget._workspace_key = str(next(self.serial))
+        key = widget._workspace_key
+        self.targets[key] = widget
+        return key
+
+    def layout(self, layout):
+        children = []
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item.layout() is not None:
+                node = self.layout(item.layout())
+            elif item.widget() is not None and not item.widget().isHidden():
+                node = self.control(item.widget())
+            else:
+                continue
+            if node:
+                if isinstance(layout, QHBoxLayout) and layout.stretch(i):
+                    node["grow"] = True
+                children.append(node)
+        if not children:
+            return None
+        kind = "grid" if isinstance(layout, QGridLayout) else "row" if isinstance(layout, QHBoxLayout) else "column"
+        return {"kind": kind, "children": children}
+
+    def control(self, widget):
+        w = widget
+        role = w.property("role") or ""
+        if isinstance(w, QLabel):
+            if isinstance(w, StatusLabel) and w not in self.bound:
+                w.textChanged.connect(self.changed)
+                self.bound.add(w)
+            if w.property("glyph"):
+                return {"kind": "icon", "name": w.property("glyph")}
+            if not w.text():
+                return None
+            return {"kind": "text", "role": role, "text": w.text(), "status": w.property("status")}
+        if w.objectName() == "Rule":
+            return {"kind": "rule"}
+        if isinstance(w, QProgressBar):
+            return {"kind": "progress", "value": w.value(), "max": w.maximum()}
+        if w.layout() and not isinstance(w, (QListWidget, QComboBox)):
+            block = self.layout(w.layout())
+            if block and w.objectName() == "Panel":
+                block["kind"] = "panel"
+            if block and w.property("severity"):
+                block["severity"] = w.property("severity")
+            return block
+        data = {"disabled": not w.isEnabled(), "label": w.accessibleName(), "hint": w.toolTip()}
+        if isinstance(w, QPushButton):
+            data.update(kind="button", text=w.text(), role=role)
+        elif isinstance(w, QCheckBox):
+            data.update(kind="switch", text=w.text(), checked=w.isChecked())
+        elif isinstance(w, QComboBox):
+            data.update(kind="select", choices=[w.itemText(i) for i in range(w.count())],
+                        value=w.currentIndex())
+        elif isinstance(w, QListWidget):
+            data.update(kind="list", value=w.currentRow(),
+                        choices=[{"text": w.item(i).text(),
+                                  "disabled": not bool(w.item(i).flags() & Qt.ItemFlag.ItemIsEnabled)}
+                                 for i in range(w.count())])
+        elif self.active is self.window.pages["account"][0] and w in (self.active.phone, self.active.code):
+            # Sign-in fields are write-only across the bridge, including the one-time code.
+            data.update(kind="field", name="phone" if w is self.active.phone else "code",
+                        label=w.placeholderText())
+        else:
+            return None
+        return dict(data, id=self.bind(w))
+
+    def perform(self, route, key, verb, value):
+        w = self.targets.get(key)
+        if (w is None or not isValid(w) or self.window.current_key != route
+                or self.active is not self.window.pages[route][0] or not w.isEnabled()
+                or not w.isVisibleTo(self.active)):
+            return False
+        if isinstance(w, QPushButton) and verb == "press":
+            w.click()
+        elif isinstance(w, QCheckBox) and verb == "switch" and value in ("1", "0"):
+            w.setChecked(value == "1")
+        elif isinstance(w, (QListWidget, QComboBox)) and value.isdecimal() and len(value) < 8:
+            index = int(value)
+            if index >= w.count():
+                return False
+            if isinstance(w, QComboBox) and verb == "select":
+                w.setCurrentIndex(index)
+            elif isinstance(w, QListWidget) and verb in ("select", "open"):
+                item = w.item(index)
+                if not item.flags() & Qt.ItemFlag.ItemIsEnabled:
+                    return False
+                w.setCurrentRow(index)
+                if verb == "open":
+                    if route == "history":
+                        w.itemActivated.emit(item)
+                    else:
+                        w.itemDoubleClicked.emit(item)
+            else:
+                return False
+        elif route == "account" and verb == "input" and w in (self.active.phone, self.active.code):
+            if len(value) > 32:
+                return False
+            w.setText(value)
+            return True
+        else:
+            return False
+        self.changed()
+        return True

@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, QVariantAnimation
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QFrame, QLabel, QPushButton, QStackedWidget, QStyle, QStyleOptionButton, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QFrame, QPushButton, QStackedWidget, QStyle, QStyleOptionButton, QWidget
 
 
 def glass_enabled():
@@ -183,9 +183,7 @@ class SlidingStack(QStackedWidget):
 
     def __init__(self):
         super().__init__()
-        self.previous = QLabel(self)
-        self.previous.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.previous.hide()
+        self.previous = None
         self.slide = QVariantAnimation(self, duration=330)
         self.slide.setStartValue(0.)
         self.slide.setEndValue(1.)
@@ -202,29 +200,33 @@ class SlidingStack(QStackedWidget):
             self._settle()
             self.setCurrentWidget(target)
             return
-        # On a second click, continue from the composite the user actually sees.
-        frame = self.grab()
         self._settle()
         self.direction = direction
-        self.previous.setPixmap(frame)
-        self.previous.setGeometry(self.rect())
         self.setCurrentWidget(target)
-        self.previous.show()
-        self.previous.raise_()
+        # Native fallback only. Slide the two live viewports, never grab a
+        # composited window (which would block the UI thread on a GPU readback).
+        self.previous = current
+        current.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        current.show()
+        target.raise_()
         self._position(0.)
         self.slide.start()
 
     def _position(self, progress):
         offset = round((1 - progress) * self.width()) * self.direction
         self.currentWidget().move(offset, 0)
-        self.previous.move(offset - self.direction * self.width(), 0)
+        if self.previous is not None:
+            self.previous.move(offset - self.direction * self.width(), 0)
 
     def _settle(self):
         self.slide.stop()
         if self.currentWidget():
             self.currentWidget().move(0, 0)
-        self.previous.hide()
-        self.previous.clear()
+        if self.previous is not None:
+            old, self.previous = self.previous, None
+            old.hide()
+            old.move(0, 0)
+            old.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
 
     def resizeEvent(self, event):
         self._settle()

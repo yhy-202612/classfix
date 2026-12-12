@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
@@ -38,12 +38,10 @@ class SettingsPage(QWidget):
         super().__init__()
         self.setObjectName("Page")
         self.location = str(location)
-        self.shell = QStackedWidget()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(self.shell)
         native = QWidget()
-        self.shell.addWidget(native)
+        outer.addWidget(native)
         layout = QVBoxLayout(native)
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(14)
@@ -238,12 +236,15 @@ class SettingsPage(QWidget):
         self.refresh_on_open()
 
     def start_controls(self):
+        surfaces = getattr(self.window(), "surfaces", None)
+        if surfaces is None:
+            return
         if self.controls_view is None and self.values.get("ui_material") != "classic":
             self.controls_view, self.controls_bridge = load_settings_controls(
-                self.shell, install_root() / "examples" / "controls.html", self,
+                surfaces, install_root() / "examples" / "controls.html", self,
             )
             if self.controls_view is not None:
-                self.shell.addWidget(self.controls_view)
+                surfaces.addWidget(self.controls_view)
                 bridge = self.controls_bridge
                 bridge.available.connect(self.controls_available)
                 bridge.section_requested.connect(self.open_section)
@@ -268,12 +269,13 @@ class SettingsPage(QWidget):
     def sync_controls(self):
         if self.using_web():
             self.controls_view.page().setBackgroundColor(self.app.palette().window().color())
-            self.shell.setCurrentWidget(self.controls_view)
             self.controls_bridge.publish()
+            self.window().surfaces.setCurrentWidget(self.controls_view)
         else:
             if self.controls_bridge is not None and hasattr(self.controls_bridge, "rescan"):
                 self.controls_bridge.rescan.stop()
-            self.shell.setCurrentIndex(0)
+            if self.controls_view is not None:
+                self.window().surfaces.setCurrentIndex(0)
             self.show_native(self.active_section if self.active_section in self.section_widgets else "appearance")
 
     def show_native(self, key):
