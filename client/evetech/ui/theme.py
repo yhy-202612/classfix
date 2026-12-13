@@ -1,6 +1,19 @@
-from PySide6.QtGui import QColor, QPalette
+from functools import lru_cache
+
+from PySide6.QtGui import QColor, QFontDatabase, QPalette
 
 FONT = "'Segoe UI', 'Microsoft YaHei UI'"
+
+@lru_cache(maxsize=1)
+def classic_font():
+    # Use one installed UI face for CJK, Latin and numbers, including painted controls.
+    families = set(QFontDatabase.families())
+    for face in ("Microsoft YaHei UI", "微软雅黑 UI", "Microsoft YaHei", "微软雅黑",
+                 "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "PingFang SC"):
+        if face in families:
+            return f"'{face}'"
+    return FONT
+
 
 BASE = """
 * {{ font-family: {font}; font-size: 14px; }}
@@ -97,22 +110,23 @@ THEMES = {
 
 CLASSIC = """
 QWidget#Rail {{ background: {panel}; border-right: 1px solid {line}; }}
-QLabel[role="railLabel"] {{ font-weight: 650; font-size: 13px; }}
+QLabel[role="railLabel"] {{ font-weight: 600; font-size: 13px; }}
 QLabel[role="brand"] {{ font-size: 22px; font-weight: 700; }}
 QLabel[role="small"] {{ font-size: 13px; }}
 QLabel#RailVersion {{ font-size: 12px; }}
-QLabel[role="title"] {{ font-size: 28px; font-weight: 650; }}
-QLabel[role="heading"] {{ font-size: 18px; font-weight: 650; }}
+QLabel[role="title"] {{ font-size: 28px; font-weight: 600; }}
+QLabel[role="heading"] {{ font-size: 18px; font-weight: 600; }}
 QFrame#Panel {{ background: {panel}; border: 1px solid {line}; border-radius: 16px; }}
 QFrame#SegmentBar {{ background: {rail}; border: 1px solid {line}; border-radius: 13px; }}
-QPushButton {{ min-height: 22px; padding: 8px 14px; border-radius: 10px; }}
+QLabel[role="strong"] {{ font-weight: 600; }}
+QPushButton {{ font-weight: 400; min-height: 22px; padding: 8px 14px; border-radius: 10px; }}
 QPushButton:pressed {{ background: {selected}; }}
 QPushButton[role="primary"]:enabled {{ padding: 8px 17px; font-weight: 600; }}
 QPushButton[role="primary"]:pressed {{ background: {solid}; }}
 QPushButton[role="nav"] {{ padding: 11px 13px; border-radius: 10px; }}
-QPushButton[role="nav"]:checked {{ background: {selected}; color: {ink}; border-color: {line}; }}
-QPushButton[role="segment"] {{ border-radius: 9px; padding: 6px 12px; color: {nav}; font-weight: 550; }}
-QPushButton[role="segment"]:checked {{ background: {panel}; color: {ink}; border-color: {line}; font-weight: 650; }}
+QPushButton[role="nav"]:checked {{ font-weight: 600; background: {selected}; color: {ink}; border-color: {line}; }}
+QPushButton[role="segment"] {{ border-radius: 9px; padding: 6px 12px; color: {nav}; font-weight: 400; }}
+QPushButton[role="segment"]:checked {{ background: {panel}; color: {ink}; border-color: {line}; font-weight: 600; }}
 QFrame#SegmentBar[sections="true"] {{ background: transparent; border: none; border-bottom: 1px solid {line}; border-radius: 0; }}
 QFrame#SegmentBar[sections="true"] QPushButton {{ border-radius: 0; padding: 7px 6px;
   border: none; border-bottom: 3px solid transparent; font-size: 15px; }}
@@ -279,7 +293,7 @@ def apply_theme(app, dark=False, *, glass=True, scheme=None):
     app.setProperty("evetechGlass", glass)
     colors = THEMES.get(scheme, THEMES["dark" if dark else "light"])[1]
     app.setPalette(palette_for(colors=colors))
-    stylesheet = BASE.format(font=FONT, **colors)
+    stylesheet = BASE.format(font=FONT if glass else classic_font(), **colors)
     if glass:
         stylesheet += GLASS.format(**colors, **glass_colors(colors))
     else:

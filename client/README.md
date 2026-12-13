@@ -1,10 +1,10 @@
-# EveTech 1.9.12
+# EveTech 1.9.15
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
 ## 教室电脑怎么启动
 
-1. 解压免安装 ZIP，保留其中完整的 `EveTech` 文件夹及 `_internal`。
+1. 运行 [EveTechSetup.exe](https://github.com/yhy-202612/classfix/releases/latest/download/EveTechSetup.exe)，选择保存位置后点「开始下载」。也可将同一版本完整 ZIP 放在下载器旁，或自行解压并保留整个 `EveTech` 文件夹。每版下载器只接受与其内置版本、大小和 SHA-256 匹配的完整包。旧目录不会被覆盖。
 2. 双击 `EveTech.exe`。目标电脑无需安装 Python，也无需管理员权限。从非标准目录启动时，可以选择安装完整程序到 `%LOCALAPPDATA%\Programs\EveTech` 并打开，或继续使用原目录。安装不会覆盖已有程序，也不会删除原副本或诊断数据。如果受限进程无法写入目标目录，请用资源管理器手动复制完整的 `EveTech` 文件夹。首次运行还会询问是否为当前用户启用开机自启。
 3. 关闭主窗口后 EveTech 继续在系统托盘运行。双击托盘图标可重新打开，托盘菜单可以暂停监视或完全退出。
 4. 打开 PowerPoint 后，EveTech 会静默检查已保存的 Open XML 课件，并在右下角按故障类型提示。能读取 PowerPoint 媒体错误对话框时，会显示报错原文。
@@ -71,6 +71,19 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 - 「声音诊断」通过 Core Audio 读取默认媒体输出、系统静音和音量、输出设备及 PowerPoint 音频会话。在 PowerPoint 播放有声内容时复测，更容易识别应用音量与实际会话的输出端点。声音设置和混音器按钮直接打开对应 Windows 页面。 [Core Audio 接口](https://learn.microsoft.com/en-us/windows/win32/coreaudio/core-audio-interfaces)
 - 「课前巡检」读取活动显示目标、Windows 网络连接分类、PowerPoint 安装或进程状态，以及 Windows 识别到的摄像头及触控设备。屏幕信号、实际出声、成像和触控效果需要在教室确认。Windows 报告的 Internet 状态属于操作系统检测结果。
 
+### 整机音效
+
+在「声音诊断 → 整机音效」选择教室实际使用的播放设备。经典和液态玻璃共用同一套参数，曲线、滑块与文字跟随当前主题。可以拖动 12 个频点或用方向键微调，双击单点归零。预设和「重置」只改变均衡器曲线。「导入 / 导出」读写本地 JSON 参数，不包含设备名或可执行命令。
+
+1. 在「接入指南」中点击「安装 Equalizer APO」，确认管理员权限并安装随附的 [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)，在 Device Selector 或 Configurator 中为目标**播放**设备启用它，按提示重启。在 Windows 声音设置中开启此设备的音频增强。安装程序启动前会校验 SHA-256。
+2. 刷新设备，选好曲线、低音增强、平衡和前级增益。建议保持「自动预留余量」开启。这是根据当前参数估算的静态衰减，无法消除上游音频或其他插件已经产生的削波。
+3. 先调低外放音量，再点「应用到整机」并确认。默认只写入一次。勾选持续同步后，操作停顿约 450 毫秒再合并写入。切换设备、离开页面、收起面板或关闭自动预留时停止同步，保留最后一次写入。调节器不播放测试音。
+4. 在 PPT 或浏览器中实际播放核对。配置只影响所选播放设备，其他 Windows 用户也会受到影响。独占输出、禁用增强或绕过 APO 的驱动可能无效。左右平衡只对双声道输出生效。
+
+每台设备单独保存一段配置。首次写入时在 APO 配置目录保留原始文件 `config.evetech.bak`。「恢复原设置」移除所选设备的 EveTech 配置段，其他内容保留。已断开的设备也可以移除配置。若配置在外部被改动，先刷新检查，EveTech 会拒绝覆盖修改过的管理段。
+
+「频响预估」在 20 Hz 到 20 kHz 之间展示均衡、120 Hz 低架滤波和前级增益的合成曲线。按 48 kHz 采样率、左右平衡之前的信号计算，移动指针或触摸图表可读出每个采样点的频率和增益。曲线不包含其他 APO 插件、音箱和教室声学特性。
+
 ### 配置 AI 辅助分析
 
 1. 已经下载 Ollama 模型时，先运行 Ollama，再在「设置 → AI 服务」选择「本机 Ollama」。使用默认地址 `http://127.0.0.1:11434`，点击「刷新模型」，选中模型后点「保存 AI 设置」。本机模式可以直接调用已下载的模型，无需登录或填写 API 密钥。首次加载可能较慢。 [Ollama Windows 文档](https://docs.ollama.com/windows)
@@ -90,7 +103,8 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 
 ### Desktop Goose and touch keyboard
 
-- In Settings, open **Desktop Pet** and select **Download & Set Up**. EveTech downloads the original Windows v0.31 ZIP directly from itch.io, verifies it, and enables the goose for your Windows account. If you already have the original ZIP, use **Import Goose ZIP…** or run `EveTechGooseSetup.exe` with that ZIP as its argument. You can also run the downloader by itself and confirm the download. Restart EveTech after using the standalone downloader. [Official Desktop Goose download](https://samperson.itch.io/desktop-goose)
+- 下载器默认直接从 [Samperson 的 itch.io](https://samperson.itch.io/desktop-goose) 下载 Windows v0.31，校验后放在本机 `EveTech/tools/DesktopGoose` 中。选择「模块列表 → 桌鹅 → 启用桌鹅 → 保存设置」。在非活动时段，可用「调试模式」验证。已有有效的原版目录会优先保留。
+- 公开 ZIP 和增量包只提供 EveTech 助手与 Mod。桌鹅下载失败时仍能打开主程序，在「模块列表 → 桌鹅」点「一键下载安装桌宠」或「导入桌鹅 ZIP…」。单独更新不会删除用户下载的桌鹅。
 - EveTech launches the original `GooseDesktop.exe` from a separate, verified copy. Approve the original **Mod Enabler Warning** when the process starts. The classroom Mod keeps the original drawing and Wander task, and excludes random pranks. Your separately installed copy and its settings stay intact.
 - If Windows reports a downloaded file is blocked, select **Download & Set Up** or **Import Goose ZIP…** to install a verified copy. After setup, the EveTech tray menu has **Enable Desktop Goose** and a **Desktop Goose** submenu with **Ask Goose**, **Pause Desktop Goose**, and **Desktop Pet Settings…**.
 - The goose roams quietly during school breaks, eye exercises, group exercises, and lunch break. It walks offscreen when the next class starts. The schedule applies on weekdays by default. **Debug mode: ignore the school schedule** lets the goose roam any time, including weekends.
@@ -120,6 +134,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-exe.ps1 `
 To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGoose-v0.31`. The script builds against the original Mod SDK with the .NET Framework C# compiler and installs the helper in `tools`. The same build produces the standalone `dist\EveTechGooseSetup.exe` downloader. The original Desktop Goose program and assets are distributed through the author's official download.
 
 打包脚本还会做两件事：用 `tools\make_version_info.py` 依据 `evetech.VERSION` 生成版本资源（右键 exe → 属性 可看到版本号，不会与代码里的版本号走偏），并写入 `evetech-package.json`，供「从文件更新」识别包版本。
+
+## 构建统一下载器
+
+在 Windows x64 上按上文构建主程序，准备好 FFprobe 和桌鹅助手及 Mod。构建脚本从 SourceForge 下载并校验 Equalizer APO 1.4.2 的安装程序及对应源码，缓存路径为 `~/.cache/evetech`。请用干净的构建目录，不要从带有用户数据或桌鹅原件的运行目录打包。
+
+```powershell
+python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.15/
+Copy-Item dist/sources/EqualizerAPO-src-1.4.2.zip release/
+python tools/build_setup.py release
+```
+
+每次发布请把版本号和下载地址一起更新。在生成完整包之后构建下载器，使用 Windows 自带 .NET Framework 编译器。将下载器、完整 ZIP、对应 APO 源码、更新清单和校验文件一起发布到同一 GitHub Release。每版下载器都绑定该版本的完整包，不能替换同名 ZIP。
 
 ## 发布与更新
 
@@ -203,6 +229,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.15
+
+- 增加统一下载器，支持校验本地完整 ZIP 和直接从作者站点获取桌鹅。
+- 整机音效接入指南可启动随附的 Equalizer APO 安装程序。保留 WebView2 玻璃界面。
+- 经典模式统一字体，修复频响副标题换行错位。
 
 ### 1.9.14
 

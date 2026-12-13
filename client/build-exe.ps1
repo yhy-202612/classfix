@@ -29,6 +29,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Version info generation failed.' }
     --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory --specpath $BuildDirectory `
     --hidden-import comtypes.client.dynamic `
     --hidden-import pythoncom --hidden-import win32com.client --hidden-import win32timezone `
+    --collect-data pywv2 --hidden-import pywv2 --exclude-module PySide6.QtWebEngineCore `
+    --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --exclude-module PySide6.QtWebChannel `
     (Join-Path $PSScriptRoot 'main.py')
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 $output = Join-Path $Destination 'EveTech'
@@ -68,6 +70,8 @@ if ($FFprobeBundle) {
     }
 }
 
+& $Python (Join-Path $PSScriptRoot 'tools\bundle_components.py') $output
+if ($LASTEXITCODE -ne 0) { throw 'Component verification failed.' }
 & $Python (Join-Path $PSScriptRoot 'tools\write_package_meta.py') $output
 if ($LASTEXITCODE -ne 0) { throw 'Package metadata failed.' }
 & $Python -m PyInstaller --noconfirm --onefile --console --noupx --name EveTechGooseSetup --icon $icon `

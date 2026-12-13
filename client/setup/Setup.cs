@@ -1,0 +1,199 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace EveTechSetup
+{
+    internal sealed class Setup : Form
+    {
+        private readonly CheckBox goose = new CheckBox();
+        private readonly TextBox folder = new TextBox();
+        private readonly ProgressBar meter = new ProgressBar();
+        private readonly Button browse, proceed, secondary;
+        private readonly Label status;
+        private readonly string local = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Download.Archive);
+        private string parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        private string installed;
+        private CancellationTokenSource cancel;
+        private static readonly Color Ink = Color.FromArgb(35, 36, 41);
+        private static readonly Color Muted = Color.FromArgb(85, 88, 98);
+
+        [STAThread]
+        private static void Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new Setup());
+        }
+
+        private T Add<T>(T view, int x, int y, int w, int h) where T : Control
+        {
+            view.SetBounds(x, y, w, h);
+            Controls.Add(view);
+            return view;
+        }
+
+        private Label Copy(string text, int y, int h, float size, bool strong = false)
+        {
+            return Add(new Label { Text = text, ForeColor = strong ? Ink : Muted, UseMnemonic = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font(Font.FontFamily, size, strong ? FontStyle.Bold : FontStyle.Regular) },
+                28, y, 488, h);
+        }
+
+        private Button ActionButton(string text, int x, int y, int w, EventHandler clicked, bool primary = false)
+        {
+            var item = Add(new Button { Text = text, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+                BackColor = primary ? Ink : Color.White, ForeColor = primary ? Color.White : Ink },
+                x, y, w, 38);
+            item.FlatAppearance.BorderColor = primary ? Ink : Color.FromArgb(215, 216, 221);
+            item.Click += clicked;
+            return item;
+        }
+
+        private static Font InterfaceFont()
+        {
+            // GDI+ silently substitutes a Latin-only family if the requested CJK font is missing.
+            string[] preferred = { "Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC",
+                                   "Noto Sans CJK JP", "Source Han Sans SC", "SimHei", "SimSun" };
+            foreach (var name in preferred)
+            {
+                try
+                {
+                    using (var family = new FontFamily(name))
+                        return new Font(family.Name, 10);
+                }
+                catch (ArgumentException) { }
+            }
+            return new Font(SystemFonts.MessageBoxFont.FontFamily, 10);
+        }
+
+        internal Setup()
+        {
+            SuspendLayout();
+            Font = InterfaceFont();
+            AutoScaleDimensions = new SizeF(96, 96);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Text = "EveTech 下载器";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            ClientSize = new Size(544, 464);
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(247, 247, 249);
+            ForeColor = Ink;
+            Copy("EveTech", 18, 42, 20, true);
+            Copy("版本 " + Release.Version + "    ·    Windows x64    ·    " +
+                 (Release.Size / 1048576d).ToString("F1") + " MB", 62, 24, 9.5f);
+            Copy("主程序  +  Equalizer APO 安装程序", 103, 28, 11, true);
+            Copy("整机音效需在「声音诊断」中确认安装，并选择播放设备。", 133, 24, 9.5f);
+            goose.Text = "同时下载 Desktop Goose  v0.31";
+            goose.Checked = true;
+            goose.Cursor = Cursors.Hand;
+            Add(goose, 29, 171, 346, 30);
+            var link = Add(new LinkLabel { Text = "作者主页 ↗", LinkColor = Muted,
+                TextAlign = ContentAlignment.MiddleRight }, 383, 171, 132, 30);
+            link.Click += delegate { Open("https://samperson.itch.io/desktop-goose"); };
+            Copy("从作者的 itch.io 下载约 4 MB，随后可在「模块列表 → 桌鹅」启用。", 201, 26, 9.5f);
+            Copy("保存位置", 246, 24, 10, true);
+            folder.ReadOnly = true;
+            folder.BackColor = Color.White;
+            folder.Text = Download.Destination(parent);
+            Add(folder, 30, 282, 382, 30);
+            browse = ActionButton("更改…", 424, 275, 92, Choose);
+            Add(meter, 29, 333, 486, 9);
+            status = Copy(File.Exists(local) ? "将校验并使用下载器旁的完整 ZIP。" : "已有目录会保留，新版本将放入单独的文件夹。", 348, 48, 9.5f);
+            secondary = ActionButton("退出", 272, 402, 100, StopOrOpen);
+            proceed = ActionButton("开始下载", 384, 402, 132, Start, true);
+            AcceptButton = proceed;
+            FormClosing += delegate(object sender, FormClosingEventArgs e)
+            {
+                if (cancel != null && e.CloseReason == CloseReason.UserClosing)
+                {
+                    e.Cancel = true;
+                    Cancel();
+                }
+            };
+            ResumeLayout(true);
+        }
+
+        private static void Open(string path)
+        {
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "无法打开"); }
+        }
+
+        private void Choose(object sender, EventArgs e)
+        {
+            using (var dialog = new FolderBrowserDialog { Description = "选择存放 EveTech 文件夹的位置", SelectedPath = parent })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                parent = dialog.SelectedPath;
+                folder.Text = Download.Destination(parent);
+            }
+        }
+
+        private void Cancel()
+        {
+            secondary.Enabled = false;
+            status.Text = "正在取消并清理临时文件…";
+            cancel.Cancel();
+        }
+
+        private void StopOrOpen(object sender, EventArgs e)
+        {
+            if (cancel != null) Cancel();
+            else if (installed == null) Close();
+            else Open(installed);
+        }
+
+        private async void Start(object sender, EventArgs e)
+        {
+            if (installed != null) { Open(Path.Combine(installed, "EveTech.exe")); return; }
+            bool include = goose.Checked, ready = false;
+            cancel = new CancellationTokenSource();
+            var token = cancel.Token;
+            goose.Enabled = browse.Enabled = proceed.Enabled = false;
+            proceed.Text = "正在准备";
+            secondary.Text = "取消";
+            meter.Value = 0;
+            status.Text = "正在准备文件…";
+            try
+            {
+                installed = await Task.Run(() => Download.Install(parent, local, include, (percent, text) =>
+                {
+                    BeginInvoke((Action)delegate {
+                        if (cancel == null || token.IsCancellationRequested) return;
+                        meter.Value = percent;
+                        status.Text = text;
+                    });
+                }, token, out ready));
+                meter.Value = 100;
+                folder.Text = installed;
+                status.Text = include && !ready
+                    ? "主程序已就绪。桌鹅下载失败，可在「模块列表 → 桌鹅」重试或导入官方 ZIP。"
+                    : (ready ? "主程序和桌鹅已就绪。请在「模块列表 → 桌鹅」中启用。" : "主程序已就绪。") +
+                      "\nEqualizer APO 安装程序已包含在「整机音效 → 接入指南」。";
+            }
+            catch (Exception ex)
+            {
+                status.Text = token.IsCancellationRequested ? "已取消，原有文件未更改。" : "未完成，请重试或使用同版完整 ZIP。";
+                if (!token.IsCancellationRequested) MessageBox.Show(this, ex.Message, "下载未完成");
+                meter.Value = 0;
+            }
+            finally
+            {
+                cancel.Dispose();
+                cancel = null;
+                proceed.Enabled = secondary.Enabled = true;
+                goose.Enabled = browse.Enabled = installed == null;
+                secondary.Text = installed == null ? "退出" : "打开目录";
+                proceed.Text = installed == null ? "重试" : "启动 EveTech";
+            }
+        }
+    }
+}

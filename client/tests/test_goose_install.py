@@ -101,3 +101,33 @@ class GooseInstallTest(unittest.TestCase):
         root = Path(runtime.name)
         self.assertFalse((root / "EveTechGoose.exe").exists())
         self.assertTrue((root / "GooseDesktop.exe").is_file())
+
+    def test_downloader_prepares_a_movable_copy_without_changing_preferences(self):
+        with (patch.object(goose_install, "install_root", return_value=self.archive.parent / "app"),
+              patch.object(goose_install, "download_archive", return_value=self.archive.read_bytes()) as fetch):
+            path = goose_install.install_goose(portable=True)
+            self.assertEqual(path, self.archive.parent / "app/tools/DesktopGoose")
+            self.assertEqual(goose_install.install_goose(portable=True), path)
+            self.assertEqual(goose_install.install_goose(), path)
+            fetch.assert_called_once()
+            self.assertFalse(self.data_dir.exists())
+            settings = {"desktop_goose_enabled": "0", "desktop_goose_folder": "missing"}
+            goose_install.use_portable_goose(settings)
+            self.assertEqual(settings, {"desktop_goose_enabled": "0", "desktop_goose_folder": str(path)})
+            chosen = goose_install.install_goose(self.archive)
+            settings["desktop_goose_folder"] = str(chosen)
+            goose_install.use_portable_goose(settings)
+            self.assertEqual(settings["desktop_goose_folder"], str(chosen))
+
+    def test_portable_rejects_invalid_zip_and_preserves_existing_folder(self):
+        with (patch.object(goose_install, "install_root", return_value=self.archive.parent),
+              patch.object(goose_install, "download_archive", return_value=b"unexpected")):
+            path = goose_install.portable_goose()
+            with self.assertRaises(goose_install.GooseInstallError):
+                goose_install.install_goose(portable=True)
+            self.assertFalse(path.exists())
+            path.mkdir(parents=True)
+            (path / "note").write_text("keep")
+            with self.assertRaises(goose_install.GooseInstallError):
+                goose_install.install_goose(self.archive, portable=True)
+            self.assertEqual((path / "note").read_text(), "keep")

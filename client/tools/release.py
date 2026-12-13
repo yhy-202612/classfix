@@ -55,6 +55,8 @@ def read_notes(path):
 
 
 def build_zip(source, archive):
+    if (source / "tools" / "DesktopGoose").exists() or any(source.rglob("GooseDesktop.exe")):
+        raise ValueError("请从干净的构建目录发布，不能重新分发用户下载的 Desktop Goose。")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
         for path in iter_files(source):
             bundle.write(path, Path("EveTech") / path.relative_to(source))

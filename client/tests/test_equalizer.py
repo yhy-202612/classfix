@@ -121,6 +121,23 @@ class TunerTest(unittest.TestCase):
         self.app.processEvents()
         self.t = self.page.tuner
 
+    def test_classic_response_header_at_small_width(self):
+        from PySide6.QtWidgets import QLabel
+        from evetech.ui.theme import apply_theme
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.addCleanup(self.app.setPalette, self.app.palette())
+        self.addCleanup(self.app.setProperty, "evetechGlass", self.app.property("evetechGlass"))
+        apply_theme(self.app, glass=False, scheme="sand")
+        self.page.resize(600, 1350)
+        self.app.processEvents()
+        labels = [w for w in self.t.findChildren(QLabel)
+                  if w.text() == "频响预估" or "平衡前" in w.text()]
+        self.assertEqual(len(labels), 2)
+        self.assertLessEqual(abs(labels[0].geometry().center().y() - labels[1].geometry().center().y()), 1)
+        for label in labels:
+            self.assertFalse(label.wordWrap())
+            self.assertGreaterEqual(label.width(), label.fontMetrics().horizontalAdvance(label.text()))
+
     def test_adjust_and_lock_without_writing(self):
         t = self.t
         self.assertEqual(t.profile(), SPEECH)

@@ -125,7 +125,9 @@ def cmd_build(args):
         shutil.copytree(wallpapers, app / "wallpapers", dirs_exist_ok=True)
     base = Path(args.base_dir) if args.base_dir else None
     if base and (base / "tools").is_dir():
-        shutil.copytree(base / "tools", app / "tools", dirs_exist_ok=True)
+        shutil.copytree(base / "tools", app / "tools", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("DesktopGoose", "EqualizerAPO-x64-*.exe"))
+    run([python, str(ROOT / "tools" / "bundle_components.py"), str(app)])
     run([python, str(ROOT / "tools" / "write_package_meta.py"), str(app)])
     exe = app / "EveTech.exe"
     built = exe.read_bytes()

@@ -15,3 +15,6 @@ EveTech 的目录式发布包使用未修改的 Python、PySide6 Essentials / Ad
 - FFprobe / FFmpeg · [source and license](https://ffmpeg.org/legal.html) · 是否适用 LGPL 还是 GPL **以实际打包进去的 ffprobe 为准**，判断方式是运行 `tools\ffprobe.exe -L`：本机验证过的 gyan.dev essentials_build 为 `--enable-gpl --enable-version3`，即 GPLv3-or-later，对应发布包内必须附 GPLv3 全文（命名为 `tools\FFmpeg-LICENSE.txt`）。换成不带 `--enable-gpl` 的 LGPL 构建时才改附 LGPL-2.1 全文。
 
 带 `-FFprobeBundle` 构建时，脚本会把 `tools\ffprobe.exe`（及同目录的 `*.dll`）复制进发布包，并在子目录里找到 `LICENSE.txt` 时一并放成 `tools\FFmpeg-LICENSE.txt`。若该目录没有许可文本，构建会打印警告：**对外分发前必须自行补上 FFmpeg 的许可文本**（参考 https://ffmpeg.org/legal.html），否则即违反 LGPL/GPL 的署名与许可要求。
+
+- [Equalizer APO 1.4.2](https://sourceforge.net/projects/equalizerapo/files/1.4.2/) · Jonas Thedering，GNU GPL v2。随包提供未经修改的 x64 安装程序及许可证。相同版本的源码 `EqualizerAPO-src-1.4.2.zip` 与应用完整包在[同一发布页](https://github.com/yhy-202612/classfix/releases)提供。
+- [Desktop Goose v0.31](https://samperson.itch.io/desktop-goose) · Samperson。原件由最终用户从作者页面获取，公开包中只包含 EveTech 助手和 Mod。

@@ -13,6 +13,7 @@ from .wallpaper import launch_bing
 from .ai import AIConfig, AIError, validate_config
 from .audio import inspect_audio
 from .desktop_goose import DesktopGoose, original_goose_available
+from .goose_install import use_portable_goose
 from .instance import SingleInstance
 from .install_location import (EXE_NAME, install_package, installation_offer, installed_version,
                                replace_installation, start_installed)
@@ -221,6 +222,8 @@ def create_window(directory=None, *, offline=False):
     except (OSError, sqlite3.Error):
         store = None
         window.statusBar().showMessage("本地数据库暂不可用。本次仍可进行检测。")
+
+    use_portable_goose(settings)
 
     def records(limit=150, kind=None):
         if store:

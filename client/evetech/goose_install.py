@@ -13,7 +13,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 from .storage import data_directory
-from .update import UpdateError, unpack
+from .update import UpdateError, install_root, unpack
 
 
 GOOSE_PAGE = "https://samperson.itch.io/desktop-goose"
@@ -165,19 +165,35 @@ def download_archive(on_progress=None):
         raise GooseInstallError("无法从 itch.io 下载，请重试或导入官方 Windows ZIP。") from error
 
 
-def install_goose(archive=None, on_progress=None):
+def portable_goose():
+    return install_root() / "tools" / "DesktopGoose"
+
+
+def use_portable_goose(settings):
+    """A moved installation can reuse its own copy. Preserve a valid user selection."""
+    folder = portable_goose()
+    if (folder.is_dir() and not original_goose_available(settings.get("desktop_goose_folder"))
+            and original_goose_available(folder)):
+        settings["desktop_goose_folder"] = str(folder)
+
+
+def install_goose(archive=None, on_progress=None, *, portable=False):
     def report(stage):
         if on_progress:
             on_progress(stage, 0, 0)
 
-    base = data_directory() / "desktop-goose"
-    target = base / "v0.31"
+    target = portable_goose() if portable else data_directory() / "desktop-goose" / "v0.31"
+    base = target.parent
     try:
         if archive is not None:
             with Path(archive).open("rb") as stream:
                 content = stream.read(_GOOSE_SIZE + 1)
         elif original_goose_available(target):
             return target
+        elif portable and target.exists():
+            raise GooseInstallError("桌鹅文件夹已存在，未覆盖现有文件。")
+        elif not portable and original_goose_available(portable_goose()):
+            return portable_goose()
         else:
             content = download_archive(on_progress=on_progress) if on_progress else download_archive()
         report("verify")
@@ -193,6 +209,8 @@ def install_goose(archive=None, on_progress=None):
             if target.exists():
                 if original_goose_available(target):
                     return target
+                if portable:
+                    raise GooseInstallError("桌鹅文件夹已存在，未覆盖现有文件。")
                 target = base / ("v0.31-" + uuid4().hex[:8])
             try:
                 return original.rename(target)
@@ -201,4 +219,4 @@ def install_goose(archive=None, on_progress=None):
                     return target
                 raise
     except (OSError, BadZipFile, UpdateError) as error:
-        raise GooseInstallError("无法把桌鹅安装到 EveTech 数据目录。") from error
+        raise GooseInstallError("无法把桌鹅安装到目标目录。") from error

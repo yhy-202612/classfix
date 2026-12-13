@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from .. import apo
+from ..components import open_apo_installer
 from ..equalizer import PRESETS, Profile
 from .glass import GlassComboBox, GlassSwitch
 from .jobs import run_job
@@ -17,7 +18,8 @@ from .tuner_controls import Equalizer, Fader, Response, number
 from .widgets import button, horizontal, label, panel
 
 
-HELP = """1. 从官方页面安装 Equalizer APO。在 Device Selector 或 Configurator 的播放设备中勾选要使用的扬声器，按提示重启电脑。
+INSTALL = "点击下方「安装 Equalizer APO」，在 Windows 提示时确认管理员权限。\n\n"
+HELP = """1. 在 Device Selector 或 Configurator 的播放设备中勾选要使用的扬声器，按提示重启电脑。
 2. 在 Windows 声音设置中开启该设备的音频增强。回到这里点刷新，选择同一输出设备。
 3. 先调低音箱音量，再点「应用到整机」。用 PPT 或浏览器实际播放核对效果。
 
@@ -67,7 +69,7 @@ class Tuner(QWidget):
         card, content = panel()
         body.addWidget(card)
         self.import_button = button("导入", self.import_profile, "link")
-        row(content, label("整机音效", "heading"), None, self.import_button,
+        row(content, label("整机音效", "heading", False), None, self.import_button,
             button("导出", self.export_profile, "link"), button("接入指南", self.guide, "link"))
         self.devices = GlassComboBox()
         self.devices.setAccessibleName("播放设备")
@@ -77,7 +79,7 @@ class Tuner(QWidget):
         self.devices.currentIndexChanged.connect(self.select)
         self.refresh_button = button("刷新", self.refresh)
         self.status = label("", "small")
-        row(content, label("播放设备", "strong"), self.devices, self.refresh_button).setStretch(1, 1)
+        row(content, label("播放设备", "strong", False), self.devices, self.refresh_button).setStretch(1, 1)
         content.addWidget(self.status)
         self.preset_box = GlassComboBox()
         self.preset_box.setAccessibleName("均衡器预设")
@@ -86,7 +88,7 @@ class Tuner(QWidget):
         self.lock = GlassSwitch("锁定曲线")
         self.lock.toggled.connect(self._lock)
         self.flat = button("重置", lambda: self.preset("平直"), "link")
-        row(content, label("12 段均衡器", "strong"), self.preset_box, None, self.lock, self.flat)
+        row(content, label("12 段均衡器", "strong", False), self.preset_box, None, self.lock, self.flat)
         self.eq = Equalizer()
         content.addWidget(self.eq)
         content.addWidget(label("拖动圆点调整频段，双击单点归零。左右平衡仅影响双声道。", "small"))
@@ -114,12 +116,13 @@ class Tuner(QWidget):
         body.addWidget(frame)
         self.protect = GlassSwitch("自动预留余量")
         self.gain = Fader("前级增益", (-200, 120), 0)
-        self.gain_value = label("", "strong")
-        row(footer, label("前级增益", "strong"), self.gain_value, None, self.protect)
+        self.gain_value = label("", "strong", False)
+        row(footer, label("前级增益", "strong", False), self.gain_value, None, self.protect)
         footer.addWidget(self.gain)
         self.gain_info = label("", "small")
         footer.addWidget(self.gain_info)
-        row(footer, label("频响预估", "heading"), None, label("20 Hz – 20 kHz  ·  48 kHz  ·  平衡前", "small"))
+        row(footer, label("频响预估", "heading", False), None,
+            label("20 Hz – 20 kHz  ·  48 kHz  ·  平衡前", "small", False))
         self.response = Response()
         footer.addWidget(self.response)
         footer.addWidget(label("按均衡曲线、低音增强和前级增益计算。移动指针或触摸图表查看数值。", "small"))
@@ -296,11 +299,19 @@ class Tuner(QWidget):
         box = QMessageBox(self)
         box.setWindowTitle("接入整机音效")
         box.setText("将 Equalizer APO 接入播放设备")
-        box.setInformativeText(HELP)
+        box.setInformativeText(HELP if self.config else INSTALL + HELP)
+        install = None
+        if not self.config:
+            install = box.addButton("安装 Equalizer APO", QMessageBox.ButtonRole.ActionRole)
         link = box.addButton("打开官方下载页", QMessageBox.ButtonRole.ActionRole)
         box.addButton("关闭", QMessageBox.ButtonRole.RejectRole)
         box.exec()
-        if box.clickedButton() is link:
+        if install is not None and box.clickedButton() is install:
+            try:
+                open_apo_installer()
+            except OSError as error:
+                QMessageBox.warning(self, "无法启动安装程序", str(error))
+        elif box.clickedButton() is link:
             QDesktopServices.openUrl(QUrl("https://sourceforge.net/projects/equalizerapo/"))
 
     def apply(self):
