@@ -14,6 +14,8 @@ class SettingsLayoutTest(unittest.TestCase):
         tabs = source.split('const sections = [', 1)[1].split('const keys', 1)[0]
         import re
         self.assertEqual(re.findall(r"value: '([a-z]+)'", tabs), expected)
+        for key in expected:
+            self.assertIn("case '" + key + "':", source)
         for key in ('goose', 'wallpaper'):
             self.assertIn(key, {item[0] for item in MODULES})
             self.assertNotIn(key, DEFAULT_RAIL_MODULES)
@@ -24,3 +26,6 @@ class SettingsLayoutTest(unittest.TestCase):
         bundle = (examples / 'controls.html').read_text(encoding='utf-8')
         self.assertIn('外观与数据', bundle)
         self.assertIn('version-info', bundle)
+        for text in ('保存 AI 设置', 'API 密钥', 'Ollama 本机地址', '编辑文字时弹出触控键盘',
+                     '系统内存持续偏高时提醒'):
+            self.assertIn(text, bundle)

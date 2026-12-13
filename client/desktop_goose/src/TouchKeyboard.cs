@@ -341,11 +341,21 @@ namespace ClassroomGoose
             Rectangle touchBounds = TouchBounds(legacy);
             IntPtr osk = OnScreenKeyboardWindow();
             Rectangle oskBounds = WindowBounds(osk);
+            if (show && !touchBounds.IsEmpty && Owns(osk))
+            {
+                CloseOwnedOnScreenKeyboard();
+                oskBounds = Rectangle.Empty;
+            }
             if (show && !oskBounds.IsEmpty && Owns(osk) && Native.GetForegroundWindow() == osk)
                 Native.SetForegroundWindow(editor);
 
             if (show && fallback != null && fallback.Visible)
             {
+                if (!touchBounds.IsEmpty || !oskBounds.IsEmpty)
+                {
+                    fallback.ResetAndHide();
+                    return !touchBounds.IsEmpty ? touchBounds : oskBounds;
+                }
                 fallback.Present(editor);
                 return fallback.Bounds;
             }

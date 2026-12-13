@@ -74,6 +74,24 @@ class DesktopGooseTest(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(deepseek_token(AIConfig(url, "model", "different-provider-key")), "")
 
+    def test_keyboard_can_be_disabled_without_an_installed_goose(self):
+        from evetech.ui.goose import GoosePage
+        from shiboken6 import delete
+
+        values = {"touch_keyboard_enabled": "1", "desktop_goose_enabled": "1"}
+        saved = Mock(return_value=True)
+        changed = Mock()
+        with patch("evetech.ui.goose.original_goose_available", return_value=False):
+            page = GoosePage(values, saved, changed)
+            self.addCleanup(delete, page)
+            self.assertFalse(page.goose_controls.isEnabled())
+            self.assertTrue(page.touch_keyboard.isEnabled())
+            page.touch_keyboard.setChecked(False)
+            self.assertTrue(page.save_keyboard())
+        saved.assert_called_once_with({"touch_keyboard_enabled": "0"})
+        changed.assert_called_once_with({"touch_keyboard_enabled": "0"})
+        self.assertEqual(values["touch_keyboard_enabled"], "0")
+
     def test_keyboard_can_run_with_goose_disabled_and_gets_slideshow_updates(self):
         config = AIConfig(DEEPSEEK_URL, "deepseek-flash", "example-token")
         controller = DesktopGoose({"touch_keyboard_enabled": "1"}, lambda: config, executable=Path("unused"))

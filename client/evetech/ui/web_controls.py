@@ -222,6 +222,30 @@ class SettingsBridge(QObject):
         return self.page.save_web_monitoring(threshold, etw, memory, path, startup)
 
     @Slot(bool, result=bool)
+    def saveMemory(self, enabled):
+        p = self.page
+        values = {"memory_alerts": "1" if enabled else "0"}
+        if not p.save_values(values):
+            return False
+        p.values.update(values)
+        p.memory_alerts.setChecked(enabled)
+        if p.on_runtime_changed:
+            p.on_runtime_changed(values)
+        self.publish()
+        return True
+
+    @Slot(bool, result=bool)
+    def saveKeyboard(self, enabled):
+        g = self.goose
+        previous = g.touch_keyboard.isChecked()
+        g.touch_keyboard.setChecked(enabled)
+        result = g.save_keyboard()
+        if not result:
+            g.touch_keyboard.setChecked(previous)
+        self.publish()
+        return result
+
+    @Slot(bool, result=bool)
     def saveUpdates(self, enabled):
         values = {"update_check": "1" if enabled else "0"}
         if not self.page.save_values(values):
@@ -252,7 +276,7 @@ class SettingsBridge(QObject):
         p.ai_provider.setCurrentIndex(p.ai_provider.findData(provider))
         p.url.setText(url)
         p.model.setText(model)
-        p.secret.setText(secret)
+        p.secret.setText(secret or p.token)
         p.ollama_url.setText(address)
         p.ollama_model.setCurrentIndex(p.ollama_model.findData(local_model))
         result = bool(p.save_ai())

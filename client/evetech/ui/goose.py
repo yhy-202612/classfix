@@ -44,7 +44,6 @@ class GoosePage(Page):
         controls.addWidget(self.goose_enabled)
         controls.addWidget(self.goose_weekends)
         controls.addWidget(self.goose_debug)
-        controls.addWidget(self.touch_keyboard)
         row = horizontal()
         self.goose_folder = QLineEdit(settings.get("desktop_goose_folder", ""))
         self.goose_folder.setReadOnly(True)
@@ -74,6 +73,11 @@ class GoosePage(Page):
         controls.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
         controls.addWidget(self.goose_motion_panel(settings))
         content.addWidget(self.goose_controls)
+        keyboard_row = horizontal()
+        keyboard_row.addWidget(self.touch_keyboard)
+        keyboard_row.addStretch()
+        keyboard_row.addWidget(button("保存触控键盘设置", self.save_keyboard))
+        content.addLayout(keyboard_row)
         self.goose_progress = QProgressBar()
         self.goose_progress.setAccessibleName("桌宠安装进度")
         self.goose_progress.hide()
@@ -95,6 +99,17 @@ class GoosePage(Page):
     def open_ai(self):
         if self.open_ai_settings is not None:
             self.open_ai_settings()
+
+    def save_keyboard(self):
+        values = {"touch_keyboard_enabled": "1" if self.touch_keyboard.isChecked() else "0"}
+        if not self.save_values(values):
+            self.goose_status.setText("无法保存触控键盘设置，请检查数据目录的写入权限。")
+            return False
+        self.values.update(values)
+        if self.on_runtime_changed:
+            self.on_runtime_changed(values)
+        self.goose_status.setText("触控键盘设置已保存。")
+        return True
 
     def goose_motion_panel(self, settings):
         block = QWidget()

@@ -307,7 +307,17 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertTrue(bridge.saveAI("api", "https://example.org/v1/chat/completions",
                                      "test-model", "temporary-secret", "", ""))
         self.assertNotIn("temporary-secret", repr(self.store.settings()))
-        self.assertEqual(self.store.settings()["ai_model"], "test-model")
+        self.assertTrue(bridge.saveAI("api", "https://example.org/v1/chat/completions",
+                                     "next-model", "", "", ""))
+        self.assertEqual(self.page.config().token, "temporary-secret")
+        self.assertTrue(bridge.saveMemory(False))
+        self.assertEqual(self.store.settings()["memory_alerts"], "0")
+        self.assertFalse(self.page.memory_alerts.isChecked())
+        goose = self.window.pages["goose"][0]
+        goose.goose_controls.setEnabled(False)
+        self.assertTrue(bridge.saveKeyboard(False))
+        self.assertEqual(self.store.settings()["touch_keyboard_enabled"], "0")
+        self.assertEqual(self.store.settings()["ai_model"], "next-model")
         self.assertTrue(bridge.saveUpdates(False))
         self.assertEqual(self.store.settings()["update_check"], "0")
-        self.assertEqual(self.page.config().model, "test-model")
+        self.assertEqual(self.page.config().model, "next-model")
