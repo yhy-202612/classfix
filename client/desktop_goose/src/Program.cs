@@ -48,7 +48,7 @@ namespace ClassroomGoose
             }
         }
 
-        // 32 位 mod 的键盘代理进程入口：只跑 TouchKeyboard（x64 才能真正启动 osk/TabTip），
+        // 32 位 mod 的键盘代理进程入口：只跑 TouchKeyboard，
         // 每 200ms 把键盘矩形回传给 mod，用于聊天气泡避开键盘。
         private static void RunKeyboardServer(string name)
         {
@@ -117,6 +117,20 @@ namespace ClassroomGoose
 
                     stage = "initializing Windows graphics";
                     Native.SetProcessDPIAware();
+                    if (!settings.Goose)
+                    {
+                        // The keyboard-only host needs neither the stock Mod SDK nor a chat window.
+                        stage = "starting the Windows touch keyboard helper";
+                        using (var keyboard = new TouchKeyboard())
+                        {
+                            keyboard.Enable(settings.Keyboard);
+                            Send(output, json, "ready", "Touch keyboard helper is ready.");
+                            HostMessage command;
+                            while ((command = Read(input, json)) != null && command.Action != "stop")
+                                if (command.Action == "configure") keyboard.Enable(command.Keyboard);
+                        }
+                        return;
+                    }
                     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
@@ -132,7 +146,7 @@ namespace ClassroomGoose
                             Send(output, json, "preview", app.Preview(new IntPtr(command.Window)));
                         dispatcher.BeginInvoke(new MethodInvoker(delegate
                         {
-                            Send(output, json, "ready", settings.Goose ? app.VisibilityStatus : "Touch keyboard helper is ready.");
+                            Send(output, json, "ready", app.VisibilityStatus);
                             var reader = new Thread(() => Listen(input, app, dispatcher, preview, app.ExitThread))
                             {
                                 IsBackground = true,

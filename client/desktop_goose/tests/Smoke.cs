@@ -31,10 +31,7 @@ namespace ClassroomGoose
             Check(Schedule.IsOpen(Monday(2, 0).AddDays(5), false, true), "debug overrides a weekend at night");
             Console.WriteLine("Schedule boundaries passed");
 
-            // 触摸键盘兜底要先判断系统有没有触摸能力；这个查询必须能调用、且结果稳定，
-            // 否则 1.8.3 的 osk 兜底会在没有触摸屏的机器上永远不触发。
-            bool firstProbe = InputPane.TouchCapable();
-            Check(firstProbe == InputPane.TouchCapable(), "digitizer capability query is stable");
+            CheckKeyboardActivation();
 
             Reply reply = DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"中文回答\"},\"finish_reason\":\"stop\"}]}");
             Check(reply.CanDeliver && reply.Text == "中文回答", "completed safe reply");
@@ -51,6 +48,40 @@ namespace ClassroomGoose
                   diagnostic.Contains("0x80070002") && !diagnostic.Contains(@"C:\Goose"),
                   "missing dependency reports the stage, code and filename without the local path");
 
+        }
+
+        private static void CheckKeyboardActivation()
+        {
+            var keyboard = new KeyboardActivation();
+            IntPtr app = new IntPtr(1), edit = new IntPtr(2), other = new IntPtr(3);
+            keyboard.Observe(app, edit, null, 10);
+            Check(keyboard.Next(false, 10) == KeyboardActivation.Step.Show, "first caret triggers immediately");
+            keyboard.Observe(app, edit, null, 11);
+            Check(keyboard.Next(false, 11) == KeyboardActivation.Step.None, "same caret does not restart");
+            Check(keyboard.Next(true, 20) == KeyboardActivation.Step.None && !keyboard.Pending, "visible cancels retries");
+            keyboard.Observe(app, edit, null, 1100);
+            Check(keyboard.Next(false, 1100) == KeyboardActivation.Step.None, "manual dismissal survives blinking");
+            keyboard.Observe(app, other, null, 1110);
+            Check(keyboard.Next(false, 1110) == KeyboardActivation.Step.Show, "second editor has no debounce");
+            keyboard.Reset();
+            Check(keyboard.Next(false, 2000) == KeyboardActivation.Step.None, "focus loss cancels, never hides");
+            keyboard.Observe(app, other, null, 2010);
+            Check(keyboard.Next(true, 2010) == KeyboardActivation.Step.None, "existing keyboard is untouched");
+            keyboard.Reset();
+            keyboard.Observe(app, edit, new[] { 6, 1 }, 3000);
+            Check(keyboard.Next(false, 3000) == KeyboardActivation.Step.Show, "custom text editor opens");
+            keyboard.Observe(app, edit, new[] { 6, 1 }, 3010);
+            Check(keyboard.Next(false, 3010) == KeyboardActivation.Step.None, "stable UIA identity");
+            keyboard.Observe(app, edit, new[] { 6, 2 }, 3020);
+            Check(keyboard.Next(false, 3020) == KeyboardActivation.Step.Show, "two fields in the same browser");
+            Check(keyboard.Next(false, 3320) == KeyboardActivation.Step.InvokeIfHidden, "delayed native recovery");
+            Check(keyboard.Next(false, 3420) == KeyboardActivation.Step.None, "no repeated toggle");
+            Check(keyboard.Next(false, 4020) == KeyboardActivation.Step.RetryShow, "last retry is show only");
+            Check(!keyboard.Pending && keyboard.Next(false, 5000) == KeyboardActivation.Step.None, "retries stop");
+            keyboard.Reset();
+            keyboard.Observe(app, edit, null, 6000);
+            Check(keyboard.Next(false, 6000) == KeyboardActivation.Step.Show, "new caret in same window");
+            Console.WriteLine("Touch keyboard activation passed");
         }
 
         private static void CheckConversation()

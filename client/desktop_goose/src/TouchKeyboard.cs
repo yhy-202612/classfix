@@ -9,8 +9,6 @@ using System.Windows.Automation;
 
 namespace ClassroomGoose
 {
-    internal enum FocusKind { Unknown, Other, Editable, Keyboard }
-
     internal sealed class TouchKeyboard : IKeyboardPane
     {
         private readonly object paneLock = new object();
@@ -18,13 +16,27 @@ namespace ClassroomGoose
         private volatile bool stopping;
         private volatile bool enabled;
         private Rectangle paneBounds;
-        private volatile FocusReading current;
-        private FocusReading previous;
-        private IntPtr lastEditor;
+        private volatile AutomationProbe probe;
+        private IntPtr lastForeground;
+        private bool keyboardWindow;
+
+        // Only the non-native path consults UIA. A blocked provider must never delay
+        // a Win32 caret or publish a result for a field that has since lost focus.
+        private sealed class AutomationProbe
+        {
+            internal readonly IntPtr Foreground, Focus;
+            internal volatile int[] WritableElement;
+
+            internal AutomationProbe(IntPtr foreground, IntPtr focus)
+            {
+                Foreground = foreground;
+                Focus = focus;
+            }
+        }
 
         internal TouchKeyboard()
         {
-            var worker = new Thread(WatchFocus) { IsBackground = true, Name = "Touch keyboard focus" };
+            var worker = new Thread(WatchAutomation) { IsBackground = true, Name = "Touch keyboard accessibility" };
             worker.SetApartmentState(ApartmentState.MTA);
             worker.Start();
             controls = new Thread(ControlPane) { IsBackground = true, Name = "Windows touch keyboard" };
@@ -43,47 +55,74 @@ namespace ClassroomGoose
         {
             if (!enabled || stopping)
             {
-                if (lastEditor != IntPtr.Zero) pane.Change(lastEditor, false);
-                previous = null;
-                lastEditor = IntPtr.Zero;
+                probe = null;
+                pane.Cancel();
                 return;
             }
 
-            FocusReading focus = current;
-            IntPtr foreground = Native.GetForegroundWindow();
-            if (focus == null || focus.Kind == FocusKind.Unknown || focus.Kind == FocusKind.Keyboard ||
-                focus.Foreground != foreground || focus.SameAs(previous))
+            IntPtr foreground = Native.GetForegroundWindow(), focus, caret;
+            bool inMenu;
+            if (!Native.TryReadFocus(foreground, out focus, out caret, out inMenu) || inMenu)
+            {
+                probe = null;
+                pane.Cancel();
                 return;
+            }
+            if (lastForeground != foreground)
+            {
+                int pid;
+                Native.GetWindowThreadProcessId(foreground, out pid);
+                string name = Native.ClassName(foreground);
+                keyboardWindow = name == "IPTip_Main_Window" || name == "IPTipHost" ||
+                                 name == "OSKMainClass" || IsKeyboardProcess(pid);
+                lastForeground = foreground;
+            }
+            if (keyboardWindow)
+            {
+                probe = null;
+                pane.Cancel();
+                return;
+            }
 
-            previous = focus;
-            if (focus.Kind == FocusKind.Editable)
+            if (caret != IntPtr.Zero)
             {
-                lastEditor = focus.EditorWindow;
-                pane.Change(lastEditor, true);
+                probe = null;
+                pane.Observe(foreground, focus != IntPtr.Zero ? focus : caret, null);
+                return;
             }
-            else if (lastEditor != IntPtr.Zero)
+            if (focus == IntPtr.Zero || Native.IsNativeEditor(focus))
             {
-                pane.Change(lastEditor, false);
-                lastEditor = IntPtr.Zero;
+                // A Win32 edit without a caret is not an invitation to reopen the pane.
+                probe = null;
+                pane.Cancel();
+                return;
             }
+
+            AutomationProbe target = probe;
+            if (target == null || target.Foreground != foreground || target.Focus != focus)
+                probe = target = new AutomationProbe(foreground, focus);
+            int[] element = target.WritableElement;
+            if (element != null) pane.Observe(foreground, focus, element);
+            else pane.Cancel();
         }
 
         private void ControlPane()
         {
             using (var pane = new InputPane())
-            using (var timer = new System.Windows.Forms.Timer { Interval = 90 })
+            using (var dispatcher = new System.Windows.Forms.Control())
+            using (var timer = new System.Windows.Forms.Timer { Interval = 40 })
             {
                 bool ticking = false;
-                timer.Tick += delegate
+                System.Windows.Forms.MethodInvoker tick = delegate
                 {
-                    // Windows COM and shell activation can pump messages on this STA.
+                    // COM and shell activation can pump messages on this STA.
                     if (ticking) return;
                     ticking = true;
                     try
                     {
                         FollowFocus(pane);
-                        Rectangle bounds = enabled || stopping || pane.Pending ? pane.Update() : Rectangle.Empty;
-                        lock (paneLock) paneBounds = bounds;
+                        Rectangle area = enabled && !stopping ? pane.Bounds : Rectangle.Empty;
+                        lock (paneLock) paneBounds = area;
                     }
                     catch (ExternalException) { }
                     catch (EntryPointNotFoundException) { }
@@ -91,91 +130,62 @@ namespace ClassroomGoose
                     catch (TypeLoadException) { }
                     catch (InvalidOperationException) { }
                     finally { ticking = false; }
-                    if (stopping && !pane.Pending) System.Windows.Forms.Application.ExitThread();
+                    if (stopping) System.Windows.Forms.Application.ExitThread();
                 };
-                timer.Start();
-                System.Windows.Forms.Application.Run();
+
+                // Post out of the accessibility callback before calling COM. The timer
+                // covers existing carets and apps that don't send EVENT_OBJECT_SHOW.
+                var handle = dispatcher.Handle;
+                const uint objectShow = 0x8002;
+                const int caretId = -8;
+                Native.WinEventHandler onShow = delegate(IntPtr hook, uint evt, IntPtr window,
+                    int objectId, int child, uint thread, uint time)
+                {
+                    if (objectId == caretId && enabled && !stopping)
+                        dispatcher.BeginInvoke(tick);
+                };
+                IntPtr listener = Native.SetWinEventHook(objectShow, objectShow, IntPtr.Zero, onShow, 0, 0, 0);
+                try
+                {
+                    timer.Tick += delegate { tick(); };
+                    timer.Start();
+                    System.Windows.Forms.Application.Run();
+                }
+                finally
+                {
+                    if (listener != IntPtr.Zero) Native.UnhookWinEvent(listener);
+                    GC.KeepAlive(onShow);
+                }
             }
         }
 
-        private void WatchFocus()
+        private void WatchAutomation()
         {
-            FocusReading candidate = null;
-            bool automationAvailable = true;
             while (!stopping)
             {
-                if (enabled)
+                AutomationProbe target = probe;
+                if (enabled && target != null)
                 {
-                    FocusReading result;
-                    try { result = ReadFocus(automationAvailable); }
-                    catch (FileNotFoundException)
-                    {
-                        automationAvailable = false;
-                        result = ReadFocus(false);
-                    }
-                    catch (TypeLoadException)
-                    {
-                        automationAvailable = false;
-                        result = ReadFocus(false);
-                    }
-                    if (result.SameAs(candidate)) current = result;
-                    candidate = result;
+                    try { target.WritableElement = ReadAutomationFocus(target.Foreground); }
+                    catch (FileNotFoundException) { return; }
+                    catch (TypeLoadException) { return; }
                 }
-                else
-                {
-                    candidate = null;
-                    current = null;
-                }
-                Thread.Sleep(120);
+                Thread.Sleep(75);
             }
         }
 
-        private static FocusReading ReadFocus(bool useAutomation)
-        {
-            IntPtr foreground = Native.GetForegroundWindow();
-            if (foreground == IntPtr.Zero)
-                return new FocusReading(FocusKind.Unknown, foreground, IntPtr.Zero);
-
-            int processId;
-            Native.GetWindowThreadProcessId(foreground, out processId);
-            string windowClass = Native.ClassName(foreground);
-            if (windowClass == "IPTip_Main_Window" || windowClass == "IPTipHost" ||
-                windowClass == "OSKMainClass" || IsKeyboardProcess(processId))
-                return new FocusReading(FocusKind.Keyboard, foreground, IntPtr.Zero);
-
-            IntPtr focus;
-            bool caret, inMenu, readOnly;
-            bool native = Native.TryReadFocus(foreground, out focus, out caret, out inMenu);
-            if (inMenu || (native && focus == IntPtr.Zero))
-                return new FocusReading(FocusKind.Other, foreground, focus);
-            if (Native.IsNativeEditor(focus, out readOnly))
-                return new FocusReading(readOnly ? FocusKind.Other : FocusKind.Editable, foreground, focus);
-
-            if (useAutomation)
-            {
-                FocusReading automation = ReadAutomationFocus(foreground, focus, processId, caret);
-                if (automation != null) return automation;
-            }
-            // A valid native snapshot with no caret is a focus loss even if UI Automation is unavailable.
-            return new FocusReading(caret ? FocusKind.Editable : native ? FocusKind.Other : FocusKind.Unknown,
-                                    foreground, focus);
-        }
-
-        private static FocusReading ReadAutomationFocus(IntPtr foreground, IntPtr window, int processId, bool caret)
+        private static int[] ReadAutomationFocus(IntPtr foreground)
         {
             try
             {
                 var element = AutomationElement.FocusedElement;
                 if (element == null) return null;
                 var view = element.Current;
-                if (view.ProcessId != processId && IsKeyboardProcess(view.ProcessId))
-                    return new FocusReading(FocusKind.Keyboard, foreground, window);
-
-                // The automation provider can lag behind a recent foreground change.
-                if (!view.HasKeyboardFocus || view.ProcessId != processId) return null;
-                bool editable = view.IsEnabled && (Writable(element, view) ?? caret);
-                return new FocusReading(editable ? FocusKind.Editable : FocusKind.Other,
-                                        foreground, window, element.GetRuntimeId());
+                int processId;
+                Native.GetWindowThreadProcessId(foreground, out processId);
+                if (view.ProcessId != processId || !view.HasKeyboardFocus || !view.IsEnabled ||
+                    Writable(element, view) != true) return null;
+                return element.GetRuntimeId();
             }
             catch (ElementNotAvailableException) { }
             catch (COMException) { }
@@ -203,7 +213,7 @@ namespace ClassroomGoose
             return null;
         }
 
-        private static bool IsKeyboardProcess(int id)
+        internal static bool IsKeyboardProcess(int id)
         {
             if (id <= 0) return false;
             try
@@ -226,42 +236,6 @@ namespace ClassroomGoose
             controls.Join(750);
         }
 
-        private sealed class FocusReading
-        {
-            internal readonly FocusKind Kind;
-            internal readonly IntPtr Foreground;
-            internal IntPtr EditorWindow
-            {
-                get
-                {
-                    IntPtr root = Native.GetAncestor(window, 2); // GA_ROOT, without crossing an owner.
-                    return root == IntPtr.Zero ? Foreground : root;
-                }
-            }
-            private readonly IntPtr window;
-            private readonly int[] runtimeId;
-
-            internal FocusReading(FocusKind kind, IntPtr foreground, IntPtr window, int[] runtimeId = null)
-            {
-                Kind = kind;
-                Foreground = foreground;
-                this.window = window;
-                this.runtimeId = runtimeId;
-            }
-
-            internal bool SameAs(FocusReading other)
-            {
-                if (other == null || Kind != other.Kind || Foreground != other.Foreground || window != other.window)
-                    return false;
-                if (runtimeId == null || other.runtimeId == null)
-                    return runtimeId == other.runtimeId;
-                if (runtimeId.Length != other.runtimeId.Length)
-                    return false;
-                for (int index = 0; index < runtimeId.Length; index++)
-                    if (runtimeId[index] != other.runtimeId[index]) return false;
-                return true;
-            }
-        }
     }
 
     internal sealed class InputPane : IDisposable
@@ -274,28 +248,24 @@ namespace ClassroomGoose
         private bool triedView;
         private bool initialized;
         private bool initializedWinRt;
-        private readonly Stopwatch transition = new Stopwatch();
-        private IntPtr editor;
-        private bool show;
-        private int attempt;
-        private bool nativeShowRequested;
-        private readonly Stopwatch paneVisibleFor = new Stopwatch();
-        private readonly object oskGate = new object();
-        private Process oskProcess;
-        private bool oskStarting;
-        private bool disposed;
-        private FallbackKeyboard fallback;
-        private readonly int fallbackDelay = TouchCapable() ? 1900 : 1450;
+        private readonly KeyboardActivation activation = new KeyboardActivation();
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private long nextCheck;
+        private Rectangle bounds;
+        private bool invoked;
+        private bool bootstrapped;
 
-        internal bool Pending { get { return transition.IsRunning; } }
-
-        [DllImport("user32.dll")]
-        private static extern int GetSystemMetrics(int index);
-
-        internal static bool TouchCapable()
+        internal Rectangle Bounds
         {
-            const int smDigitizer = 0x5F;
-            return (GetSystemMetrics(smDigitizer) & 0x4F) != 0;
+            get
+            {
+                if (clock.ElapsedMilliseconds >= nextCheck)
+                {
+                    bool ignored;
+                    RefreshBounds(out ignored);
+                }
+                return bounds;
+            }
         }
 
         [DllImport("combase.dll")]
@@ -314,133 +284,48 @@ namespace ClassroomGoose
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int ChangePane(IntPtr self, out byte changed);
 
-        internal void Change(IntPtr owner, bool visible)
+        internal void Cancel()
         {
-            if (visible && !EditorThreadIsForeground(owner)) return;
-            if (Pending && editor == owner && visible == show) return;
-            lock (oskGate) show = visible;
-            editor = owner;
-            attempt = 0;
-            nativeShowRequested = false;
-            paneVisibleFor.Reset();
-            transition.Restart();
+            activation.Reset();
         }
 
-        private static bool EditorThreadIsForeground(IntPtr editor)
+        internal void Observe(IntPtr foreground, IntPtr focus, int[] element)
         {
-            IntPtr foreground = Native.GetForegroundWindow();
-            if (editor == foreground) return editor != IntPtr.Zero;
-            int pid;
-            uint thread = Native.GetWindowThreadProcessId(editor, out pid);
-            return thread != 0 && Native.GetWindowThreadProcessId(foreground, out pid) == thread;
-        }
+            activation.Observe(foreground, focus, element, clock.ElapsedMilliseconds);
+            if (!activation.Pending) return;
 
-        internal Rectangle Update()
-        {
-            IntPtr legacy = Native.FindWindow("IPTip_Main_Window", null);
-            Rectangle touchBounds = TouchBounds(legacy);
-            IntPtr osk = OnScreenKeyboardWindow();
-            Rectangle oskBounds = WindowBounds(osk);
-            if (show && !touchBounds.IsEmpty && Owns(osk))
+            bool knownHidden;
+            RefreshBounds(out knownHidden);
+            if (Native.GetForegroundWindow() != foreground) { Cancel(); return; }
+            KeyboardActivation.Step step = activation.Next(!bounds.IsEmpty, clock.ElapsedMilliseconds);
+            if (step == KeyboardActivation.Step.Show)
             {
-                CloseOwnedOnScreenKeyboard();
-                oskBounds = Rectangle.Empty;
+                invoked = bootstrapped = false;
+                if (TryShowWinRt(foreground)) return;
+                // An external editor may decline WinRT activation. Try the system
+                // touch service immediately if Windows confirms the pane is hidden.
+                if (knownHidden && InvokeIfStillHidden(foreground)) return;
+                if (Native.GetForegroundWindow() != foreground) return;
+                StartTabTip();
+                bootstrapped = true;
             }
-            if (show && !oskBounds.IsEmpty && Owns(osk) && Native.GetForegroundWindow() == osk)
-                Native.SetForegroundWindow(editor);
-
-            if (show && fallback != null && fallback.Visible)
+            else if (step == KeyboardActivation.Step.InvokeIfHidden)
             {
-                if (!touchBounds.IsEmpty || !oskBounds.IsEmpty)
-                {
-                    fallback.ResetAndHide();
-                    return !touchBounds.IsEmpty ? touchBounds : oskBounds;
-                }
-                fallback.Present(editor);
-                return fallback.Bounds;
+                if (!invoked && knownHidden && InvokeIfStillHidden(foreground)) return;
+                if (!bootstrapped && Native.GetForegroundWindow() == foreground) StartTabTip();
             }
-            if (show && Pending)
+            else if (step == KeyboardActivation.Step.RetryShow)
             {
-                if (!touchBounds.IsEmpty || !oskBounds.IsEmpty)
-                {
-                    if (!paneVisibleFor.IsRunning) paneVisibleFor.Start();
-                    if (paneVisibleFor.ElapsedMilliseconds >= 1500) transition.Reset();
-                }
-                else if (transition.ElapsedMilliseconds >= 10000)
-                    transition.Reset();
-                else if (EditorThreadIsForeground(editor))
-                {
-                    paneVisibleFor.Reset();
-                    TryShow();
-                }
-            }
-            else if (!show && Pending)
-                TryHide(legacy, touchBounds);
-
-            return !touchBounds.IsEmpty ? touchBounds : oskBounds;
-        }
-
-        private void TryShow()
-        {
-            if (attempt == 0)
-            {
-                nativeShowRequested = SetWinRtVisibility(editor, true);
-                if (!nativeShowRequested)
-                {
-                    nativeShowRequested = TryToggle();
-                    if (!nativeShowRequested) StartTabTip();
-                }
-                attempt++;
-            }
-            else if (attempt == 1 && transition.ElapsedMilliseconds >= 750)
-            {
-                if (!nativeShowRequested) TryToggle();
-                attempt++;
-            }
-            else if (attempt == 2 && transition.ElapsedMilliseconds >= fallbackDelay)
-            {
-                StartOnScreenKeyboard();
-                attempt++;
-            }
-            else if (attempt == 3 && transition.ElapsedMilliseconds >= 3200)
-            {
-                CloseOwnedOnScreenKeyboard();
-                if (fallback == null) fallback = new FallbackKeyboard();
-                fallback.Present(editor);
-                transition.Reset();
+                TryShowWinRt(foreground);
             }
         }
 
-        private void TryHide(IntPtr legacy, Rectangle touchBounds)
+        private void RefreshBounds(out bool knownHidden)
         {
-            if (fallback != null && fallback.Visible) fallback.ResetAndHide();
-            CloseOwnedOnScreenKeyboard();
-            if (attempt == 0)
-            {
-                // Cancel a pending native show too. It may not have drawn a window yet.
-                if (!SetWinRtVisibility(editor, false) && !touchBounds.IsEmpty) HideTouchKeyboard(legacy);
-                attempt++;
-            }
-            else if (transition.ElapsedMilliseconds >= 650)
-            {
-                if (!touchBounds.IsEmpty) HideTouchKeyboard(legacy);
-                transition.Reset();
-            }
-        }
-
-        private void HideTouchKeyboard(IntPtr legacy)
-        {
-            if (!WindowBounds(legacy).IsEmpty &&
-                Native.PostMessage(legacy, 0x0112, new IntPtr(0xF060), IntPtr.Zero))
-                return;
-            TryToggle();
-        }
-
-        private Rectangle TouchBounds(IntPtr legacy)
-        {
-            // Some Windows versions expose only a TextInputHost window for the touch keyboard.
-            Rectangle window = WindowBounds(legacy);
-            if (!window.IsEmpty) return window;
+            nextCheck = clock.ElapsedMilliseconds + 160;
+            knownHidden = false;
+            bounds = WindowBounds(Native.FindWindow("IPTip_Main_Window", null));
+            if (!bounds.IsEmpty) return;
             if (!triedView)
             {
                 triedView = true;
@@ -450,36 +335,17 @@ namespace ClassroomGoose
             try
             {
                 Native.Rect area;
-                if (view != null && view.Location(out area) >= 0 &&
-                    area.Right > area.Left && area.Bottom > area.Top && HasModernTouchWindow(area.Bounds))
-                    return area.Bounds;
+                if (view == null || view.Location(out area) < 0) return;
+                // Win11 can report a valid pane without a legacy IPTip window.
+                if (area.Right > area.Left && area.Bottom > area.Top) bounds = area.Bounds;
+                else knownHidden = true;
             }
-            catch (COMException) { }
-            return Rectangle.Empty;
-        }
-
-        private static bool HasModernTouchWindow(Rectangle area)
-        {
-            bool visible = false;
-            Native.EnumWindows(delegate(IntPtr window, IntPtr unused)
+            catch (COMException)
             {
-                string kind = Native.ClassName(window);
-                if (kind != "Windows.UI.Core.CoreWindow" && kind != "IPTipHost" &&
-                    kind != "Microsoft.UI.Content.DesktopChildSiteBridge") return true;
-                Rectangle overlap = Rectangle.Intersect(WindowBounds(window), area);
-                if (overlap.Width < area.Width * 0.7 || overlap.Height < area.Height * 0.7) return true;
-                int pid;
-                Native.GetWindowThreadProcessId(window, out pid);
-                try
-                {
-                    using (Process process = Process.GetProcessById(pid))
-                        visible = process.ProcessName.Equals("TextInputHost", StringComparison.OrdinalIgnoreCase);
-                }
-                catch (ArgumentException) { }
-                catch (InvalidOperationException) { }
-                return !visible;
-            }, IntPtr.Zero);
-            return visible;
+                Marshal.ReleaseComObject(view);
+                view = null;
+                triedView = false;
+            }
         }
 
         private static Rectangle WindowBounds(IntPtr window)
@@ -494,117 +360,41 @@ namespace ClassroomGoose
             return Rectangle.Empty;
         }
 
-        private IntPtr OnScreenKeyboardWindow()
+        // A floating keyboard need not occlude the caller's client area. Never
+        // toggle while the modern input host has a visible panel of its own.
+        private static bool VisibleInputHost()
         {
-            lock (oskGate)
-            {
-                if (oskProcess != null)
-                {
-                    oskProcess.Refresh();
-                    if (!oskProcess.HasExited)
-                    {
-                        IntPtr window = oskProcess.MainWindowHandle;
-                        if (window != IntPtr.Zero) return window;
-                        window = WindowByPid(oskProcess.Id);
-                        if (window != IntPtr.Zero) return window;
-                    }
-                    else
-                    {
-                        oskProcess.Dispose();
-                        oskProcess = null;
-                    }
-                }
-            }
-            return Native.FindWindow("OSKMainClass", null);
-        }
-
-        private static IntPtr WindowByPid(int pid)
-        {
-            IntPtr found = IntPtr.Zero;
+            bool found = false;
             Native.EnumWindows(delegate(IntPtr window, IntPtr unused)
             {
-                int owner;
-                Native.GetWindowThreadProcessId(window, out owner);
-                if (owner != pid || WindowBounds(window).IsEmpty) return true;
-                found = window;
-                return false;
+                string kind = Native.ClassName(window);
+                if (kind != "Windows.UI.Core.CoreWindow" && kind != "IPTipHost" &&
+                    kind != "Microsoft.UI.Content.DesktopChildSiteBridge") return true;
+                if (WindowBounds(window).IsEmpty) return true;
+                int pid;
+                Native.GetWindowThreadProcessId(window, out pid);
+                found = TouchKeyboard.IsKeyboardProcess(pid);
+                return !found;
             }, IntPtr.Zero);
             return found;
         }
 
-        private bool Owns(IntPtr window)
-        {
-            int pid;
-            Native.GetWindowThreadProcessId(window, out pid);
-            lock (oskGate) return oskProcess != null && oskProcess.Id == pid;
-        }
-
-        private void StartOnScreenKeyboard()
-        {
-            lock (oskGate)
-            {
-                if (disposed || !show || oskStarting || oskProcess != null) return;
-                oskStarting = true;
-            }
-            ThreadPool.QueueUserWorkItem(delegate { LaunchOsk(); });
-        }
-
-        private void LaunchOsk()
-        {
-            Process launched = null;
-            try
-            {
-                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                string system = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess ? "Sysnative" : "System32";
-                var info = new ProcessStartInfo(Path.Combine(windows, system, "osk.exe")) { UseShellExecute = true };
-                launched = Process.Start(info);
-            }
-            catch (System.ComponentModel.Win32Exception) { }
-            catch (InvalidOperationException) { }
-            finally
-            {
-                lock (oskGate)
-                {
-                    if (show && !disposed) { oskProcess = launched; launched = null; }
-                    oskStarting = false;
-                }
-                CloseProcess(launched);
-            }
-        }
-
-        private void CloseOwnedOnScreenKeyboard()
-        {
-            Process process;
-            lock (oskGate)
-            {
-                process = oskProcess;
-                oskProcess = null;
-            }
-            CloseProcess(process);
-        }
-
-        private static void CloseProcess(Process process)
-        {
-            if (process == null) return;
-            using (process)
-            {
-                try
-                {
-                    if (!process.HasExited && (!process.CloseMainWindow() || !process.WaitForExit(250)))
-                        process.Kill();
-                }
-                catch (System.ComponentModel.Win32Exception) { }
-                catch (InvalidOperationException) { }
-            }
-        }
-
-        private bool TryToggle()
+        private bool InvokeIfStillHidden(IntPtr foreground)
         {
             try
             {
                 var tip = (ITipInvocation)CreateComObject(tipClass);
                 if (tip == null) return false;
-                try { return tip.Toggle(Native.GetDesktopWindow()) >= 0; }
+                try
+                {
+                    bool hidden;
+                    RefreshBounds(out hidden);
+                    if (!hidden || VisibleInputHost()) return true;
+                    if (Native.GetForegroundWindow() != foreground) return false;
+                    // Mark the attempt before entering COM, including failed HRESULTs.
+                    invoked = true;
+                    return tip.Toggle(Native.GetDesktopWindow()) >= 0;
+                }
                 finally { Marshal.ReleaseComObject(tip); }
             }
             catch (COMException) { }
@@ -640,13 +430,14 @@ namespace ClassroomGoose
             }
         }
 
-        private bool SetWinRtVisibility(IntPtr owner, bool show)
+        private bool TryShowWinRt(IntPtr owner)
         {
             if (!initialized)
             {
                 initialized = true;
                 try { initializedWinRt = RoInitialize(0) >= 0; }
                 catch (EntryPointNotFoundException) { }
+                catch (DllNotFoundException) { }
             }
             if (!initializedWinRt) return false;
 
@@ -660,7 +451,7 @@ namespace ClassroomGoose
                 if (RoGetActivationFactory(className, ref interop, out factory) < 0) return false;
                 var get = (GetForWindow)GetMethod(factory, 6, typeof(GetForWindow));
                 if (get(factory, owner, ref version, out inputPanel) < 0 || inputPanel == IntPtr.Zero) return false;
-                var change = (ChangePane)GetMethod(inputPanel, show ? 6 : 7, typeof(ChangePane));
+                var change = (ChangePane)GetMethod(inputPanel, 6, typeof(ChangePane));
                 byte changed;
                 return change(inputPanel, out changed) >= 0 && changed != 0;
             }
@@ -679,9 +470,6 @@ namespace ClassroomGoose
 
         public void Dispose()
         {
-            lock (oskGate) disposed = true;
-            if (fallback != null) fallback.Dispose();
-            CloseOwnedOnScreenKeyboard();
             if (view != null) Marshal.ReleaseComObject(view);
             if (initializedWinRt) RoUninitialize();
         }

@@ -1,4 +1,4 @@
-# EveTech 1.9.20
+# EveTech 1.9.21
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -111,7 +111,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 - Select **Preview Goose** in **Desktop Pet** to see it for 30 seconds on the display with the Settings window. The status below the button shows whether the helper answered and reports any pause, full-screen, or setup issue.
 - When a PowerPoint slideshow starts, the goose walks to its straw nest and crouches with its feet tucked in. Drag the nest to move the resting goose with it. Click to wake the goose without taking keyboard focus from PowerPoint. After 30 seconds without interacting with the goose or nest, the goose walks back to the nest's current position. **Pause Desktop Goose** hides the nest and the goose.
 - Choose a downloaded Ollama model in EveTech AI settings, or use **Configure DeepSeek…** to enter a session-only key. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
-- **Show the touch keyboard when editing text** works independently. It follows writable text fields that expose UI Automation or a native Windows caret, including in other applications. Moving focus to a button, read-only field, or another non-editable area hides it. If the touch keyboard does not open, EveTech tries the Windows On-Screen Keyboard. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
+- **Show the touch keyboard when editing text** works with Desktop Goose turned off. EveTech requests the native Windows touch keyboard as soon as it detects a foreground text caret. For custom editors it also checks UI Automation for an editable field. EveTech never requests dismissal when focus changes, monitoring stops, or the app exits. Windows and the user control dismissal. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
 
 ### 桌面壁纸
 
@@ -140,7 +140,7 @@ To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGo
 在 Windows x64 上按上文构建主程序，准备好 FFprobe 和桌鹅助手及 Mod。构建脚本从 SourceForge 下载并校验 Equalizer APO 1.4.2 的安装程序及对应源码，缓存路径为 `~/.cache/evetech`。请用干净的构建目录，不要从带有用户数据或桌鹅原件的运行目录打包。
 
 ```powershell
-python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.20/
+python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.21/
 Copy-Item dist/sources/EqualizerAPO-src-1.4.2.zip release/
 python tools/build_setup.py release
 ```
@@ -229,6 +229,12 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.21
+
+- 开启「编辑文字时弹出触控键盘」后，前台出现系统文本光标就请求显示 Windows 触摸键盘。自绘输入框通过 Windows 辅助功能接口补充识别。
+- 切换焦点、停用功能和退出程序时，EveTech 不主动收起键盘。保留 Windows 自身的收起行为，不再启动其他键盘。
+- 关闭桌鹅也可以独立使用触摸键盘，无需启动桌鹅聊天窗口。
 
 ### 1.9.20
 

@@ -88,8 +88,13 @@ namespace ClassroomGoose
         private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
         [DllImport("user32.dll")]
         internal static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        internal delegate void WinEventHandler(IntPtr hook, uint evt, IntPtr window, int objectId,
+                                               int childId, uint thread, uint time);
         [DllImport("user32.dll")]
-        private static extern bool IsChild(IntPtr parent, IntPtr window);
+        internal static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
+            WinEventHandler callback, uint process, uint thread, uint flags);
+        [DllImport("user32.dll")]
+        internal static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
         [DllImport("dwmapi.dll")]
@@ -121,35 +126,29 @@ namespace ClassroomGoose
             return buffer.ToString();
         }
 
-        internal static bool TryReadFocus(IntPtr foreground, out IntPtr focus, out bool hasCaret, out bool inMenu)
+        internal static bool TryReadFocus(IntPtr foreground, out IntPtr focus, out IntPtr caret, out bool inMenu)
         {
-            focus = IntPtr.Zero;
-            hasCaret = inMenu = false;
+            focus = caret = IntPtr.Zero;
+            inMenu = false;
             var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
-            int pid;
-            uint thread = GetWindowThreadProcessId(foreground, out pid);
-            if (thread == 0 || !GetGUIThreadInfo(thread, ref info)) return false;
-            focus = info.Focus;
+            // Thread 0 follows the actual foreground input queue, including attached GUI threads.
+            if (foreground == IntPtr.Zero || !GetGUIThreadInfo(0, ref info) ||
+                GetForegroundWindow() != foreground) return false;
             const int menuOrMove = 0x1E;
             inMenu = (info.Flags & menuOrMove) != 0;
-            hasCaret = !inMenu && focus != IntPtr.Zero && IsWindowEnabled(focus) && IsWindowVisible(focus) &&
-                (info.Caret == focus || (info.Caret != IntPtr.Zero && IsChild(focus, info.Caret)));
+            focus = info.Focus;
+            // hwndCaret may belong to a separate child/host. GUI_CARETBLINKING is not presence.
+            if (!inMenu) caret = info.Caret;
             return true;
         }
 
-        internal static bool IsNativeEditor(IntPtr focus, out bool readOnly)
+        internal static bool IsNativeEditor(IntPtr focus)
         {
-            readOnly = false;
-            if (focus == IntPtr.Zero || !IsWindowEnabled(focus)) return false;
             string type = ClassName(focus);
-            if (!type.Equals("Edit", StringComparison.OrdinalIgnoreCase) &&
-                !type.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) &&
-                !type.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase) &&
-                !type.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase)) return false;
-            const int windowStyle = -16;
-            const int readOnlyEdit = 0x0800;
-            readOnly = (GetWindowLong(focus, windowStyle) & readOnlyEdit) != 0;
-            return true;
+            return type.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
+                   type.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
+                   type.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase) ||
+                   type.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static void RaiseWithoutFocus(IntPtr window)

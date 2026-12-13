@@ -43,10 +43,7 @@ namespace ClassroomGoose
     }
 #pragma warning restore 0649
 
-    // 官方 GooseDesktop 是 32 位，我们加载在它里面的 mod 也是 32 位：
-    // System32\osk.exe 会被 WOW64 重定向、TabTip 只在 64 位 Common Files、InputPane 是 64 位 COM。
-    // 所以 32 位一侧只做转发：启动同目录的 EveTechGoose.exe --keyboard <pipe>，
-    // 由它（x64）跑真正的 TouchKeyboard，并把键盘矩形回传供气泡避让。
+    // 32 位桌鹅将开关转发给 x64 助手，接收系统键盘矩形供气泡避让。
     internal sealed class RemoteKeyboard : IKeyboardPane
     {
         private const string Prefix = "EveTechKeyboard-";

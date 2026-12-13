@@ -23,10 +23,7 @@ $source = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '
 $app = Join-Path $dist 'EveTechGoose.exe'
 $mod = Join-Path $dist 'EveTechGooseMod.dll'
 $smoke = Join-Path $dist 'Smoke.exe'
-# Build the host as x64: csc defaults to anycpu32bitpreferred for exe, which still runs as
-# 32-bit on 64-bit Windows. A 32-bit host gets WOW64-redirected away from System32\osk.exe and
-# cannot talk to the 64-bit TabTip/InputPane components. This is the root cause of the
-# 1.8.3-1.8.4 touch keyboard failures.
+# Keep the TabTip helper native x64. The mod also runs inside the 32-bit stock host.
 & $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$app" @refs @source
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 & $csc /nologo /langversion:5 /optimize+ /target:library "/out:$mod" @refs @source
