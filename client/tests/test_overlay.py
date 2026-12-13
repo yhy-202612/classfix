@@ -1,14 +1,15 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from evetech.monitor import MediaProblem
 from evetech.memory_cleanup import CleanupStatus, MemoryCleanup, MemoryReading
-from evetech.ui.overlay import FormatPopup, MediaAlerts, MemoryPopup, VolumePopup
+from evetech.ui.overlay import FormatPopup, MediaAlerts, MemoryPopup, VideoOfferPopup, VolumePopup
 from evetech.ui.popup_stack import PopupStack
 
 
@@ -54,6 +55,48 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(popup.title.text(), "视频文件或链接缺失")
         self.assertEqual(popup.powerpoint_error.text(), "PowerPoint 报错：未读取到")
 
+    def test_hover_pauses_progress_and_close_uses_one_exit(self):
+        popup = self.popup(FormatPopup)
+        popup.notify_problem(self.problem())
+        lane = self.stack.placements[popup]
+        lane.animation.setCurrentTime(lane.animation.duration())
+        self.assertFalse(popup.original.isVisible())
+        popup.countdown.setCurrentTime(3600)
+        QTest.mouseMove(popup, QPoint(70, 40))
+        # Offscreen platforms do not always synthesize top-level enter/leave.
+        if popup.countdown.state() != popup.countdown.State.Paused:
+            from PySide6.QtGui import QEnterEvent
+            local = QPoint(70, 40)
+            self.app.sendEvent(popup, QEnterEvent(local, local, popup.mapToGlobal(local)))
+        self.assertEqual(popup.countdown.state(), popup.countdown.State.Paused)
+        now = popup.countdown.currentTime()
+        QTest.qWait(40)
+        self.assertEqual(popup.countdown.currentTime(), now)
+        self.app.sendEvent(popup, QEvent(QEvent.Type.Leave))
+        self.assertEqual(popup.countdown.state(), popup.countdown.State.Running)
+        closed = QSignalSpy(popup.closed)
+        popup.close_button.click()
+        self.assertTrue(popup.isVisible())
+        lane.animation.setCurrentTime(lane.animation.duration())
+        self.assertEqual(closed.count(), 1)
+        self.assertFalse(popup.isVisible())
+        self.assertNotIn(popup, self.stack.placements)
+
+    def test_video_actions_and_long_name_stay_in_bounds(self):
+        popup = self.popup(VideoOfferPopup)
+        name = "这是放映中遇到的一个很长的视频名称" * 8 + ".mp4"
+        popup.offer(8, "lesson.pptx", SimpleNamespace(name=name))
+        lane = self.stack.placements[popup]
+        lane.animation.setCurrentTime(lane.animation.duration())
+        self.assertIn(name, popup.title.text())
+        self.assertLess(popup.title.geometry().right(), popup.close_button.x())
+        for button, signal in [(popup.play_button, popup.play_requested),
+                               (popup.other_button, popup.other_requested)]:
+            self.assertTrue(popup.rect().contains(button.geometry()))
+            fired = QSignalSpy(signal)
+            button.click()
+            self.assertEqual(fired.count(), 1)
+
     def test_each_report_is_queued_even_when_its_text_is_the_same(self):
         alerts = MediaAlerts(self.app, self.stack)
         problem = self.problem()
@@ -74,18 +117,19 @@ class OverlayTest(unittest.TestCase):
     def test_error_bottom_edge_moves_between_seconds_and_slides_out(self):
         popup = self.popup(FormatPopup)
         popup.notify_problem(self.problem())
-        QTest.qWait(240)
+        lane = self.stack.placements[popup]
+        lane.animation.setCurrentTime(lane.animation.duration())
         popup.countdown.setCurrentTime(300)
         early = popup._strip_width
         popup.countdown.setCurrentTime(420)
-        self.assertLess(popup._strip_width, early)
+        self.assertGreater(popup._strip_width, early)
         popup.countdown.setCurrentTime(6000)
         edge = popup._edge_rect()
         canvas = popup.grab().toImage()
         dpr = canvas.devicePixelRatio()
         y = round((edge.top() + 1) * dpr)
-        self.assertEqual(canvas.pixelColor(round(32 * dpr), y), QColor("#8ab4f5"))
-        self.assertEqual(canvas.pixelColor(round(335 * dpr), y), QColor("#393939"))
+        self.assertEqual(canvas.pixelColor(round(32 * dpr), y), QColor("#f5f5f7"))
+        self.assertEqual(canvas.pixelColor(round(335 * dpr), y), QColor("#39393d"))
         start_x = popup.x()
         popup.countdown.setCurrentTime(popup.DISPLAY_MS)
         self.assertTrue(popup.isVisible())
@@ -118,15 +162,16 @@ class OverlayTest(unittest.TestCase):
 
         check_frames(930)
         self.assertTrue(all(popup.isVisible() for popup in positions))
-        self.assertLess(volume.y(), initial_y)
-        self.assertLess(volume.y(), error.y())
-        self.assertLess(error.y(), memory.y())
-        self.assertEqual(memory.geometry().bottom(), available.bottom() - self.stack.lanes[self.app.primaryScreen()].MARGIN)
+        self.assertEqual(volume.y(), initial_y)
+        self.assertLess(error.y(), volume.y())
+        self.assertLess(memory.y(), error.y())
+        self.assertEqual(volume.geometry().bottom(), available.bottom() - self.stack.lanes[self.app.primaryScreen()].MARGIN)
         self.assertGreater(len({x for x, _ in positions[error]}), 1)
-        before = volume.y()
+        before = memory.y()
         error.close()
         check_frames(270)
-        self.assertGreater(volume.y(), before)
+        self.assertGreater(memory.y(), before)
+        self.assertEqual(volume.y(), initial_y)
         self.assertTrue(volume.isVisible())
 
     def test_memory_meter_updates_after_cleanup_and_stays_visible_until_closed(self):

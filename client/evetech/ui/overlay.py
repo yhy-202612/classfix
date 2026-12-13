@@ -6,11 +6,11 @@ from collections import deque
 from pathlib import Path
 from time import monotonic, time
 
-from PySide6.QtCore import (QObject, QEasingCurve, QPropertyAnimation, QRect, QRectF, QTimer,
+from PySide6.QtCore import (QObject, QEasingCurve, QRect, QRectF, QSize, QTimer,
                             Qt, QUrl, Signal, QVariantAnimation)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSlider,
-                               QStyle, QStyleOptionSlider, QVBoxLayout, QWidget)
+                               QSizePolicy, QStyle, QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from ..audio import read_system_volume, set_system_mute, set_system_volume
 from ..memory_cleanup import CLEANUP_STEPS, CleanupStatus, optimize_system_memory
@@ -20,10 +20,35 @@ from .glass import glass_enabled, vertical_gradient
 from .jobs import run_job
 from .player import launch_player
 from .popup_stack import PopupStack
+from .theme import classic_font
+from .widgets import icon
+
+
+class _OneLine(QLabel):
+    """Keep full text for accessibility, including the extension of long media names."""
+
+    def __init__(self, text, role):
+        super().__init__(text)
+        self.setObjectName(role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def paintEvent(self, event):
+        metrics = self.fontMetrics()
+        if metrics.horizontalAdvance(self.text()) <= self.contentsRect().width():
+            return super().paintEvent(event)
+        text = metrics.elidedText(self.text(), Qt.TextElideMode.ElideMiddle, self.contentsRect().width())
+        painter = QPainter(self)
+        painter.setPen(self.palette().windowText().color())
+        painter.drawText(self.contentsRect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 
 
 class CornerPopup(QWidget):
-    def __init__(self, app, width, height, stack=None):
+    WIDTH = 362
+    TRACK = "#39393d"
+    INK = "#f5f5f7"
+
+    def __init__(self, app, height, stack=None):
         flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
                  Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         super().__init__(None, flags)
@@ -32,54 +57,129 @@ class CornerPopup(QWidget):
         self._strip_width = None
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedSize(width, height)
+        self.setFixedSize(self.WIDTH, height)
         self.setObjectName("CornerPopup")
         self.setStyleSheet("""
             QWidget#CornerPopup { background: transparent; }
-            QLabel { color: #ffffff; font-family: 'Segoe UI','Microsoft YaHei UI'; }
-            QLabel#PopupTitle { font-size: 17px; font-weight: 700; }
-            QLabel#PopupDetail { color: #d0d0d0; }
-            QProgressBar#MemoryMeter { background: #393939; border: 0; border-radius: 4px; }
-            QProgressBar#MemoryMeter::chunk { background: #8ab4f5; border-radius: 4px; }
-            QPushButton { color: #ffffff; background: #252525; border: 1px solid #666666;
-                          border-radius: 6px; padding: 7px 12px; }
-            QPushButton:hover { background: #383838; }
-            QPushButton:disabled { color: #a0a0a0; border-color: #444444; }
-            QSlider::groove:horizontal { height: 7px; background: #3a3a3a; border-radius: 3px; }
-            QSlider::sub-page:horizontal { background: #f0f0f0; border-radius: 3px; }
-            QSlider::handle:horizontal { background: #fff; width: 18px; margin: -6px 0; border-radius: 9px; }
-        """)
+            QLabel, QPushButton { font-family: FONT; font-size: 13px; color: #f5f5f7; }
+            QLabel { background: transparent; }
+            QLabel#PopupTitle { font-size: 17px; font-weight: 600; }
+            QLabel#PopupDetail { color: #bcbcc3; }
+            QLabel#Readout { font-size: 19px; font-weight: 600; }
+            QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+            QScrollBar:vertical { width: 5px; margin: 0; background: transparent; }
+            QScrollBar::handle:vertical { background: #79797e; min-height: 12px; border-radius: 2px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            QProgressBar#MemoryMeter { border: 0; background: transparent; }
+            QPushButton { color: #f3f3f5; background: #2c2c30; border: 1px solid #414146;
+                          border-radius: 8px; padding: 0 9px; min-height: 32px; font-weight: 400; }
+            QPushButton:hover { background: #404045; border-color: #5b5b62; }
+            QPushButton:pressed { background: #222226; }
+            QPushButton#Primary { color: #161619; background: #f0f0f3; border-color: transparent;
+                                  font-weight: 600; }
+            QPushButton#Primary:hover { background: white; }
+            QPushButton#Primary:pressed { background: #c4c4ca; }
+            QPushButton:disabled, QPushButton#Primary:disabled { color: #939398; background: #29292c; }
+            QPushButton#Close { padding: 0; background: transparent; border: 0; border-radius: 16px; }
+            QPushButton#Close:hover { background: rgba(255,255,255,26); }
+            QPushButton#Close:pressed { background: rgba(255,255,255,45); }
+            QSlider::groove:horizontal { height: 6px; background: #414145; border-radius: 3px; }
+            QSlider::sub-page:horizontal { background: #efeff2; border-radius: 3px; }
+            QSlider::handle:horizontal { background: white; width: 18px; margin: -6px 0; border-radius: 9px; }
+            QSlider::handle:horizontal:pressed { background: #cacacf; }
+        """.replace("FONT", classic_font()))
+        self.content = QVBoxLayout(self)
+        self.content.setContentsMargins(22, 12, 15, 16)
+        self.content.setSpacing(8)
 
     def paintEvent(self, event):
-        super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 105))
-        painter.drawRoundedRect(self.rect().adjusted(3, 4, -1, -1), 13, 13)
-        panel = self._panel_rect()
+        panel = QRectF(self._panel_rect())
+        radius = 10 if glass_enabled() else 8
+        for offset, alpha in ((2, 21), (1, 38)):
+            painter.setBrush(QColor(0, 0, 0, alpha))
+            painter.drawRoundedRect(panel.adjusted(-offset, 0, offset, offset + 2), radius, radius)
+        painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
         if glass_enabled():
-            painter.setPen(QPen(QColor("#687a90"), 1))
-            painter.setBrush(vertical_gradient(QRectF(panel), (0, "#fb10151d"), (1, "#fd080b11")))
+            painter.setBrush(vertical_gradient(panel, (0, "#f4101013"), (1, "#f607070a")))
         else:
-            painter.setPen(QPen(QColor(88, 88, 88, 245), 1))
-            painter.setBrush(QColor(8, 8, 8, 250))
-        painter.drawRoundedRect(panel, 12, 12)
+            painter.setBrush(QColor(9, 9, 11, 249))
+        painter.drawRoundedRect(panel, radius, radius)
         if self._strip_width is not None:
             edge = self._edge_rect()
             clip = QPainterPath()
-            clip.addRoundedRect(QRectF(panel), 12, 12)
+            clip.addRoundedRect(panel, radius, radius)
             painter.setClipPath(clip)
-            painter.fillRect(edge, QColor("#393939"))
-            edge.setWidth(self._strip_width)
-            painter.fillRect(edge, QColor("#8ab4f5"))
+            painter.fillRect(edge, QColor(self.TRACK))
+            painter.fillRect(QRectF(edge.x(), edge.y(), self._strip_width, edge.height()), QColor(self.INK))
 
     def _panel_rect(self):
-        return self.rect().adjusted(1, 1, -4, -4)
+        return self.rect().adjusted(3, 2, -3, -5)
 
     def _edge_rect(self):
         panel = self._panel_rect()
-        return QRect(panel.left(), panel.bottom() - 2, panel.width(), 3)
+        return QRect(panel.left(), panel.bottom() - 4, panel.width(), 5)
+
+    def header(self, symbol, title="", *, readout=None):
+        line = QHBoxLayout()
+        line.setSpacing(14)
+        self.symbol = QLabel()
+        self.symbol.setFixedSize(26, 26)
+        self.set_symbol(symbol)
+        line.addWidget(self.symbol)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        self.title = _OneLine(title, "PopupTitle")
+        self.detail = _OneLine("", "PopupDetail")
+        words.addWidget(self.title)
+        words.addWidget(self.detail)
+        line.addLayout(words, 1)
+        line.setAlignment(words, Qt.AlignmentFlag.AlignVCenter)
+        if readout is not None:
+            readout.setObjectName("Readout")
+            line.addWidget(readout)
+        self.close_button = self.action("", self.request_close)
+        self.close_button.setObjectName("Close")
+        self.close_button.setIcon(icon("close", "#c0c0c6", 18))
+        self.close_button.setIconSize(QSize(18, 18))
+        self.close_button.setAccessibleName("关闭")
+        self.close_button.setToolTip("关闭")
+        self.close_button.setFixedSize(32, 32)
+        line.addWidget(self.close_button)
+        self.content.addLayout(line)
+
+    def set_symbol(self, name):
+        if self.symbol.property("symbol") != name:
+            self.symbol.setProperty("symbol", name)
+            self.symbol.setPixmap(icon(name, "#dadade", 26).pixmap(QSize(26, 26), 2.0))
+
+    def action(self, text, slot, *, primary=False):
+        button = QPushButton(text)
+        if primary:
+            button.setObjectName("Primary")
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(slot)
+        return button
+
+    def notes(self, label):
+        label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setWidget(label)
+        self.content.addWidget(area, 1)
+        return area
+
+    def request_close(self):
+        lane = self.stack.placements.get(self)
+        if lane is None or not self.isVisible() or self.x() >= lane.geometry.right():
+            self.close()
+        else:
+            self.stack.slide_out(self)
 
     def show_at(self, location=0):
         return self.stack.show(self, location)
@@ -93,32 +193,12 @@ class CornerPopup(QWidget):
             ctypes.windll.user32.SetWindowLongW(hwnd, -20, current | 0x08000000 | 0x00000080)
             ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)
 
-    def animation_to(self, destination):
-        animation = QPropertyAnimation(self, b"pos")
-        animation.setDuration(200)
-        animation.setStartValue(self.pos())
-        animation.setEndValue(destination)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        return animation
-
-    def heading(self, text=""):
-        label = QLabel(text)
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setObjectName("PopupTitle")
-        return label
-
     def description(self, text=""):
         label = QLabel(text)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setObjectName("PopupDetail")
         label.setWordWrap(True)
         return label
-
-    def body(self, spacing=7):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 13, 18, 13)
-        layout.setSpacing(spacing)
-        return layout
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -131,19 +211,19 @@ class CornerPopup(QWidget):
 
 
 class TimedPopup(CornerPopup):
-    def __init__(self, app, width, height, duration, stack):
-        super().__init__(app, width, height, stack)
+    def __init__(self, app, height, duration, stack):
+        super().__init__(app, height, stack)
         self.countdown = QVariantAnimation(self)
-        self.countdown.setStartValue(1.0)
-        self.countdown.setEndValue(0.0)
+        self.countdown.setStartValue(0.0)
+        self.countdown.setEndValue(1.0)
         self.countdown.setDuration(duration)
         self.countdown.valueChanged.connect(self._paint_countdown)
-        self.countdown.finished.connect(lambda: self.stack.slide_out(self))
-        self._strip_width = self._edge_rect().width()
+        self.countdown.finished.connect(self.request_close)
+        self._strip_width = 0.0
 
     def _paint_countdown(self, fraction):
         edge = self._edge_rect()
-        width = round(edge.width() * fraction)
+        width = edge.width() * fraction
         if width != self._strip_width:
             self._strip_width = width
             self.update(edge)
@@ -156,8 +236,9 @@ class TimedPopup(CornerPopup):
             self.countdown.start()
 
     def hideEvent(self, event):
-        if self._moving_screens and self.countdown.state() == self.countdown.State.Running:
-            self.countdown.pause()
+        if self._moving_screens:
+            if self.countdown.state() == self.countdown.State.Running:
+                self.countdown.pause()
         else:
             self.countdown.stop()
         super().hideEvent(event)
@@ -177,43 +258,47 @@ class FormatPopup(TimedPopup):
     DISPLAY_MS = 12000
 
     def __init__(self, app, stack=None):
-        super().__init__(app, 420, 184, self.DISPLAY_MS, stack)
-        layout = self.body()
-        self.title = self.heading()
-        self.detail = self.description()
+        super().__init__(app, 98, self.DISPLAY_MS, stack)
+        self.header("warning")
         self.powerpoint_error = self.description()
-        # The actual message can run to several paragraphs. Keep its line
-        # breaks and let the user scroll without activating the popup.
-        self.original = QScrollArea()
-        self.original.setWidgetResizable(True)
-        self.original.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.original.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-        self.original.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.original.setWidget(self.powerpoint_error)
-        close = QPushButton("知道了")
-        close.clicked.connect(self.close)
-        row = QHBoxLayout()
-        row.addWidget(self.description("完整内容见诊断记录"))
-        row.addStretch()
-        row.addWidget(close)
-        layout.addWidget(self.title)
-        layout.addWidget(self.detail)
-        layout.addWidget(self.original, 1)
-        layout.addLayout(row)
+        self.original = self.notes(self.powerpoint_error)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.countdown.state() == self.countdown.State.Running:
+            self.countdown.pause()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        if self.isVisible() and self.countdown.state() == self.countdown.State.Paused:
+            self.countdown.resume()
 
     def notify_problem(self, problem, location=0):
         title = problem.category_title
         self.title.setText(f"{title} 第{problem.slide}页" if problem.slide > 0 else title)
         evidence = problem.detail or "未读取到本机检测详情"
-        self.detail.setText(f"检测依据：{_abbreviate(evidence, 64)}")
+        self.detail.setText(_abbreviate(evidence, 100))
+        self.title.setToolTip(self.title.text())
+        extra = bool(problem.powerpoint_error or problem.api_error)
+        self.original.setVisible(extra)
         if problem.powerpoint_error:
-            self.setFixedHeight(240)
-            self.powerpoint_error.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
             self.powerpoint_error.setText("PowerPoint 报错原文\n" + problem.powerpoint_error)
         elif problem.api_error:
             self.powerpoint_error.setText(f"PowerPoint 放映接口返回 {problem.api_error}")
         else:
             self.powerpoint_error.setText("PowerPoint 报错：未读取到")
+        if extra:
+            # Leave room for the title, the progress strip and up to four
+            # lines of native text. Longer messages remain scrollable.
+            self.powerpoint_error.ensurePolished()
+            width = self.content.contentsRect().width() - 6
+            line_height = self.powerpoint_error.fontMetrics().lineSpacing()
+            height = self.powerpoint_error.heightForWidth(width)
+            self.setFixedHeight(92 + max(2 * line_height, min(height, 4 * line_height)))
+        else:
+            self.setFixedHeight(98)
+        self.detail.setToolTip(f"{evidence}\n完整内容见诊断记录" if extra else
+                               f"{evidence}\n{self.powerpoint_error.text()}\n完整内容见诊断记录")
         return self.show_at(location)
 
     def closeEvent(self, event):
@@ -260,32 +345,24 @@ class VideoOfferPopup(CornerPopup):
     dismissed = Signal()
 
     def __init__(self, app, stack=None):
-        super().__init__(app, 430, 172, stack)
+        super().__init__(app, 122, stack)
         self.deck = None
         self.media = None
-        layout = self.body()
-        self.title = self.heading("当前页有视频")
-        self.detail = self.description("")
+        self.header("video")
         row = QHBoxLayout()
-        self.play_button = QPushButton("使用 EveTech 播放")
-        self.play_button.clicked.connect(self.play_requested.emit)
-        self.other_button = QPushButton("其他播放器…")
-        self.other_button.clicked.connect(self.other_requested.emit)
-        close = QPushButton("关闭")
-        close.clicked.connect(self.close)
-        row.addWidget(self.play_button)
-        row.addWidget(self.other_button)
-        row.addStretch()
-        row.addWidget(close)
-        layout.addWidget(self.title)
-        layout.addWidget(self.detail)
-        layout.addLayout(row)
+        self.play_button = self.action("使用 EveTech 播放", lambda: self.play_requested.emit(), primary=True)
+        self.other_button = self.action("其他播放器…", lambda: self.other_requested.emit())
+        row.addWidget(self.play_button, 4)
+        row.addWidget(self.other_button, 3)
+        self.content.addLayout(row)
 
     def offer(self, slide, deck, media, location=0):
         self.deck = Path(deck)
         self.media = media
-        self.title.setText(f"第 {slide} 页有视频 · {media.name}")
-        self.detail.setText("可用 EveTech 播放器单独窗口播放，或选择其他播放器打开。")
+        prefix = f"第 {slide} 页" if slide > 0 else "当前页"
+        self.title.setText(f"{prefix}有视频 · {media.name}")
+        self.title.setToolTip(self.title.text())
+        self.set_status("可在独立窗口中播放")
         self.set_ready(True)
         return self.show_at(location)
 
@@ -295,6 +372,7 @@ class VideoOfferPopup(CornerPopup):
 
     def set_status(self, text):
         self.detail.setText(text)
+        self.detail.setToolTip(text)
 
     def closeEvent(self, event):
         super().closeEvent(event)
@@ -388,7 +466,7 @@ class VolumePopup(CornerPopup):
     dismissed = Signal()
 
     def __init__(self, app, stack=None):
-        super().__init__(app, 430, 154, stack)
+        super().__init__(app, 122, stack)
         self.muted = False
         self._volume = 0
         self._confirmed = (0, False)
@@ -397,33 +475,24 @@ class VolumePopup(CornerPopup):
         self._writes = deque()
         self._write_timer = QTimer(self, interval=45, singleShot=True)
         self._write_timer.timeout.connect(self._flush_write)
-        self._guidance = "点击或拖动滑条可调整 Windows 系统音量"
-        layout = self.body(8)
-        self.title = self.heading()
-        self.detail = self.description(self._guidance)
+        self._guidance = "点击或拖动调节系统音量"
+        self.value = QLabel()
+        self.header("audio", readout=self.value)
         self.slider = AbsoluteSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setSingleStep(2)
         self.slider.valueChanged.connect(self.change_volume)
         self.slider.sliderReleased.connect(self._flush_write)
-        self.value = QLabel()
-        self.value.setFixedWidth(43)
-        self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.mute = QPushButton("取消静音")
-        self.mute.clicked.connect(self.toggle_mute)
-        close = QPushButton("关闭")
-        close.clicked.connect(self.dismiss)
+        self.slider.setFixedHeight(34)
+        self.slider.setAccessibleName("Windows 系统音量")
+        self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mute = self.action("取消静音", self.toggle_mute)
+        self.mute.setFixedWidth(84)
         row = QHBoxLayout()
+        row.setSpacing(12)
         row.addWidget(self.slider, 1)
-        row.addWidget(self.value)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.mute)
-        buttons.addStretch()
-        buttons.addWidget(close)
-        layout.addWidget(self.title)
-        layout.addWidget(self.detail)
-        layout.addLayout(row)
-        layout.addLayout(buttons)
+        row.addWidget(self.mute)
+        self.content.addLayout(row)
 
     def notify(self, slide, volume, muted, location=0):
         if not (self._busy or self._writes or self.slider.isSliderDown()):
@@ -431,7 +500,7 @@ class VolumePopup(CornerPopup):
             self._volume, self.muted = self._confirmed
             self._sync_controls()
         prefix = f"第{slide}页 · " if slide > 0 else ""
-        self._guidance = f"{prefix}点击或拖动滑条可调整 Windows 系统音量"
+        self._guidance = f"{prefix}点击或拖动调节音量"
         self.detail.setText(self._guidance)
         self.show_at(location)
 
@@ -440,7 +509,8 @@ class VolumePopup(CornerPopup):
         self.slider.setValue(self._volume)
         self._syncing = False
         self.value.setText(f"{self._volume}%")
-        self.title.setText("Windows 系统已静音" if self.muted else "调整 Windows 系统音量")
+        self.title.setText("Windows 已静音" if self.muted else "系统音量")
+        self.set_symbol("muted" if self.muted or not self._volume else "audio")
         self.mute.setText("取消静音" if self.muted else "静音")
 
     def change_volume(self, value):
@@ -492,19 +562,65 @@ class VolumePopup(CornerPopup):
             if not ok:
                 self._volume, self.muted = self._confirmed
                 self._sync_controls()
-                self.detail.setText("未能调整系统音量，请检查默认声音输出。")
+                self.detail.setText("未能调整，请检查声音输出")
 
         run_job(write, finished, lambda _name: finished((False, None)))
 
-    def dismiss(self):
+    def request_close(self):
+        self.dismiss(animated=True)
+
+    def dismiss(self, *, animated=False):
         self._flush_write()
         self.dismissed.emit()
-        self.close()
+        if animated:
+            super().request_close()
+        else:
+            self.close()
+
+
+class _UsageMeter(QProgressBar):
+    """Animate only the visual fill. The reported percentage always stays exact."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("MemoryMeter")
+        self.setRange(0, 100)
+        self.setTextVisible(False)
+        self.setFixedHeight(6)
+        self.setAccessibleName("系统内存占用率")
+        self.level = 0.0
+        self.motion = QVariantAnimation(self)
+        self.motion.setDuration(360)
+        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.motion.valueChanged.connect(self._frame)
+        self.valueChanged.connect(self._target)
+
+    def _frame(self, value):
+        self.level = value
+        self.update()
+
+    def _target(self, value):
+        self.motion.stop()
+        if not self.isVisible():
+            self._frame(float(value))
+            return
+        self.motion.setStartValue(self.level)
+        self.motion.setEndValue(float(value))
+        self.motion.start()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(CornerPopup.TRACK))
+        p.drawRoundedRect(QRectF(self.rect()), 3, 3)
+        p.setBrush(QColor(CornerPopup.INK))
+        p.drawRoundedRect(QRectF(0, 0, self.width() * self.level / 100, self.height()), 3, 3)
 
 
 class MemoryPopup(CornerPopup):
     def __init__(self, app, stack, snoozed_until="", store_snooze=None):
-        super().__init__(app, 460, 268, stack)
+        super().__init__(app, 194, stack)
         try:
             self._snoozed_until = float(snoozed_until)
         except (TypeError, ValueError):
@@ -512,44 +628,28 @@ class MemoryPopup(CornerPopup):
         self._store_snooze = store_snooze
         self._next_notice = 0
         self._before_confirmation = None
-        layout = self.body()
-        self.usage = self.heading()
-        self.reading = self.description()
-        self.meter = QProgressBar()
-        self.meter.setObjectName("MemoryMeter")
-        self.meter.setRange(0, 100)
-        self.meter.setTextVisible(False)
-        self.meter.setFixedHeight(8)
-        self.meter.setAccessibleName("系统内存占用率")
+        self.usage = QLabel()
+        self.header("memory", "系统内存占用", readout=self.usage)
+        self.reading = self.detail
+        self.meter = _UsageMeter()
+        self.content.addWidget(self.meter)
         self.detail = self.description()
-        self.optimize = QPushButton("优化内存")
-        self.optimize.clicked.connect(self._optimize)
-        self.cancel_optimize = QPushButton("取消")
-        self.cancel_optimize.clicked.connect(self._cancel_optimization)
+        self.details = self.notes(self.detail)
+        self.optimize = self.action("优化内存", self._optimize, primary=True)
+        self.cancel_optimize = self.action("取消", self._cancel_optimization)
         self.cancel_optimize.hide()
-        tasks = QPushButton("任务管理器")
-        tasks.clicked.connect(self._tasks)
-        self.snooze_button = QPushButton("1 小时内不再提醒")
-        self.snooze_button.clicked.connect(self.snooze)
-        close = QPushButton("关闭")
-        close.clicked.connect(self.close)
+        self.tasks = self.action("任务管理器", self._tasks)
+        self.snooze_button = self.action("静默 1 小时", self.snooze)
+        self.snooze_button.setAccessibleName("1 小时内不再提醒")
         actions = QHBoxLayout()
-        actions.addWidget(self.optimize)
-        actions.addWidget(self.cancel_optimize)
-        actions.addWidget(tasks)
-        actions.addStretch()
-        actions.addWidget(self.snooze_button)
-        actions.addWidget(close)
-        reading = QHBoxLayout()
-        reading.addWidget(self.heading("系统内存占用"))
-        reading.addStretch()
-        reading.addWidget(self.usage)
-        layout.addLayout(reading)
-        layout.addWidget(self.meter)
-        layout.addWidget(self.reading)
-        layout.addWidget(self.detail)
-        layout.addStretch()
-        layout.addLayout(actions)
+        actions.setSpacing(6)
+        for button in (self.optimize, self.cancel_optimize, self.tasks, self.snooze_button):
+            actions.addWidget(button, 1)
+        self.content.addLayout(actions)
+
+    def _message(self, text):
+        self.detail.setText(text)
+        self.details.verticalScrollBar().setValue(0)
 
     def notify(self, percent, available_mib, location=0):
         if self in self.stack.placements:
@@ -557,7 +657,7 @@ class MemoryPopup(CornerPopup):
         if monotonic() < self._next_notice or time() < self._snoozed_until or not self.optimize.isEnabled():
             return
         self.update_reading(percent, available_mib)
-        self.detail.setText("课前可按需优化整机内存，操作需要 Windows 管理员授权。")
+        self._message("建议先关闭不用的程序。\n优化内存需要 Windows 管理员授权。")
         self.show_at(location)
 
     def update_reading(self, percent, available_mib):
@@ -573,7 +673,7 @@ class MemoryPopup(CornerPopup):
         self._snoozed_until = time() + 3600
         if self._store_snooze is not None:
             self._store_snooze(self._snoozed_until)
-        self.close()
+        self.request_close()
 
     def closeEvent(self, event):
         self._cancel_optimization()
@@ -584,32 +684,33 @@ class MemoryPopup(CornerPopup):
     def _cancel_optimization(self):
         if self._before_confirmation is None:
             return
-        self.detail.setText(self._before_confirmation)
+        self._message(self._before_confirmation)
         self._before_confirmation = None
         self.optimize.setText("优化内存")
         self.cancel_optimize.hide()
+        self.tasks.show()
 
     def _optimize(self):
         if self._before_confirmation is None:
             self._before_confirmation = self.detail.text()
-            self.detail.setText("将回收整机工作集和缓存，包括前台程序，可能短时变慢。"
-                                "请在课前关闭 PowerPoint 后操作。")
+            self._message("将回收整机工作集和缓存，包括前台程序，可能短时变慢。请在课前关闭 PowerPoint 后操作。")
+            self.tasks.hide()
             self.optimize.setText("确认优化")
             self.cancel_optimize.show()
             return
 
         self._cancel_optimization()
         self.optimize.setEnabled(False)
-        self.detail.setText("正在等待管理员授权或 Windows 完成内存优化…")
+        self._message("正在等待管理员授权或 Windows 完成内存优化…")
 
         def ready(result):
-            self.detail.setText(self._optimization_summary(result))
+            self._message(self._optimization_summary(result))
             if result.after is not None:
                 self.update_reading(result.after.percent, result.after.available_mib)
             self.optimize.setEnabled(True)
 
         def failed(_name):
-            self.detail.setText("无法读取 Windows 内存优化结果。")
+            self._message("无法读取 Windows 内存优化结果。")
             self.optimize.setEnabled(True)
 
         run_job(optimize_system_memory, ready, failed)
@@ -632,4 +733,4 @@ class MemoryPopup(CornerPopup):
 
     def _tasks(self):
         run_job(open_task_manager, lambda _result: None,
-                lambda _name: self.detail.setText("未能打开 Windows 任务管理器。"))
+                lambda _name: self._message("未能打开 Windows 任务管理器。"))

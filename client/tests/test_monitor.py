@@ -133,7 +133,7 @@ class MonitorTest(unittest.TestCase):
         QTest.qWait(680)
         self.assertTrue(volume.isVisible())
         self.assertTrue(warning.isVisible())
-        self.assertLess(volume.geometry().bottom(), warning.y())
+        self.assertLess(warning.geometry().bottom(), volume.y())
         self.assertIn("外部视频链接失效", warning.title.text())
         watcher.playback_ok.emit()
         self.assertTrue(volume.isVisible())
