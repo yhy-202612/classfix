@@ -182,7 +182,9 @@ namespace EveTechSetup
             catch (Exception ex)
             {
                 status.Text = token.IsCancellationRequested ? "已取消，原有文件未更改。" : "未完成，请重试或使用同版完整 ZIP。";
-                if (!token.IsCancellationRequested) MessageBox.Show(this, ex.Message, "下载未完成");
+                if (!token.IsCancellationRequested)
+                    MessageBox.Show(this, ex.GetBaseException().Message + "\n\n也可将 " + Download.Archive
+                        + " 放到下载器旁再点重试。", "下载未完成");
                 meter.Value = 0;
             }
             finally

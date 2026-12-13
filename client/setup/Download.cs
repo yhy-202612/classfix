@@ -26,7 +26,9 @@ namespace EveTechSetup
         private static void Fetch(string path, Action<int, string> progress, CancellationToken cancel)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            using (var client = new HttpClient())
+            // Some Framework-compatible handlers ignore the system proxy unless it is explicit.
+            var proxy = WebRequest.DefaultWebProxy;
+            using (var client = new HttpClient(new HttpClientHandler { UseProxy = proxy != null, Proxy = proxy }))
             {
                 client.Timeout = TimeSpan.FromSeconds(60);
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("EveTechSetup/" + Release.Version);
