@@ -17,6 +17,7 @@ namespace EveTechSetup
 
         internal static string Destination(string parent)
         {
+            parent = Path.GetFullPath(parent);
             string path = Path.Combine(parent, "EveTech");
             for (int i = 1; Directory.Exists(path) || File.Exists(path); i++)
                 path = Path.Combine(parent, "EveTech-" + Release.Version + (i == 1 ? "" : "-" + i));
@@ -30,7 +31,7 @@ namespace EveTechSetup
             var proxy = WebRequest.DefaultWebProxy;
             using (var client = new HttpClient(new HttpClientHandler { UseProxy = proxy != null, Proxy = proxy }))
             {
-                client.Timeout = TimeSpan.FromSeconds(60);
+                client.Timeout = TimeSpan.FromMinutes(30);
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("EveTechSetup/" + Release.Version);
                 using (var message = client.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, cancel)
                                             .GetAwaiter().GetResult())

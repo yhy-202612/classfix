@@ -8,11 +8,12 @@ import './workbench.css'
 
 type Choice = {value: string, label: string}
 type Item = {text: string, disabled: boolean}
-type Group = {kind:'column'|'row'|'grid'|'panel', children:Block[], severity?:string}
+type Group = {kind:'column'|'row'|'grid'|'panel'|'wallpaper-details'|'wallpaper-tile', children:Block[], severity?:string, previewGrid?:boolean, positions?:{row:number,column:number}[]}
 type Control = {id:string, label:string, disabled:boolean, hint:string}
 type Fader = Control & {kind:'fader',min:number,max:number,value:number,hz?:number}
 type ResponseData = {kind:'response',values:number[],low:number,high:number}
-type Block = {grow?:boolean} & (Group | ResponseData | Fader | {kind:'curve',bands:Fader[]} | {kind:'text', role:string, text:string, status?:string} |
+type ImageData = {kind:'image',data:string,mime?:string,width:number,height:number}
+type Block = {grow?:boolean} & (Group | ResponseData | ImageData | Fader | {kind:'curve',bands:Fader[]} | {kind:'text', role:string, text:string, status?:string} |
   {kind:'icon',name:string} | {kind:'rule'} | {kind:'progress',value:number,max:number} | (Control & (
   {kind:'button',role:string,text:string} | {kind:'switch',text:string,checked:boolean} |
   {kind:'select',value:number,choices:string[]} | {kind:'list',value:number,choices:Item[]} |
@@ -314,8 +315,21 @@ function PageBody({route,page,host,color,webgl}:{
     const key='id' in b?b.id:i
     switch(b.kind) {
       case 'panel': case 'row': case 'column': case 'grid':
+        if (b.kind === 'grid' && b.previewGrid)
+          return <div key={key} className="wallpaper-preview-grid">{b.children.map(draw)}</div>
+        if (b.kind === 'grid' && b.positions?.length === b.children.length &&
+            b.positions.some((pos,j)=>pos.row!==Math.floor(j/5)||pos.column!==j%5))
+          return <div key={key} className="wallpaper-preview-grid">{b.children.map(draw)}</div>
         return <div key={key} data-grow={b.grow} data-severity={b.severity}
           className={'work-'+b.kind}>{b.children.map(draw)}</div>
+      case 'wallpaper-details':
+        return <div key={key} className="wallpaper-details">{b.children.map(draw)}</div>
+      case 'wallpaper-tile':
+        return <div key={key} className="wallpaper-preview-tile">{b.children.map(draw)}</div>
+      case 'image':
+        return b.data ? <img key={key} className="wallpaper-preview-image" alt="壁纸预览"
+          src={`data:${b.mime||'image/png'};base64,${b.data}`} /> :
+          <div key={key} className="wallpaper-preview-image wallpaper-preview-empty">暂无预览</div>
       case 'text':
         return <div key={key} className="work-copy" data-role={b.role} data-status={b.status}
           data-grow={b.grow}>{b.text}</div>

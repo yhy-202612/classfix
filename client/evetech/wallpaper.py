@@ -234,6 +234,29 @@ def bing_executable(local=None):
     return exe if exe.is_file() else None
 
 
+def bing_thumbnail():
+    """Return the latest local Bing background, if the official app caches one."""
+    try:
+        local = _windows_user_data()
+    except WallpaperError:
+        return None
+    roots = (local / "Microsoft" / "BingWallpaperApp" / "WPImages",
+             local / "Microsoft" / "BingWallpaper" / "WPImages")
+    candidates = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            candidates.extend(path for path in root.iterdir()
+                              if path.is_file() and path.suffix.casefold() in {".jpg", ".jpeg", ".png", ".webp"})
+        except OSError:
+            continue
+    try:
+        return max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
+    except OSError:
+        return None
+
+
 def dependency_state(key):
     """What the manager UI needs: installed, running and where it lives."""
     if key == "lively":

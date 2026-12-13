@@ -18,6 +18,7 @@ namespace EveTechSetup
         private readonly string local = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Download.Archive);
         private string parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
         private string installed;
+        private string existingInstall;
         private CancellationTokenSource cancel;
         private static readonly Color Ink = Color.FromArgb(35, 36, 41);
         private static readonly Color Muted = Color.FromArgb(85, 88, 98);
@@ -103,6 +104,7 @@ namespace EveTechSetup
             folder.ReadOnly = true;
             folder.BackColor = Color.White;
             folder.Text = Download.Destination(parent);
+            existingInstall = ExistingInstall(parent);
             Add(folder, 30, 282, 382, 30);
             browse = ActionButton("更改…", 424, 275, 92, Choose);
             Add(meter, 29, 333, 486, 9);
@@ -110,6 +112,14 @@ namespace EveTechSetup
             secondary = ActionButton("退出", 272, 402, 100, StopOrOpen);
             proceed = ActionButton("开始下载", 384, 402, 132, Start, true);
             AcceptButton = proceed;
+            if (existingInstall != null)
+            {
+                folder.Text = existingInstall;
+                status.Text = "检测到已有 EveTech 安装。可打开它，或通过“更改…”选择空目录安装新副本。";
+                secondary.Text = "打开已安装版";
+                proceed.Text = "选择新目录安装";
+                proceed.Enabled = false;
+            }
             FormClosing += delegate(object sender, FormClosingEventArgs e)
             {
                 if (cancel != null && e.CloseReason == CloseReason.UserClosing)
@@ -119,6 +129,12 @@ namespace EveTechSetup
                 }
             };
             ResumeLayout(true);
+        }
+
+        private static string ExistingInstall(string parent)
+        {
+            string exe = Path.Combine(parent, "EveTech", "EveTech.exe");
+            return File.Exists(exe) ? Path.GetDirectoryName(exe) : null;
         }
 
         private static void Open(string path)
@@ -133,7 +149,22 @@ namespace EveTechSetup
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 parent = dialog.SelectedPath;
-                folder.Text = Download.Destination(parent);
+                existingInstall = ExistingInstall(parent);
+                folder.Text = existingInstall ?? Download.Destination(parent);
+                if (existingInstall != null)
+                {
+                    status.Text = "此位置已有 EveTech。选择“打开已安装版”或再选一个新目录安装；不会覆盖旧版本。";
+                    secondary.Text = "打开已安装版";
+                    proceed.Text = "选择新目录安装";
+                    proceed.Enabled = false;
+                }
+                else
+                {
+                    status.Text = "将安装到新目录，现有 EveTech 安装与数据会保留。";
+                    secondary.Text = "退出";
+                    proceed.Text = "开始下载";
+                    proceed.Enabled = true;
+                }
             }
         }
 
@@ -146,14 +177,25 @@ namespace EveTechSetup
 
         private void StopOrOpen(object sender, EventArgs e)
         {
-            if (cancel != null) Cancel();
-            else if (installed == null) Close();
-            else Open(installed);
+            if (cancel != null) { Cancel(); return; }
+            string path = installed ?? existingInstall;
+            if (path != null)
+            {
+                Open(Path.Combine(path, "EveTech.exe"));
+                Close();
+            }
+            else Close();
         }
 
         private async void Start(object sender, EventArgs e)
         {
             if (installed != null) { Open(Path.Combine(installed, "EveTech.exe")); return; }
+            if (existingInstall != null)
+            {
+                MessageBox.Show(this, "请先打开已有版本，或通过“更改…”选择空目录。现有安装不会被覆盖。",
+                                "已有 EveTech", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             bool include = goose.Checked, ready = false;
             cancel = new CancellationTokenSource();
             var token = cancel.Token;

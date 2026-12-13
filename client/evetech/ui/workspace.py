@@ -8,9 +8,10 @@ requested by the web client.
 from itertools import count
 from weakref import WeakSet
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton, QSpinBox)
+                               QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton,
+                               QSpinBox, QVBoxLayout)
 from shiboken6 import isValid
 
 from .tuner_controls import Equalizer, Fader, Response
@@ -110,12 +111,34 @@ class Workspace:
         if not children:
             return None
         kind = "grid" if isinstance(layout, QGridLayout) else "row" if isinstance(layout, QHBoxLayout) else "column"
-        return {"kind": kind, "children": children}
+        block = {"kind": kind, "children": children}
+        if isinstance(layout, QGridLayout):
+            positions = []
+            for i in range(layout.count()):
+                row, column, _row_span, _column_span = layout.getItemPosition(i)
+                positions.append({"row": row, "column": column})
+            block["positions"] = positions
+        if isinstance(layout, QVBoxLayout) and getattr(layout.parent(), "objectName", lambda: "")() == "WallpaperPreviewDetails":
+            block["kind"] = "wallpaper-details"
+        return block
 
     def control(self, widget, preview):
         w = widget
         role = w.property("role") or ""
         if isinstance(w, QLabel):
+            if w.objectName() == "WallpaperPreview":
+                pixmap = w.pixmap()
+                if pixmap is not None and not pixmap.isNull():
+                    image = pixmap.toImage().scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                                     Qt.TransformationMode.SmoothTransformation)
+                    buffer = QBuffer()
+                    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+                    image.save(buffer, "JPEG", 76)
+                    import base64
+                    encoded = base64.b64encode(bytes(buffer.data())).decode("ascii")
+                    return {"kind": "image", "data": encoded, "mime": "image/jpeg",
+                            "width": image.width(), "height": image.height()}
+                return {"kind": "image", "data": "", "width": 0, "height": 0}
             if not preview and isinstance(w, StatusLabel) and w not in self.bound:
                 w.textChanged.connect(self.changed)
                 self.bound.add(w)
@@ -136,6 +159,13 @@ class Workspace:
             block = self.layout(w.layout(), preview)
             if block and w.objectName() == "Panel":
                 block["kind"] = "panel"
+            elif block and w.objectName() == "WallpaperDetails":
+                block["kind"] = "wallpaper-details"
+            elif block and w.objectName() == "WallpaperPreviewGrid":
+                block["kind"] = "grid"
+                block["previewGrid"] = True
+            elif block and w.objectName() == "WallpaperTile":
+                block["kind"] = "wallpaper-tile"
             if block and w.property("severity"):
                 block["severity"] = w.property("severity")
             return block

@@ -224,7 +224,12 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertEqual(page.heading, "壁纸管理")
         self.assertIn("Lively Wallpaper · 已安装", page.summary.text())
         self.assertIn("Bing 壁纸 · 未安装", page.summary.text())
-        self.assertEqual(page.wallpaper_list.count(), 3)  # Aurora, Bing, one library item
+        self.assertEqual(page.wallpaper_stack.count(), 3)  # Aurora, Bing, one library item.
+        self.assertEqual(page.grid.count(), 3)
+        self.assertEqual(page.grid.getItemPosition(0), (0, 0, 1, 1))
+        self.assertEqual(page.grid.getItemPosition(2), (0, 2, 1, 1))
+        self.assertEqual(page.preview_mode.accessibleName(), "预览模式")
+        self.assertEqual(page.grid.count(), 3)  # Aurora, Bing, one library item
         state, install, open_button, uninstall = page.host_rows["lively"]
         self.assertEqual(state.text(), "已安装")
         self.assertTrue(install.isHidden())

@@ -1,8 +1,12 @@
 """Wallpaper manager: local wallpapers, their hosts, and dependency installation."""
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QVBoxLayout
+from pathlib import Path
+
+from PySide6.QtCore import QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QMessageBox, QScrollArea, QSizePolicy, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from .. import wallpaper
 from ..startup import startup_enabled
@@ -11,6 +15,42 @@ from .jobs import run_job
 from .widgets import button, clear, horizontal, label, panel, rule
 from .window import Page
 
+
+
+class WallpaperTile(QFrame):
+    """Fixed-height image preview and compact metadata/action."""
+
+    def __init__(self, item, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Panel")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(7, 7, 7, 8)
+        layout.setSpacing(4)
+        self.preview = QLabel()
+        self.preview.setObjectName("WallpaperPreview")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setFixedHeight(82)
+        self.preview.setMinimumWidth(48)
+        self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        source = item.get("thumbnail")
+        pixmap = QPixmap(str(source)) if source else QPixmap()
+        if pixmap.isNull():
+            self.preview.setText("暂无预览")
+            self.preview.setAccessibleName(item["name"] + "，暂无预览")
+        else:
+            self.preview.setPixmap(pixmap.scaled(300, 169,
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation))
+        layout.addWidget(self.preview)
+        title = label(item["name"], "strong", wrap=False)
+        title.setToolTip(item["name"])
+        layout.addWidget(title)
+        description = label(item["description"], "small", wrap=False)
+        description.setToolTip(item["description"])
+        layout.addWidget(description)
+        self.apply_button = button("应用", item["apply"], "primary")
+        layout.addWidget(self.apply_button)
 
 def busy_buttons(page):
     """Every action that must stay disabled while one wallpaper job runs."""
@@ -29,6 +69,12 @@ class WallpaperPage(Page):
         self.save_values = save_values
         self.open_startup = open_startup
         self.states = {}
+        self.wallpaper_items = []
+        self.wallpaper_actions = []
+        self.wallpaper_apply_callbacks = []
+        self.view_mode = settings.get("wallpaper_view_mode", "details")
+        if self.view_mode not in ("details", "preview"):
+            self.view_mode = "details"
 
         card, content = panel()
         row = horizontal(10)
@@ -44,13 +90,44 @@ class WallpaperPage(Page):
         card, content = panel()
         row = horizontal(10)
         row.addWidget(label("我的壁纸", "heading"), 1)
+        row.addWidget(label("显示方式", "muted", wrap=False))
+        self.details_mode = QToolButton()
+        self.details_mode.setText("详细信息")
+        self.details_mode.setCheckable(True)
+        self.details_mode.setAccessibleName("详细信息模式")
+        self.details_mode.setToolTip("以列表显示壁纸名称和来源")
+        self.preview_mode = QToolButton()
+        self.preview_mode.setText("预览模式")
+        self.preview_mode.setCheckable(True)
+        self.preview_mode.setAccessibleName("预览模式")
+        self.preview_mode.setToolTip("每行五列显示壁纸预览")
+        self.mode_group = QWidget()
+        mode_row = QHBoxLayout(self.mode_group)
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        mode_row.setSpacing(2)
+        mode_row.addWidget(self.details_mode)
+        mode_row.addWidget(self.preview_mode)
+        row.addWidget(self.mode_group)
         row.addWidget(button("打开 Lively 库", lambda: self.run_wallpaper(wallpaper.open_lively), "link"))
         row.addWidget(button("添加本地壁纸…", self.add_wallpaper, "link"))
         content.addLayout(row)
         content.addWidget(label("点「应用」把壁纸交给对应软件播放；暂停后桌面保持当前画面。", "muted"))
-        self.wallpaper_list = QVBoxLayout()
-        self.wallpaper_list.setSpacing(8)
-        content.addLayout(self.wallpaper_list)
+        # Direct widgets keep this section projectable by the glass workspace.
+        self.wallpaper_list = QWidget()
+        self.wallpaper_list.setObjectName("WallpaperDetails")
+        self.wallpaper_stack = QVBoxLayout(self.wallpaper_list)
+        self.wallpaper_stack.setContentsMargins(0, 0, 0, 0)
+        self.wallpaper_stack.setSpacing(8)
+        content.addWidget(self.wallpaper_list)
+        self.grid_container = QWidget()
+        self.grid_container.setObjectName("WallpaperPreviewGrid")
+        self.grid = QGridLayout(self.grid_container)
+        self.grid.setContentsMargins(2, 2, 2, 2)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(8)
+        content.addWidget(self.grid_container)
+        self.details_mode.clicked.connect(lambda: self.set_view_mode("details"))
+        self.preview_mode.clicked.connect(lambda: self.set_view_mode("preview"))
         content.addWidget(rule())
         row = horizontal()
         self.pause = button("暂停动态壁纸", lambda: self.run_wallpaper(
@@ -96,9 +173,25 @@ class WallpaperPage(Page):
         self.aurora_apply = button("应用极光", lambda: self.run_wallpaper(wallpaper.apply_aurora), "primary")
         self.lively_open = button("打开 Lively", lambda: self.run_wallpaper(wallpaper.open_lively))
         self.bing_open = button("启动 Bing 壁纸", lambda: self.run_wallpaper(wallpaper.launch_bing))
+        self.refresh_wallpapers()
+        self.set_view_mode(self.view_mode, persist=False)
         self.refresh()
 
     # ------------------------------------------------------------------ 状态
+    def set_view_mode(self, mode, persist=True):
+        if mode not in ("details", "preview"):
+            return False
+        self.view_mode = mode
+        self.details_mode.setChecked(mode == "details")
+        self.preview_mode.setChecked(mode == "preview")
+        self.wallpaper_list.setVisible(mode == "details")
+        self.grid_container.setVisible(mode == "preview")
+        if persist and self.values.get("wallpaper_view_mode") != mode:
+            if self.save_values({"wallpaper_view_mode": mode}):
+                self.values["wallpaper_view_mode"] = mode
+        self.content_changed.emit()
+        return True
+
     def refresh(self):
         states = {key: wallpaper.dependency_state(key) for key in ("lively", "bing")}
         self.states = states
@@ -116,25 +209,52 @@ class WallpaperPage(Page):
         self.refresh_wallpapers()
         self.content_changed.emit()
 
-    def refresh_wallpapers(self):
-        clear(self.wallpaper_list)
-        cards = [("极光天幕 2.3", "EveTech 内置 · 由 Lively 播放",
-                  lambda: self.run_wallpaper(wallpaper.apply_aurora)),
-                 ("Bing 每日壁纸", "微软每日图片 · 由 Bing 壁纸更新",
-                  lambda: self.run_wallpaper(wallpaper.launch_bing))]
+    def wallpaper_cards(self):
+        cards = [{"name": "极光天幕 2.3", "description": "EveTech 内置 · 由 Lively 播放",
+                  "thumbnail": wallpaper.aurora_source() / "thumbnail.jpg",
+                  "apply": lambda: self.run_wallpaper(wallpaper.apply_aurora)}]
+        bing_preview = getattr(wallpaper, "bing_thumbnail", lambda: None)()
+        cards.append({"name": "Bing 每日壁纸", "description": "微软每日图片 · 由 Bing 壁纸更新",
+                      "thumbnail": bing_preview,
+                      "apply": lambda: self.run_wallpaper(wallpaper.launch_bing)})
         for item in wallpaper.lively_wallpapers():
-            cards.append((item["name"], "Lively 壁纸库 · " + (item["type"] or "本机壁纸"),
-                          lambda path=item["path"]: self.run_wallpaper(
-                              lambda: wallpaper.apply_lively_wallpaper(path))))
-        for name, description, apply in cards:
+            cards.append({"name": item["name"],
+                          "description": "Lively 壁纸库 · " + (item["type"] or "本机壁纸"),
+                          "thumbnail": Path(item["path"]) / "thumbnail.jpg",
+                          "apply": lambda path=item["path"]: self.run_wallpaper(
+                              lambda: wallpaper.apply_lively_wallpaper(path))})
+        return cards
+
+    def refresh_wallpapers(self):
+        self.wallpaper_data = self.wallpaper_cards()
+        for action in self.wallpaper_actions:
+            action.setParent(None)
+            action.deleteLater()
+        self.wallpaper_actions.clear()
+        self.wallpaper_apply_callbacks.clear()
+        clear(self.wallpaper_stack)
+        while self.grid.count():
+            cell = self.grid.takeAt(0)
+            if cell.widget() is not None:
+                cell.widget().deleteLater()
+        for index, item in enumerate(self.wallpaper_data):
             row = horizontal(10)
             words = QVBoxLayout()
             words.setSpacing(2)
-            words.addWidget(label(name, "strong"))
-            words.addWidget(label(description, "small"))
+            words.addWidget(label(item["name"], "strong"))
+            words.addWidget(label(item["description"], "small"))
             row.addLayout(words, 1)
-            row.addWidget(button("应用", apply, "primary"))
-            self.wallpaper_list.addLayout(row)
+            detail_action = button("应用", item["apply"], "primary")
+            row.addWidget(detail_action)
+            row_widget = QWidget()
+            row_widget.setLayout(row)
+            self.wallpaper_stack.addWidget(row_widget)
+            self.wallpaper_actions.append(detail_action)
+            self.wallpaper_apply_callbacks.append(item["apply"])
+            tile = WallpaperTile(item)
+            self.grid.addWidget(tile, index // 5, index % 5)
+            self.wallpaper_actions.append(tile.apply_button)
+            self.wallpaper_apply_callbacks.append(item["apply"])
         self.content_changed.emit()
 
     def add_wallpaper(self):
