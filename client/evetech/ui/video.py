@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QApplication, QFileDialog, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar)
 
 from ..find import repair, reveal, search
@@ -54,6 +54,20 @@ class VideoPage(Page):
         self.find_token = None
         self.render()
 
+    def inspect_open_failure(self):
+        # Dialogs identify a process, not a particular file. Never attach
+        # whichever deck happens to be active, or run a probe automatically.
+        if self.busy:
+            QMessageBox.information(self, "正在检查", "请等当前课件检查完成后再试。")
+            return
+        if self.stage and (self.case != "open" or self.deck_path or self.stage != 1):
+            answer = QMessageBox.question(self, "切换诊断", "结束当前诊断，改为检查课件能否打开？",
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.begin("open")
+
     def begin(self, case):
         if self.busy:
             return
@@ -98,6 +112,8 @@ class VideoPage(Page):
                 3: "已完成：定位视频来源    ·    待检查：编码及实际播放",
                 4: "已完成：本机检测    ·    实际恢复由放映验证",
             }
+            if self.case == "open":
+                hints[1] = "选择刚才打不开的课件，确认后点「开始打开测试」。保留原件，用副本检查。"
             self.body.addWidget(label(hints[self.stage], "small"))
         if self.error:
             self.body.addWidget(label(self.error, "muted"))

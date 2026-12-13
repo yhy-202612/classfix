@@ -97,6 +97,31 @@ class OverlayTest(unittest.TestCase):
             button.click()
             self.assertEqual(fired.count(), 1)
 
+    def test_open_error_shows_action_and_uses_latest_saved_seconds_on_arrival(self):
+        settings = {"error_popup_seconds": "9"}
+        alerts = MediaAlerts(self.app, self.stack, settings)
+        requested = QSignalSpy(alerts.check_requested)
+        problem = MediaProblem(0, "打开失败", "文件可能损坏", "发现内容有问题。",
+                               action="请保留原件并检查副本。", open_failure=True)
+        first = alerts.notify_problem(problem, 0)
+        second = alerts.notify_problem(problem, 0)
+        self.assertEqual(first.countdown.duration(), 9000)
+        lane = self.stack.placements[first]
+        settings["error_popup_seconds"] = "5"
+        lane.animation.setCurrentTime(lane.animation.duration())
+        lane.animation.setCurrentTime(lane.animation.duration())
+        self.assertEqual(first.countdown.duration(), 9000)
+        self.assertEqual(second.countdown.duration(), 5000)
+        self.assertTrue(second.recovery.isVisible())
+        self.assertIn(problem.action, second.recovery.text())
+        self.assertIn(problem.powerpoint_error, second.powerpoint_error.text())
+        self.assertTrue(second.check_file.isVisible())
+        self.assertNotIn("第", second.title.text())
+        second.check_file.click()
+        self.assertEqual(requested.count(), 1)
+        lane.animation.setCurrentTime(lane.animation.duration())
+        first.close()
+
     def test_each_report_is_queued_even_when_its_text_is_the_same(self):
         alerts = MediaAlerts(self.app, self.stack)
         problem = self.problem()

@@ -42,6 +42,30 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.app.processEvents()
         self.page = self.window.pages["settings"][0]
 
+    def test_popup_seconds_persist_in_both_modes_and_reject_bad_values(self):
+        import json
+        from evetech.ui.weblayer import JsApi
+        from evetech.ui.overlay import popup_seconds
+
+        p = self.page
+        bridge = SettingsBridge(p, p)
+        bridge.watch()
+        api = JsApi(bridge)
+        self.assertEqual(p.popup_seconds.value(), 12)
+        for seconds in [1, 60, 25, 0, 61]:
+            args = [25, True, True, "", p.startup.isChecked(), seconds]
+            self.assertEqual(api.invoke("saveMonitor", json.dumps(args)), {"ok": 1 <= seconds <= 60})
+        self.assertEqual(p.popup_seconds.value(), 25)
+        self.assertEqual(popup_seconds(self.window.settings_values), 25)
+        self.assertEqual(self.store.settings()["error_popup_seconds"], "25")
+        with patch("evetech.ui.preferences.set_startup", return_value=True):
+            p.popup_seconds.setValue(9)
+            self.assertTrue(p.save())
+        self.assertEqual(popup_seconds(self.store.settings()), 9)
+        self.assertEqual(popup_seconds(self.window.settings_values), 9)
+        for bad in ("", "3.2", "NaN", "-1", "61", None):
+            self.assertEqual(popup_seconds({"error_popup_seconds": bad}), 12)
+
     def test_native_deck_keeps_edits_and_does_not_scroll_the_shell(self):
         p = self.page
         self.assertEqual(list(p.buttons), ["appearance", "monitor", "ai", "updates"])

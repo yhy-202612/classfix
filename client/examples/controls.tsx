@@ -18,7 +18,7 @@ setGlassTempo('quick')
 
 const sections = [
   { value: 'appearance', label: '外观', keywords: ['主题', '配色', '经典', '玻璃'] },
-  { value: 'monitor', label: '后台监视', keywords: ['开机', '音量', '内存', '键盘', '媒体', '追踪', 'FFprobe', 'PPT'] },
+  { value: 'monitor', label: '后台监视', keywords: ['弹窗', '报错', '停留', '时长', '打开失败', '开机', '音量', '内存', '键盘', '媒体', '追踪', 'FFprobe', 'PPT'] },
   { value: 'ai', label: 'AI 服务', keywords: ['Ollama', 'DeepSeek', '模型', '密钥'] },
   { value: 'updates', label: '更新', keywords: ['版本', '升级', '安装'] },
 ]
@@ -57,6 +57,7 @@ type State = {
   workspace:Shell,
   section:string, version:string, location:string, theme:string, material:string, dark:boolean, palette:Palette,
   themes:(Option & {colors:Palette})[], monitor:boolean, etw:boolean, memory:boolean, threshold:number,
+  popupSeconds:number, popupMin:number, popupMax:number,
   startup:boolean, eventLog:string, path:string, detected:string, provider:string, url:string, model:string,
   ollama:string, ollamaModel:string, models:Option[], aiStatus:string, localStatus:string, readingModels:boolean,
   auto:boolean, updateLabel:string, updateStatus:string, updateAction:string, updating:boolean,
@@ -71,7 +72,7 @@ type Bridge = Commands & {
   openExamples:()=>void, checkUpdates:()=>void, setMonitoring:(on:boolean)=>void
   action:(name:string, done:Result)=>void
   applyAppearance:(theme:string, material:string, x:number, y:number, done:Result)=>void
-  saveMonitor:(threshold:number, etw:boolean, memory:boolean, path:string, startup:boolean, done:Result)=>void
+  saveMonitor:(threshold:number, etw:boolean, memory:boolean, path:string, startup:boolean, seconds:number, done:Result)=>void
   saveKeyboard:(enabled:boolean, done:Result)=>void
   saveMemory:(enabled:boolean, done:Result)=>void
   saveUpdates:(on:boolean, done:Result)=>void, saveBing:(on:boolean,done:Result)=>void
@@ -226,6 +227,9 @@ function Workspace({host}:{host:Bridge}) {
           <p>仅在确认播放异常时追踪 PowerPoint，最长 8 秒。诊断证据保存在本机。</p>
           <Slider item={{title:'低音量提醒阈值',min:5,max:80,step:1,value:s.threshold,suffix:'%'}}
                   change={threshold=>change({threshold})} color={accent}/>
+          <Slider item={{title:'报错弹窗停留时间',min:s.popupMin,max:s.popupMax,step:1,value:s.popupSeconds,suffix:' 秒'}}
+                  change={popupSeconds=>change({popupSeconds})} color={accent}/>
+          <p>后台监视也会检查课件打开失败的报错。鼠标移入报错弹窗可暂停计时。</p>
           <Toggle label="登录 Windows 后自动启动 EveTech" color={accent} value={s.startup} change={startup=>change({startup})}/>
         </Panel>
         <Panel title="媒体检测">
@@ -235,8 +239,8 @@ function Workspace({host}:{host:Bridge}) {
           </div>
           <Notice text={s.detected}/>
           <div className="actions">{save('保存监视设置',
-            done=>host.saveMonitor(s.threshold,s.etw,s.memory,s.path,s.startup,done),
-            ()=>forget('threshold','etw','memory','startup','path'))}</div>
+            done=>host.saveMonitor(s.threshold,s.etw,s.memory,s.path,s.startup,s.popupSeconds,done),
+            ()=>forget('threshold','popupSeconds','etw','memory','startup','path'))}</div>
         </Panel>
       </>
       case 'ai': return <Panel title="AI 服务">

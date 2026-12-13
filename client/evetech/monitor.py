@@ -10,14 +10,14 @@ from time import time
 
 import psutil
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from .audio import read_system_volume
 from .flow import standard_video
 from .layered import PlaybackFailure
 from .media_trace import powerpoint_target
 from .model import Check
-from .powerpoint_errors import read_powerpoint_errors
+from .powerpoint_errors import OfficeLabels, read_powerpoint_errors
 from .pptx import find_ffprobe, probe_asset, read_deck
 from .ui.jobs import run_job
 
@@ -30,6 +30,8 @@ class MediaProblem:
     powerpoint_error: str = ""
     presentation: str = ""
     api_error: str = ""
+    action: str = ""
+    open_failure: bool = False
 
 
 def _scan_presentation(path, ffprobe_setting=""):
@@ -192,6 +194,7 @@ class PowerPointWatcher(QObject):
     playback_failure = Signal(object)
     media_record = Signal(object)
     dialog_error = Signal(object)
+    _dialogs_changed = Signal(object, object)
     slideshow_changed = Signal(bool)
     video_available = Signal(int, str, object)
     presentation_changed = Signal(str, int)
@@ -224,13 +227,8 @@ class PowerPointWatcher(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(interval)
         self.timer.timeout.connect(self.poll)
-        # PowerPoint 报错读取是 EnumWindows 扫描（预算 80ms），放在 UI 线程会挤掉后面的
-        # 对话框；改为后台线程定时采样，主线程只读缓存。
-        self._errors_lock = threading.Lock()
-        self._errors_cache = []
-        self._scan_thread = None
         self._scan_stop = None
-        self._powerpoint_active = False
+        self._dialogs_changed.connect(self._receive_dialogs, Qt.ConnectionType.QueuedConnection)
         if sys.platform == "win32":
             try:
                 import comtypes
@@ -292,49 +290,52 @@ class PowerPointWatcher(QObject):
         return self.current_presentation, self.current_slide
 
     def _start_error_scan(self):
-        if self._scan_thread is not None:
+        if self._scan_stop is not None or sys.platform != "win32":
             return
-        self._scan_stop = threading.Event()
-        self._scan_thread = threading.Thread(target=self._scan_errors,
-                                             name="EveTech PowerPoint errors", daemon=True)
-        self._scan_thread.start()
+        stop = self._scan_stop = threading.Event()
+        threading.Thread(target=self._scan_errors, args=(stop,),
+                         name="EveTech PowerPoint errors", daemon=True).start()
 
     def _stop_error_scan(self):
         if self._scan_stop is not None:
             self._scan_stop.set()
-        self._scan_thread = None
-        self._scan_stop = None
+            self._scan_stop = None
 
-    def _scan_errors(self):
-        stop = self._scan_stop
-        if stop is None:
-            return
+    def _scan_errors(self, stop):
+        # Modal startup errors may be the only sign of PowerPoint. Never wait
+        # for a presentation, a COM connection or the next slide poll. Queue
+        # transitions in order so a short-lived dialog isn't overwritten.
+        labels = OfficeLabels()
+        previous = ()
         while not stop.is_set():
             try:
-                errors = read_powerpoint_errors()
+                current = read_powerpoint_errors(labels)
             except Exception:
-                errors = []
-            with self._errors_lock:
-                self._errors_cache = list(errors)
-            # PowerPoint 没运行时没必要 0.9 秒扫一次，降到 3 秒。
-            stop.wait(0.9 if self._powerpoint_active else 3.0)
+                current = previous
+            if current != previous and not stop.is_set():
+                self._dialogs_changed.emit(stop, current)
+                previous = current
+            stop.wait(0.4)
 
-    def _current_errors(self):
-        with self._errors_lock:
-            return list(self._errors_cache)
+    @Slot(object, object)
+    def _receive_dialogs(self, stop, errors):
+        if self._scan_stop is not stop or stop.is_set() or not self.enabled:
+            return
+        self._report_dialog_errors(errors)
+        self._report_media_errors(self.show_location, errors)
 
     def poll(self):
         if not self.enabled or sys.platform != "win32":
             return
-        # Read modal dialogs before asking COM. It can reject or delay calls
-        # while PowerPoint waits for a response to a dialog.
-        errors = self._current_errors()
-        self._report_dialog_errors(errors)
+        if not self.slideshow_active and any(e.open_failure for e in self._visible_dialog_errors):
+            # Starting Office can block automation while its dialog is modal.
+            # The independent scanner will release this gate when it closes.
+            self.status.emit("PowerPoint 打开课件遇到问题，详见诊断记录")
+            return
         try:
             from comtypes.client import GetActiveObject
             powerpoint = GetActiveObject("PowerPoint.Application", dynamic=True)
         except Exception:
-            self._powerpoint_active = False
             self.status.emit("等待 PowerPoint")
             self.show_location = 0
             self._set_slideshow(False)
@@ -343,9 +344,7 @@ class PowerPointWatcher(QObject):
             self._volume_announced.clear()
             self._player_states.clear()
             self._player_page = None
-            self._report_media_errors(0, errors)
             return
-        self._powerpoint_active = True
         location = 0
         status = "正在监视 PowerPoint"
         try:
@@ -359,7 +358,6 @@ class PowerPointWatcher(QObject):
                 status = "PowerPoint 课件列表暂不可读"
         self.show_location = location
         self.status.emit(status)
-        self._report_media_errors(location, errors)
 
     def _report_dialog_errors(self, errors):
         current = set()
@@ -369,8 +367,9 @@ class PowerPointWatcher(QObject):
             current.add(error)
             if error not in self._visible_dialog_errors:
                 self.dialog_error.emit(error)
-                self.media_problem.emit(MediaProblem(0, error.title, "检测到 PowerPoint 报错对话框。",
-                                                     error.text), error.hwnd)
+                problem = MediaProblem(0, error.title, error.cause or "检测到 PowerPoint 报错对话框。",
+                                       error.text, action=error.action, open_failure=error.open_failure)
+                self.media_problem.emit(problem, error.hwnd)
         self._visible_dialog_errors = current
 
     def _report_media_errors(self, location, errors):

@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -169,6 +170,33 @@ class MonitorTest(unittest.TestCase):
         watcher._report_dialog_errors((error,))
         self.assertEqual(dialogs, [error, error])
         self.assertEqual(playback, [])
+
+    def test_dialog_transitions_survive_before_com_is_ready_and_stop_invalidates_them(self):
+        watcher = PowerPointWatcher(lambda: "", interval=60000)
+        self.addCleanup(watcher.shutdown)
+        dialogs, popups = [], []
+        watcher.dialog_error.connect(dialogs.append)
+        watcher.media_problem.connect(lambda problem, hwnd: popups.append((problem, hwnd)))
+        error = PowerPointError(10, 55, "课件打开失败", "无法读取课件。", "检查副本。",
+                                cause="原因待核实", open_failure=True)
+        stop = watcher._scan_stop = threading.Event()
+        with patch("evetech.monitor.read_powerpoint_errors", side_effect=[(error,), (error,), ()]), \
+             patch.object(stop, "wait") as wait:
+            wait.side_effect = lambda _seconds: stop.set() if wait.call_count == 3 else None
+            watcher._scan_errors(stop)
+        # Stale packets from a stopped monitor are never displayed.
+        self.app.processEvents()
+        self.assertEqual(popups, [])
+        token = watcher._scan_stop = threading.Event()
+        watcher._dialogs_changed.emit(token, (error,))
+        watcher._dialogs_changed.emit(token, (error,))
+        watcher._dialogs_changed.emit(token, ())
+        self.app.processEvents()
+        self.assertEqual(dialogs, [error])
+        self.assertEqual(popups[0][0].detail, error.cause)
+        self.assertEqual(popups[0][0].action, error.action)
+        self.assertTrue(popups[0][0].open_failure)
+        self.assertFalse(watcher._visible_dialog_errors)
 
     def test_non_video_page_of_same_deck_never_triggers(self):
         watcher, powerpoint = self.watcher_for_state(3)

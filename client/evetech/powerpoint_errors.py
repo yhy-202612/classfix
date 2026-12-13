@@ -7,6 +7,7 @@ is attributed to a PowerPoint process, not to a particular presentation or page.
 import ctypes
 import re
 import sys
+import threading
 from ctypes import wintypes
 from dataclasses import dataclass
 from functools import lru_cache
@@ -92,6 +93,10 @@ class PowerPointError:
     text: str
     action: str
     media: bool = False
+    cause: str = ""
+    open_failure: bool = False
+
+
 _WM_GETTEXT = 0x000D
 _READ_FLAGS = 0x0001 | 0x0002 | 0x0020  # BLOCK | ABORTIFHUNG | ERRORONEXIT
 _TEXT_CAPACITY = 4096
@@ -181,27 +186,182 @@ def _native_dialogs():
     return dialogs
 
 
+# PowerPoint frequently puts a complete path between words such as "发现"
+# and "内容". File names can themselves contain words like 视频 or 损坏.
+_DECK_PATH = re.compile(r"(?:[a-z]:[\\/]|\\\\)[^\r\n]*?\.(?:ppt[mx]?|pps[mx]?|pot[mx]?)\b", re.I)
+_OPEN_FAILURE = re.compile(
+    r"(?:无法|無法|未能|不能|未成功|没法).{0,18}(?:打开|開啟|读取|讀取)|"
+    r"(?:打开|開啟|读取|讀取).{0,32}(?:失败|失敗|遇到错误|出错|出现错误|有问题)|"
+    r"(?:cannot|can['’]t|could not|couldn['’]t|unable to|failed to)\s+(?:be )?(?:open|read)|"
+    r"(?:error|problem).{0,40}(?:opening|trying to open)|"
+    r"(?:无法|不能|未能).{0,24}(?:识别|辨认).{0,10}(?:格式|文件类型)", re.I,
+)
+_OPEN_HINTS = tuple((re.compile(pattern, re.I), cause, action) for pattern, cause, action in (
+    (r"(?:发现|發現).{0,120}(?:内容|內容).{0,12}(?:有问题|有問題|损坏|損壞)|"
+     r"(?:内容|內容).{0,6}(?:有问题|有問題)|(?:尝试|嘗試|需要|无法|未能)修[复復]|"
+     r"(?:文件|课件|演示文稿).{0,16}(?:损坏|損壞)|problem with content|try to repair|"
+     r"(?:file|presentation).{0,20}(?:corrupt|damaged)|could not repair",
+     "课件内容可能损坏或下载不完整",
+     "先保留原件。重新下载或复制到本机，用 PowerPoint 的「文件 → 打开 → 浏览」，选中副本，点「打开」旁的箭头 →「打开并修复」。成功后另存新文件。"),
+    (r"(?:扩展名|副檔名).{0,15}(?:无效|不符|不一致|不匹配|不正确)|"
+     r"不是有效的.{0,16}(?:文件|演示文稿)|(?:格式|文件类型).{0,10}(?:不受支持|无效)|"
+     r"不支持.{0,14}(?:文件格式|文件类型)|无法识别.{0,12}(?:格式|文件类型)|"
+     r"file (?:format|extension).{0,40}(?:not valid|invalid|does not match|cannot be opened)|"
+     r"not a valid (?:powerpoint|presentation)|unsupported file format",
+     "文件内容可能与扩展名不符",
+     "核对下载是否完整。请提供者在原软件中另存为 .pptx 后重新发送，直接改后缀不会转换格式。"),
+    (r"(?:受保护的视图|受保護的檢視|protected view).{0,32}(?:无法|不能|失败|error)|"
+     r"(?:无法|不能|未能|failed|cannot|could not|can['’]t).{0,60}(?:受保护的视图|受保護的檢視|protected view)|"
+     r"文件阻止设置|file block settings|(?:文件|文档).{0,20}已被.{0,10}阻止",
+     "受保护的视图或学校策略限制了打开",
+     "先核实文件来源，请发送方提供可信副本。仍被阻止时请联系学校管理员核对策略，保留 Office 安全设置。"),
+    (r"(?:密码|密碼).{0,12}(?:不正确|不正確|错误|錯誤|不匹配)|(?:incorrect|invalid|wrong) password|"
+     r"password (?:is incorrect|does not match)|(?:无法|無法|不能)解密|cannot decrypt",
+     "密码不匹配或文件无法解密", "核对密码和输入法，或请课件提供者重新发送有权打开的副本。"),
+    (r"找不到.{0,14}(?:文件|路径|演示文稿|课件|檔案|路徑)|(?:文件|路径|檔案|路徑).{0,12}不存在|"
+     r"(?:cannot|could not|can['’]t) find (?:the )?(?:file|path)|(?:file|path) (?:was )?not found|"
+     r"0x8007000[23]\b",
+     "文件可能已移动或存储位置已断开",
+     "检查 U 盘、网络共享或同步盘是否可用。从资源管理器找到原件，复制到本机后重试。"),
+    (r"拒绝访问|拒絕存取|没有.{0,10}权限|无权访问|权限不足|access (?:is )?denied|"
+     r"permission denied|(?:do not|don['’]t) have permission|0x80070005\b",
+     "当前账号可能没有读取权限",
+     "确认当前账号能读取文件。请所有者授予访问权限，或提供可以在本机打开的副本。"),
+    (r"被另一个.{0,12}(?:打开|使用)|已被占用|文件.{0,10}(?:被锁定|被占用)|"
+     r"(?:file|presentation) is (?:locked|in use)|0x80070020\b",
+     "文件可能被其他程序占用", "先保存其他窗口的修改，关闭占用文件的程序，等同步完成后再打开本地副本。"),
+))
+
+
+def _open_error(hwnd, pid, text):
+    message = " ".join(_DECK_PATH.sub("课件", text).split())
+    opening = _OPEN_FAILURE.search(message)
+    if not opening and re.search(r"保存|另存|导出|打印|另存为|插入|放映|\b(?:save|saving|export|print|insert)\b", message, re.I):
+        return None
+    for pattern, cause, action in _OPEN_HINTS:
+        if pattern.search(message):
+            return PowerPointError(hwnd, pid, "PowerPoint 打开课件失败", text, action,
+                                   cause=cause, open_failure=True)
+    if opening:
+        if re.search(r"(?:内存不足|磁盘已满|磁盘空间不足|not enough memory|disk is full)", message, re.I):
+            cause = "可用内存或磁盘空间可能不足"
+            action = "保存工作后关闭不用的程序，检查系统盘剩余空间，再试着打开本地副本。"
+        else:
+            cause = "仅凭这条报错还不能确定原因"
+            action = ("先把课件完整复制到本机，再试一份已知正常的课件。仅此文件失败时检查副本或重新下载。"
+                      "若多份都失败，请联系管理员检查 Office 和加载项。")
+        return PowerPointError(hwnd, pid, "PowerPoint 打开课件失败", text, action,
+                               cause=cause, open_failure=True)
+    return None
+
+
 def _classify(hwnd, pid, caption, labels):
     lines = tuple(dict.fromkeys(text.strip() for text in labels if text.strip()))
     body = "\n".join(lines)
     text = body or caption.strip()
     # Group captions and labels that belong to the same confirmed dialog,
     # while retaining the actual label line breaks for the local record.
-    if any(_MEDIA_WORD.search(line) and _FAILURE_WORD.search(line) for line in lines or (text,)):
+    if not text or _SAVE_CONFIRMATION.search(text):
+        return None
+    if any(_MEDIA_WORD.search(_DECK_PATH.sub("", line)) and _FAILURE_WORD.search(line)
+           for line in lines or (text,)):
         return PowerPointError(hwnd, pid, "PowerPoint 媒体报错", text, "", media=True)
+    failure = _open_error(hwnd, pid, text)
+    if failure is not None:
+        return failure
     for pattern, title, action in _ERROR_FAMILIES:
         if pattern.search(text):
             return PowerPointError(hwnd, pid, title, text, action)
-    if _GENERIC_ERROR.search(text) or (body and _FAILURE_WORD.search(body) and not _SAVE_CONFIRMATION.search(body)):
+    if _GENERIC_ERROR.search(text) or (body and _FAILURE_WORD.search(body)):
         return PowerPointError(hwnd, pid, "PowerPoint 其他报错", text,
                                "按报错原文核对操作。可尝试用另一份课件重复同一操作，判断是否只影响当前文件。")
     return None
 
 
-def read_powerpoint_errors():
+def _uia_text(hwnd, pid):
+    """Some Office dialogs render all text without native Static children."""
+    import comtypes
+    from comtypes.client import CreateObject, GetModule
+
+    comtypes.CoInitialize()
+    try:
+        module = GetModule("UIAutomationCore.dll")
+        automation = CreateObject(module.CUIAutomation, interface=module.IUIAutomation)
+        root = automation.ElementFromHandle(hwnd)
+        if root.CurrentProcessId != pid or root.CurrentIsOffscreen:
+            return ()
+        # UIA_ControlTypePropertyId, UIA_TextControlTypeId, TreeScope_Descendants.
+        # Never request ValuePattern, document contents or editable fields.
+        condition = automation.CreatePropertyCondition(30003, 50020)
+        elements = root.FindAll(4, condition)
+        result = []
+        for index in range(min(24, elements.Length)):
+            element = elements.GetElement(index)
+            if element.CurrentProcessId != pid or element.CurrentIsOffscreen or element.CurrentIsPassword:
+                continue
+            name = element.CurrentName
+            if name:
+                result.append(name[:_TEXT_CAPACITY])
+        return tuple(result)
+    finally:
+        comtypes.CoUninitialize()
+
+
+class OfficeLabels:
+    """One optional UIA read at a time. A hung provider cannot stall native scans."""
+
+    def __init__(self):
+        self._cache = {}
+        self._pending = None
+
+    def visible(self, dialogs):
+        for key in self._cache.keys() - {(h, p) for h, p, _, _ in dialogs}:
+            del self._cache[key]
+
+    def labels(self, hwnd, pid):
+        key = (hwnd, pid)
+        now = monotonic()
+        if key in self._cache:
+            labels, retry = self._cache[key]
+            if labels or now < retry:
+                return tuple(labels)
+        if self._pending is not None and self._pending.is_alive():
+            return ()
+        done = threading.Event()
+        result = []
+        self._cache[key] = (result, now + 1.5)
+
+        def read():
+            try:
+                result.extend(_uia_text(hwnd, pid))
+            except Exception:
+                # UI Automation may be absent or Office may close mid-read.
+                pass
+            finally:
+                done.set()
+
+        self._pending = threading.Thread(target=read, name="EveTech Office labels", daemon=True)
+        self._pending.start()
+        done.wait(0.08)
+        return tuple(result)
+
+
+def read_powerpoint_errors(office_labels=None):
     """Return readable errors from visible native POWERPNT.EXE dialogs."""
     try:
         dialogs = _native_dialogs()
     except (AttributeError, OSError, TypeError, ValueError):
         return ()
-    return tuple(error for dialog in dialogs if (error := _classify(*dialog)) is not None)
+    if office_labels is not None:
+        office_labels.visible(dialogs)
+    errors = []
+    for hwnd, pid, caption, labels in dialogs:
+        error = _classify(hwnd, pid, caption, labels)
+        if (error is None and office_labels is not None and
+                caption.strip().casefold() in {"", "microsoft powerpoint", "powerpoint"}):
+            extra = office_labels.labels(hwnd, pid)
+            if extra:
+                error = _classify(hwnd, pid, caption, (*labels, *extra))
+        if error is not None:
+            errors.append(error)
+    return tuple(errors)

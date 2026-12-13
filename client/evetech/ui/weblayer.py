@@ -31,7 +31,7 @@ COMMANDS = {
     "checkUpdates": (),
     "applyAppearance": (str, str, int, int),
     "saveMonitoring": (int, bool, bool),
-    "saveMonitor": (int, bool, bool, str, bool),
+    "saveMonitor": (int, bool, bool, str, bool, int),
     "saveKeyboard": (bool,),
     "saveMemory": (bool,),
     "saveUpdates": (bool,),

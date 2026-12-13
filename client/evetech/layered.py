@@ -103,7 +103,7 @@ class LayeredDiagnostics(QObject):
                   " · ".join(dict.fromkeys(related)) if related else
                   f"{self.log_state} 检出报错时未取得同进程的近期崩溃或无响应记录。"),
         ]
-        finding = Finding(error.title, "已读取 PowerPoint 对话框原文。", error.action,
+        finding = Finding(error.title, error.cause or "已读取 PowerPoint 对话框原文。", error.action,
                           "报错已确认 · 根因待核对", 1)
         report = Report("office_dialog", error.title, checks, [finding],
                         time=datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"))

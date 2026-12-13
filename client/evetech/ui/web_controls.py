@@ -137,6 +137,8 @@ class SettingsBridge(QObject):
             "background": color.name(), "dark": color.lightness() < 128,
             "monitor": p.monitor.isChecked(), "etw": p.media_etw.isChecked(),
             "memory": p.memory_alerts.isChecked(), "threshold": p.threshold.value(),
+            "popupSeconds": p.popup_seconds.value(), "popupMin": p.popup_seconds.minimum(),
+            "popupMax": p.popup_seconds.maximum(),
             "startup": p.startup.isChecked(), "path": p.path.text(),
             "eventLog": p.event_log_status.text(), "detected": p.detected.text(),
             "provider": p.ai_provider.currentData(), "url": p.url.text(), "model": p.model.text(),
@@ -217,9 +219,9 @@ class SettingsBridge(QObject):
         self.publish()
         return True
 
-    @Slot(int, bool, bool, str, bool, result=bool)
-    def saveMonitor(self, threshold, etw, memory, path, startup):
-        return self.page.save_web_monitoring(threshold, etw, memory, path, startup)
+    @Slot(int, bool, bool, str, bool, int, result=bool)
+    def saveMonitor(self, threshold, etw, memory, path, startup, seconds=None):
+        return self.page.save_web_monitoring(threshold, etw, memory, path, startup, seconds)
 
     @Slot(bool, result=bool)
     def saveMemory(self, enabled):

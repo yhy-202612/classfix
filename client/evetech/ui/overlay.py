@@ -253,15 +253,47 @@ def _abbreviate(text, length):
     return text if len(text) <= length else text[:length - 1] + "…"
 
 
+DEFAULT_POPUP_SECONDS = 12
+POPUP_SECONDS_RANGE = (1, 60)
+
+
+def popup_seconds(settings):
+    try:
+        value = int(settings.get("error_popup_seconds", DEFAULT_POPUP_SECONDS))
+    except (TypeError, ValueError):
+        return DEFAULT_POPUP_SECONDS
+    low, high = POPUP_SECONDS_RANGE
+    return value if low <= value <= high else DEFAULT_POPUP_SECONDS
+
+
 class FormatPopup(TimedPopup):
     closed = Signal()
-    DISPLAY_MS = 12000
+    check_requested = Signal()
+    DISPLAY_MS = DEFAULT_POPUP_SECONDS * 1000
 
-    def __init__(self, app, stack=None):
+    def __init__(self, app, stack=None, settings=None):
         super().__init__(app, 98, self.DISPLAY_MS, stack)
+        self.settings = settings
         self.header("warning")
+        self.recovery = self.description()
+        self.recovery.setObjectName("PopupRecovery")
+        self.recovery.hide()
+        self.content.addWidget(self.recovery)
         self.powerpoint_error = self.description()
         self.original = self.notes(self.powerpoint_error)
+        self.check_file = self.action("选择课件进一步检查…", self._check, primary=True)
+        self.check_file.hide()
+        self.content.addWidget(self.check_file)
+
+    def _check(self):
+        self.check_requested.emit()
+        self.request_close()
+
+    def showEvent(self, event):
+        # Take the saved value when leaving the queue, never mid-countdown.
+        if self.settings is not None and self.countdown.state() == self.countdown.State.Stopped:
+            self.countdown.setDuration(popup_seconds(self.settings) * 1000)
+        super().showEvent(event)
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -279,6 +311,9 @@ class FormatPopup(TimedPopup):
         evidence = problem.detail or "未读取到本机检测详情"
         self.detail.setText(_abbreviate(evidence, 100))
         self.title.setToolTip(self.title.text())
+        self.recovery.setText(problem.action)
+        self.recovery.setVisible(bool(problem.action))
+        self.check_file.setVisible(problem.open_failure)
         extra = bool(problem.powerpoint_error or problem.api_error)
         self.original.setVisible(extra)
         if problem.powerpoint_error:
@@ -291,10 +326,22 @@ class FormatPopup(TimedPopup):
             # Leave room for the title, the progress strip and up to four
             # lines of native text. Longer messages remain scrollable.
             self.powerpoint_error.ensurePolished()
-            width = self.content.contentsRect().width() - 6
+            margins = self.content.contentsMargins()
+            width = self.width() - margins.left() - margins.right() - 6
             line_height = self.powerpoint_error.fontMetrics().lineSpacing()
             height = self.powerpoint_error.heightForWidth(width)
-            self.setFixedHeight(92 + max(2 * line_height, min(height, 4 * line_height)))
+            lines = max(2, min(4, (height + line_height - 1) // line_height))
+            total = 92 + lines * line_height
+            if problem.open_failure:
+                # The layout hasn't received a geometry yet. Reserve whole
+                # lines so the action button never covers a line of evidence.
+                self.original.setFixedHeight(lines * line_height + 2)
+            if problem.action:
+                self.recovery.ensurePolished()
+                total += self.recovery.heightForWidth(width) + self.content.spacing()
+            if problem.open_failure:
+                total += self.check_file.sizeHint().height() + self.content.spacing()
+            self.setFixedHeight(total)
         else:
             self.setFixedHeight(98)
         self.detail.setToolTip(f"{evidence}\n完整内容见诊断记录" if extra else
@@ -307,8 +354,11 @@ class FormatPopup(TimedPopup):
 
 
 class MediaAlerts(QObject):
-    def __init__(self, app, stack):
+    check_requested = Signal()
+
+    def __init__(self, app, stack, settings=None):
         super().__init__(stack)
+        self.settings = settings
         self.app = app
         self.stack = stack
         self._waiting = deque()
@@ -324,7 +374,8 @@ class MediaAlerts(QObject):
         if not self._waiting or self._open_count >= 6:
             return None
         problem, location = self._waiting.popleft()
-        popup = FormatPopup(self.app, self.stack)
+        popup = FormatPopup(self.app, self.stack, self.settings)
+        popup.check_requested.connect(self.check_requested)
         popup.notify_problem(problem, location)
         self._open_count += 1
 

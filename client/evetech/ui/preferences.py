@@ -19,6 +19,7 @@ from ..update import (UpdateError, download, fetch_manifest, install_root, last_
                       update_cache_directory)
 from .glass import GlassComboBox, GlassNavigation, GlassSwitch, SlidingStack
 from .jobs import run_job
+from .overlay import POPUP_SECONDS_RANGE, popup_seconds
 from .theme import THEMES, apply_theme
 from .theme_option import ThemeOption
 from .theme_transition import ThemeTransition
@@ -88,6 +89,17 @@ class SettingsPage(QWidget):
         content.addWidget(self.memory_alerts)
         content.addWidget(self.startup)
         content.addWidget(threshold_block)
+        duration_row = horizontal(12)
+        duration_row.addWidget(label("报错弹窗停留时间", "strong"))
+        self.popup_seconds = QSpinBox()
+        self.popup_seconds.setAccessibleName("报错弹窗停留时间")
+        self.popup_seconds.setRange(*POPUP_SECONDS_RANGE)
+        self.popup_seconds.setSuffix(" 秒")
+        self.popup_seconds.setValue(popup_seconds(settings))
+        duration_row.addWidget(self.popup_seconds)
+        duration_row.addStretch()
+        content.addLayout(duration_row)
+        content.addWidget(label("后台监视也会检查课件打开失败的报错。鼠标移入报错弹窗可暂停计时。", "muted"))
         media, content = panel()
         content.addWidget(label("媒体检测", "heading"))
         row = horizontal()
@@ -338,11 +350,15 @@ class SettingsPage(QWidget):
                 self.on_runtime_changed(values)
         self.sync_controls()
 
-    def save_web_monitoring(self, threshold, etw, memory, path=None, startup=None):
+    def save_web_monitoring(self, threshold, etw, memory, path=None, startup=None, seconds=None):
         if not self.threshold.minimum() <= threshold <= self.threshold.maximum():
             return False
         values = {"low_volume_threshold": str(threshold), "media_etw": "1" if etw else "0",
                   "memory_alerts": "1" if memory else "0"}
+        if seconds is not None:
+            if type(seconds) is not int or not self.popup_seconds.minimum() <= seconds <= self.popup_seconds.maximum():
+                return False
+            values["error_popup_seconds"] = str(seconds)
         if path is not None:
             path = path.strip()
             if path and not find_ffprobe(path):
@@ -361,6 +377,8 @@ class SettingsPage(QWidget):
             else:
                 self.detected.setText("监视设置已保存，但开机自启更新失败。")
         self.threshold.setValue(threshold)
+        if seconds is not None:
+            self.popup_seconds.setValue(seconds)
         self.media_etw.setChecked(etw)
         self.memory_alerts.setChecked(memory)
         if self.on_runtime_changed:
@@ -756,6 +774,7 @@ class SettingsPage(QWidget):
                   "media_etw": "1" if self.media_etw.isChecked() else "0",
                   "memory_alerts": "1" if self.memory_alerts.isChecked() else "0",
                   "low_volume_threshold": str(self.threshold.value()),
+                  "error_popup_seconds": str(self.popup_seconds.value()),
                   "update_check": "1" if self.auto_check.isChecked() else "0"}
         if values["ffprobe"] and not find_ffprobe(values["ffprobe"]):
             self.message.setText("找不到指定的 ffprobe.exe，请检查路径。")

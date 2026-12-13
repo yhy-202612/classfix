@@ -27,6 +27,15 @@ class VideoRecoveryTest(unittest.TestCase):
         self.addCleanup(setattr, video_module, "search", self.original_search)
         video_module.search = lambda target, stop=None: find.search(target, roots=[self.root], stop=stop)
 
+    def test_open_popup_asks_for_a_file_without_starting_an_open_test(self):
+        page = video_module.VideoPage(lambda: "")
+        self.addCleanup(page.close)
+        page.inspect_open_failure()
+        self.assertEqual((page.case, page.stage), ("open", 1))
+        self.assertIsNone(page.deck_path)
+        self.assertFalse(page.busy)
+        self.assertNotIn("开始打开测试", self.buttons(page))
+
     def page(self, deck, case="click"):
         page = video_module.VideoPage(lambda: "")
         page.case = case

@@ -658,7 +658,15 @@ def main():
         return app.exec()
 
     stack = PopupStack(app)
-    media_alerts = MediaAlerts(app, stack)
+    media_alerts = MediaAlerts(app, stack, window.settings_values)
+
+    def inspect_open_failure():
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+        window.navigate("video").inspect_open_failure()
+
+    media_alerts.check_requested.connect(inspect_open_failure)
     volume_popup = VolumePopup(app, stack)
     video_offers = VideoOffers(app, stack)
     window.watcher.video_available.connect(video_offers.offer)
