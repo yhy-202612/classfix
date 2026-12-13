@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
 from evetech.app import create_window
@@ -50,7 +50,8 @@ class GlassWorkspaceTest(unittest.TestCase):
         for section in ("updates", "monitor", "appearance", "ai"):
             p.open_section(section)
         self.assertTrue(p.sections.previous.isVisible())
-        QTest.qWait(450)
+        finished = QSignalSpy(p.sections.slide.finished)
+        self.assertTrue(finished.wait(2000))
         self.assertIs(p.sections.currentWidget(), p.section_widgets["ai"])
         self.assertEqual(p.model.text(), "draft-model")
         self.assertTrue(p.buttons["ai"].isChecked())

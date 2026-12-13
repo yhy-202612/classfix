@@ -94,6 +94,23 @@ class PlayerWindowTest(unittest.TestCase):
     def test_written_playback_rate_is_in_the_speed_menu(self):
         self.assertEqual(PLAY_RATES, (0.5, 0.75, 1.0, 1.25, 1.5, 2.0))
 
+    def test_starting_rate_and_volume_match_the_controls(self):
+        from shiboken6 import delete
+        from PySide6.QtCore import QUrl
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            clip = Path(temp) / "clip.mp4"
+            clip.write_bytes(b"not a real video")
+            window = PlayerWindow(clip, rate=1.5)
+            self.addCleanup(delete, window)
+            self.assertEqual(window.rate.currentData(), 1.5)
+            self.assertEqual(window.player.playbackRate(), 1.5)
+            for value in (0, 25, 50, 100):
+                window.volume.setValue(value)
+                self.assertAlmostEqual(window.audio.volume(), value / 100.0)
+            window.stop()
+            window.player.setSource(QUrl())
+            window.close()
+
 
 class PlayerWindowClicksTest(unittest.TestCase):
     @classmethod

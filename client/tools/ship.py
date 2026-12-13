@@ -213,7 +213,7 @@ def changed_files():
 
 def publish(args):
     current, previous = version(), args.previous
-    tag, notes = f"v{current}", Path(args.notes).read_text(encoding="utf-8").strip()
+    tag, notes = f"v{current}", Path(args.notes).read_text(encoding="utf-8-sig").strip()
     files = args.files or changed_files()
     if not files:
         raise SystemExit("没有与 main 不同的文件，未提交。")

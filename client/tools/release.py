@@ -50,7 +50,7 @@ def sha256_of(path, chunk=1024 * 1024):
 def read_notes(path):
     if not path:
         return []
-    text = Path(path).read_text(encoding="utf-8")
+    text = Path(path).read_text(encoding="utf-8-sig")
     return [line.strip(" -*\t") for line in text.splitlines() if line.strip(" -*\t")]
 
 

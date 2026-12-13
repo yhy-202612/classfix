@@ -5,7 +5,7 @@ import sys
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget)
 
 from .. import VERSION
@@ -195,6 +195,7 @@ class SettingsPage(QWidget):
         details.setSpacing(6)
         details.addWidget(label("诊断记录位置", "strong"))
         path = label(str(location), "muted")
+        path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         details.addWidget(path)
         data_row.addLayout(details, 1)

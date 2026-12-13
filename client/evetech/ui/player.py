@@ -80,7 +80,7 @@ class PlayerWindow(QWidget):
         self.rate.setAccessibleName("播放倍速")
         for value in PLAY_RATES:
             self.rate.addItem(f"{value:g}×", value)
-        self.rate.setCurrentIndex(PLAY_RATES.index(1.0))
+        self.rate.setCurrentIndex(PLAY_RATES.index(float(rate)))
         self.rate.currentIndexChanged.connect(self.apply_rate)
         row.addWidget(self.rate)
         self.volume = QSlider(Qt.Orientation.Horizontal)
@@ -88,7 +88,7 @@ class PlayerWindow(QWidget):
         self.volume.setRange(0, 100)
         self.volume.setValue(100)
         self.volume.setFixedWidth(110)
-        self.volume.valueChanged.connect(self.audio.setVolume)
+        self.volume.valueChanged.connect(lambda value: self.audio.setVolume(value / 100.0))
         row.addWidget(self.volume)
         layout.addWidget(controls)
 
