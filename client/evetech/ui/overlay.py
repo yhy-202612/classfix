@@ -268,6 +268,7 @@ def popup_seconds(settings):
 
 class FormatPopup(TimedPopup):
     closed = Signal()
+    shown = Signal()
     check_requested = Signal()
     DISPLAY_MS = DEFAULT_POPUP_SECONDS * 1000
 
@@ -294,6 +295,7 @@ class FormatPopup(TimedPopup):
         if self.settings is not None and self.countdown.state() == self.countdown.State.Stopped:
             self.countdown.setDuration(popup_seconds(self.settings) * 1000)
         super().showEvent(event)
+        self.shown.emit()
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -362,29 +364,35 @@ class MediaAlerts(QObject):
         self.app = app
         self.stack = stack
         self._waiting = deque()
-        self._open_count = 0
+        self._pending = set()
 
     def notify_problem(self, problem, location):
         self._waiting.append((problem, location))
         return self._show_next()
 
     def _show_next(self):
-        # Keep queued evidence as data until a card can be created. A slide
-        # deck with dozens of warnings need not create dozens of windows.
-        if not self._waiting or self._open_count >= 6:
+        # Bound the number of widgets waiting to enter, not the number
+        # already on screen. Long timeouts cannot block a newer report.
+        if not self._waiting or len(self._pending) >= 6:
             return None
         problem, location = self._waiting.popleft()
         popup = FormatPopup(self.app, self.stack, self.settings)
+        self._pending.add(popup)
         popup.check_requested.connect(self.check_requested)
-        popup.notify_problem(problem, location)
-        self._open_count += 1
+
+        def release_slot():
+            if popup in self._pending:
+                self._pending.remove(popup)
+                self._show_next()
 
         def finished():
-            self._open_count -= 1
             popup.deleteLater()
-            self._show_next()
+            release_slot()
 
+        # Never enqueue a replacement in the middle of the stack's showEvent.
+        popup.shown.connect(release_slot, Qt.ConnectionType.QueuedConnection)
         popup.closed.connect(finished, Qt.ConnectionType.SingleShotConnection)
+        popup.notify_problem(problem, location)
         return popup
 
 

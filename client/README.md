@@ -1,4 +1,4 @@
-# EveTech 1.9.19
+# EveTech 1.9.20
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -38,7 +38,7 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 - 放映监视通过当前页媒体形状或课件扫描结果确认视频页。播放器从播放或暂停转为未就绪时，EveTech 会单独提示播放状态异常。能读取 PowerPoint 原生媒体错误对话框时会显示原文，未确认关联页码时省略页码。
 - 开启「设置 → 后台监视」中的 PowerPoint 监视后，EveTech 同时读取打开、修复、保存、导出、打印和加载项等原生报错。发现新报错时显示可滚动原文，并保存到本机「诊断记录」。未知报错仍保留原文；PowerPoint 内部控件未公开的内容可能读不到。
 - 只在当前放映页确实含视频时检查音量。同一次放映中，同一页只提醒一次。音量滑条调整 Windows 默认媒体输出的系统总音量，默认提醒阈值为 25%，可在「设置 → 后台监视」修改。
-- 黑色提示从屏幕右侧滑入右下角。连续出现时，新提示依次进入上方空位，已有提示保持原位。下面的提示退出后，上方提示平滑下移补位。屏幕放不下的提示会排队，课堂提示不会切走 PowerPoint 的键盘焦点。
+- 第一条提示从屏幕右侧滑入右下角。新提示从右下方进入，同步把已有提示向上推。旧提示可以部分或完全移出顶部，不占用相邻屏幕。下方提示关闭后，仍在显示期内的旧提示会向下滑回。提示不抢 PowerPoint 的键盘焦点。
 - 媒体故障会写入本地「诊断记录」，包括已知课件名、页码、检测依据，以及读到的 PowerPoint 原始报错或接口错误码。在「设置 → 后台监视」可调整报错弹窗停留时间（1–60 秒，默认 12 秒），保存后从下一条显示的弹窗生效。底边白线从左向右填满后，弹窗从右侧滑出。鼠标移入报错提示时暂停计时，移开后继续。
 - 监视期间订阅 Windows Application 中的 PowerPoint 崩溃或无响应事件，按报告 ID 查找可访问的已有 Windows 错误报告。出现实际播放异常且能确认关联的 PowerPoint 进程时，可采集最多 8 秒 ETW。是否可采集取决于本机 Windows 权限。可在设置中关闭短时追踪。
 - 开机自启使用当前用户的 Windows“启动”文件夹，不需要管理员权限。移动免安装文件夹后，请启动一次新的 `EveTech.exe`，再到设置中重新保存开机自启选项。
@@ -140,7 +140,7 @@ To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGo
 在 Windows x64 上按上文构建主程序，准备好 FFprobe 和桌鹅助手及 Mod。构建脚本从 SourceForge 下载并校验 Equalizer APO 1.4.2 的安装程序及对应源码，缓存路径为 `~/.cache/evetech`。请用干净的构建目录，不要从带有用户数据或桌鹅原件的运行目录打包。
 
 ```powershell
-python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.19/
+python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.20/
 Copy-Item dist/sources/EqualizerAPO-src-1.4.2.zip release/
 python tools/build_setup.py release
 ```
@@ -229,6 +229,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.20
+
+- 报错、音量、播放和内存弹窗统一从底部往上叠放，最新一条保持在右下角。允许旧提示越过屏幕顶部，屏幕高度不再阻塞新提示。
+- 连续报错按到达顺序滑入。第七条及后续报错无需等待前六条到期。移出顶部的报错继续计时，原文可在本机诊断记录中查看。
 
 ### 1.9.19
 

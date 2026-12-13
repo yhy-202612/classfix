@@ -3,7 +3,7 @@
 from collections import deque
 
 from PySide6.QtCore import (QEasingCurve, QObject, QParallelAnimationGroup, QPoint,
-                            QSequentialAnimationGroup, QVariantAnimation)
+                            QVariantAnimation)
 from PySide6.QtGui import QRegion
 
 from ..monitor import screen_for_window
@@ -64,7 +64,6 @@ class _ScreenStack(QObject):
     ENTER_MS = 216
     EXIT_MS = 168
     REFLOW_MS = 248
-    STAGGER_MS = 64
 
     def __init__(self, screen, stack):
         super().__init__(stack)
@@ -106,19 +105,8 @@ class _ScreenStack(QObject):
     def _resize(self, geometry):
         self.geometry = geometry
         self._interrupt()
-        height = sum(item.height() + self.GAP for item in self.visible)
-        expired = []
-        while len(self.visible) > 1 and height - self.GAP > geometry.height() - 2 * self.MARGIN:
-            popup = self.visible.pop()
-            height -= popup.height() + self.GAP
-            self.waiting.appendleft(popup)
-            popup._moving_screens = True
-            popup.hide()
-            popup._moving_screens = False
-            if popup in self.closing:
-                expired.append(popup)
-        for popup in expired:
-            popup.close()
+        for popup in self.visible:
+            self._place(popup, popup.pos(), geometry)
         self.advance()
 
     def advance(self):
@@ -144,71 +132,58 @@ class _ScreenStack(QObject):
             self.animation.start()
             return
 
-        # Oldest first, bottom to top. An arriving notification must never
-        # displace a volume slider or a button the user is about to press.
+        # One new card per beat. Place its starting edge just below the
+        # previous bottom card, then move the entire column together. Using
+        # the same curve keeps adjacent cards separated even at mixed heights.
+        incoming = self.waiting.popleft() if self.waiting else None
         bottom = geometry.bottom() + 1 - self.MARGIN
-        for popup in self.visible:
+        if incoming is not None:
+            y = bottom - incoming.height()
+            if self.visible:
+                y = max(y, self.visible[-1].geometry().bottom() + 1 + self.GAP)
+            incoming.setMask(QRegion(-1, -1, 1, 1))
+            self._place(incoming, QPoint(geometry.right(), y), geometry)
+            self.visible.append(incoming)
+            incoming.show_without_activation()
+
+        duration = self.ENTER_MS if incoming is not None else self.REFLOW_MS
+        curve = QEasingCurve.Type.OutCubic if incoming is not None else QEasingCurve.Type.InOutCubic
+        for popup in reversed(self.visible):
             bottom -= popup.height()
-            end = self._position(popup, geometry, bottom)
+            x = max(geometry.left(), geometry.right() + 1 - self.MARGIN - popup.width())
+            end = QPoint(x, bottom)
             if popup.pos() != end:
-                self._add_motion(popup, end, geometry, self.REFLOW_MS, QEasingCurve.Type.InOutCubic)
+                self._add_motion(popup, end, geometry, duration, curve)
             bottom -= self.GAP
         if self.animation.animationCount():
             self.animation.start()
-            return
 
-        # Admit a burst in order, after any holes have closed. A single tall
-        # card may use the margins on a small display.
-        index = 0
-        while self.waiting:
-            popup = self.waiting[0]
-            bottom -= popup.height()
-            if self.visible and bottom < geometry.top() + self.MARGIN:
-                break
-            self.waiting.popleft()
-            end = self._position(popup, geometry, bottom)
-            bottom -= self.GAP
-            popup.move(geometry.right(), end.y())
-            popup.setMask(QRegion(0, 0, 1, popup.height()))
-            self.visible.append(popup)
-            popup.show_without_activation()
-            self._add_motion(popup, end, geometry, self.ENTER_MS, QEasingCurve.Type.OutQuart,
-                             delay=min(index, 3) * self.STAGGER_MS)
-            index += 1
-        if index:
-            self.animation.start()
+    @staticmethod
+    def _place(popup, position, geometry):
+        # Never clamp y at the top. An older card can be partially or fully
+        # outside this work area and slide back when newer ones disappear.
+        # An empty Qt mask would *remove* clipping on a neighbouring screen.
+        rect = popup.rect()
+        clip = geometry.translated(-position).intersected(rect)
+        old_clip = geometry.translated(-popup.pos()).intersected(rect)
+        if not old_clip.isEmpty() and not clip.contains(old_clip):
+            overlap = old_clip.intersected(clip)
+            popup.setMask(QRegion(overlap) if not overlap.isEmpty() else QRegion(-1, -1, 1, 1))
+        popup.move(position)
+        if clip == rect:
+            if not popup.mask().isEmpty():
+                popup.clearMask()
+        else:
+            mask = QRegion(clip) if not clip.isEmpty() else QRegion(-1, -1, 1, 1)
+            if popup.mask() != mask:
+                popup.setMask(mask)
 
-    def _position(self, popup, geometry, y):
-        return QPoint(max(geometry.left(), geometry.right() + 1 - self.MARGIN - popup.width()),
-                      max(geometry.top(), y))
-
-    def _add_motion(self, popup, end, geometry, duration, curve, delay=0):
+    def _add_motion(self, popup, end, geometry, duration, curve):
         animation = QVariantAnimation()
         animation.setDuration(duration)
         animation.setEasingCurve(curve)
         animation.setStartValue(popup.pos())
         animation.setEndValue(end)
 
-        def frame(position):
-            # A native top-level window can cross onto the neighbouring display
-            # between move() and setMask(). Shrink before leaving, grow after
-            # moving in. Interior frames need no new mask.
-            outward = position.x() > popup.x()
-            if not outward:
-                popup.move(position)
-            clip = geometry.translated(-position).intersected(popup.rect())
-            if clip == popup.rect():
-                if not popup.mask().isEmpty():
-                    popup.clearMask()
-            elif not clip.isEmpty():
-                popup.setMask(QRegion(clip))
-            if outward:
-                popup.move(position)
-
-        animation.valueChanged.connect(frame)
-        if delay:
-            sequence = QSequentialAnimationGroup()
-            sequence.addPause(delay)
-            sequence.addAnimation(animation)
-            animation = sequence
+        animation.valueChanged.connect(lambda position: self._place(popup, position, geometry))
         self.animation.addAnimation(animation)

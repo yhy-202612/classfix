@@ -136,8 +136,26 @@ class OverlayTest(unittest.TestCase):
         self.assertIn("视频文件或链接缺失 第8页", released)
         while self.stack.placements:
             next(iter(self.stack.placements)).close()
-        self.assertEqual(alerts._open_count, 0)
+        self.assertFalse(alerts._pending)
         self.assertFalse(alerts._waiting)
+
+    def test_burst_continues_past_six_without_waiting_for_expiry(self):
+        alerts = MediaAlerts(self.app, self.stack, {"error_popup_seconds": "60"})
+        first = alerts.notify_problem(self.problem(1), 0)
+        lane = self.stack.placements[first]
+        for n in range(2, 11):
+            alerts.notify_problem(self.problem(n), 0)
+        for _ in range(10):
+            self.app.processEvents()
+            lane.animation.setCurrentTime(lane.animation.duration())
+        self.app.processEvents()
+        self.assertEqual(len(lane.visible), 10)
+        self.assertTrue(lane.visible[-1].title.text().endswith("第10页"))
+        self.assertEqual(lane.visible[-1].geometry().bottom(), lane.geometry.bottom() - lane.MARGIN)
+        self.assertFalse(alerts._waiting)
+        self.assertFalse(alerts._pending)
+        for popup in list(lane.visible):
+            popup.close()
 
     def test_error_bottom_edge_moves_between_seconds_and_slides_out(self):
         popup = self.popup(FormatPopup)
@@ -187,16 +205,17 @@ class OverlayTest(unittest.TestCase):
 
         check_frames(930)
         self.assertTrue(all(popup.isVisible() for popup in positions))
-        self.assertEqual(volume.y(), initial_y)
-        self.assertLess(error.y(), volume.y())
-        self.assertLess(memory.y(), error.y())
-        self.assertEqual(volume.geometry().bottom(), available.bottom() - self.stack.lanes[self.app.primaryScreen()].MARGIN)
+        self.assertLess(volume.y(), initial_y)
+        self.assertLess(volume.y(), error.y())
+        self.assertLess(error.y(), memory.y())
+        self.assertEqual(memory.geometry().bottom(), available.bottom() - self.stack.lanes[self.app.primaryScreen()].MARGIN)
         self.assertGreater(len({x for x, _ in positions[error]}), 1)
-        before = memory.y()
+        before = volume.y()
+        dock = memory.y()
         error.close()
-        check_frames(270)
-        self.assertGreater(memory.y(), before)
-        self.assertEqual(volume.y(), initial_y)
+        check_frames(300)
+        self.assertGreater(volume.y(), before)
+        self.assertEqual(memory.y(), dock)
         self.assertTrue(volume.isVisible())
 
     def test_memory_meter_updates_after_cleanup_and_stays_visible_until_closed(self):

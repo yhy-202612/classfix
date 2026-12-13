@@ -53,7 +53,12 @@ class PopupMotionTest(unittest.TestCase):
             self.clock.setCurrentTime(ms)
             for i, popup in enumerate(self.lane.visible):
                 shown = popup.mask().boundingRect() if not popup.mask().isEmpty() else popup.rect()
-                self.assertTrue(self.screen.area.contains(shown.translated(popup.pos())))
+                drawn = shown.intersected(popup.rect()).translated(popup.pos())
+                expected = self.screen.area.intersected(popup.geometry())
+                if expected.isEmpty():
+                    self.assertTrue(drawn.isEmpty())
+                else:
+                    self.assertEqual(drawn, expected)
                 for other in self.lane.visible[i + 1:]:
                     self.assertFalse(popup.geometry().intersects(other.geometry()))
         self.finish_phase()
@@ -77,36 +82,65 @@ class PopupMotionTest(unittest.TestCase):
         self.assertFalse(popup.isVisible())
         self.assertNotIn(popup, self.stack.placements)
 
-    def test_burst_enters_above_existing_card_in_order(self):
+    def test_each_arrival_pushes_the_previous_card_up_from_below(self):
         first, second, third, fourth = [self.card() for _ in range(4)]
         dock = first.y()
-        self.check_frames()  # first arrives
-        self.assertEqual(first.y(), dock)
-        self.assertEqual(self.lane.visible, [first, second, third, fourth])
-        self.clock.setCurrentTime(self.lane.STAGGER_MS // 2)
-        self.assertLess(second.x(), third.x())
-        self.assertEqual(third.x(), self.screen.area.right())
+        self.check_frames()
+        for earlier, incoming in ((first, second), (second, third), (third, fourth)):
+            self.assertEqual(earlier.y(), dock)
+            self.assertGreater(incoming.y(), dock)
+            self.clock.setCurrentTime(self.clock.duration() // 2)
+            self.assertLess(earlier.y(), dock)
+            self.assertGreater(incoming.y(), dock)
+            self.assertEqual(incoming.y() - earlier.y(), earlier.height() + self.lane.GAP)
+            self.check_frames()
+            self.assertEqual(incoming.y(), dock)
         self.stack.slide_out(second)
         self.stack.slide_out(third)
-        self.finish_phase()
-        self.check_frames()  # simultaneous exits
+        while self.clock.state() == self.clock.State.Running:
+            self.check_frames()
         self.assertEqual(self.lane.visible, [first, fourth])
-        self.check_frames()  # close the gap
-        self.assertEqual(first.y() - fourth.y(), fourth.height() + self.lane.GAP)
-        self.assertEqual(first.y(), dock)
+        self.assertEqual(fourth.y() - first.y(), first.height() + self.lane.GAP)
+        self.assertEqual(fourth.y(), dock)
 
-    def test_resize_and_interrupted_queue_preserve_order_and_no_stale_masks(self):
+    def test_overflow_moves_above_screen_and_returns_after_close(self):
         first = self.card()
-        self.finish_phase()
+        self.check_frames()
+        self.screen.resize(first.height() + 80)
+        self.check_frames()
+        second = self.card()
+        self.check_frames()
+        top = self.screen.area.top()
+        self.assertLess(first.y(), top)
+        self.assertGreater(first.geometry().bottom(), top)
+        self.assertEqual(first.mask().boundingRect().top(), top - first.y())
+        third = self.card()
+        self.check_frames()
+        self.assertLess(first.geometry().bottom(), top)
+        self.assertFalse(first.mask().isEmpty())
+        self.assertTrue(first.mask().intersected(first.rect()).isEmpty())
+        self.assertFalse(self.lane.waiting)
+        self.assertEqual(third.geometry().bottom(), self.screen.area.bottom() - self.lane.MARGIN)
+        third.close()
+        self.check_frames()
+        second.close()
+        self.check_frames()
+        self.assertTrue(first.mask().isEmpty())
+        self.assertEqual(first.geometry().bottom(), self.screen.area.bottom() - self.lane.MARGIN)
+
+    def test_resize_and_interrupted_entry_preserve_order_and_clear_masks(self):
+        first = self.card()
+        self.check_frames()
         self.screen.resize(first.height() + 2 * self.lane.MARGIN)
-        self.finish_phase()
+        self.check_frames()
         second, third = self.card(), self.card()
-        self.assertEqual(list(self.lane.waiting), [second, third])
-        self.screen.resize(1200)
         self.clock.setCurrentTime(self.clock.duration() // 2)
         second.close()
+        self.screen.resize(1200)
         while self.clock.state() == self.clock.State.Running:
             self.check_frames()
         self.assertEqual(self.lane.visible, [first, third])
         self.assertFalse(self.lane.waiting)
-        self.assertTrue(third.mask().isEmpty())
+        for card in (first, third):
+            self.assertTrue(card.mask().isEmpty())
+        self.assertLess(first.geometry().bottom(), third.y())
