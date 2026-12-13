@@ -388,6 +388,10 @@ def create_window(directory=None, *, offline=False):
     watcher.dialog_error.connect(diagnostics.record_dialog_error)
 
     def runtime_changed(values):
+        if values.get("memory_alerts") == "0":
+            popup = getattr(window, "memory_popup", None)
+            if popup is not None:
+                popup.close()
         if values.get("media_etw") == "0":
             diagnostics.cancel_trace()
         tray = getattr(window, "tray", None)
@@ -660,6 +664,7 @@ def main():
     window.watcher.video_available.connect(video_offers.offer)
     memory_popup = MemoryPopup(app, stack, window.settings_values.get("memory_snoozed_until"),
                                lambda until: window.save_settings({"memory_snoozed_until": str(until)}))
+    window.memory_popup = memory_popup
     memory = MemoryPressure(lambda: window.settings_values.get("memory_alerts", "1") != "0", window)
     memory.sampled.connect(memory_popup.update_if_open)
     memory.high.connect(lambda percent, available: memory_popup.notify(percent, available, window.watcher.show_location))

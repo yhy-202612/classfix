@@ -18,7 +18,7 @@ setGlassTempo('quick')
 
 const sections = [
   { value: 'appearance', label: '外观', keywords: ['主题', '配色', '经典', '玻璃'] },
-  { value: 'monitor', label: '后台监视', keywords: ['开机', '音量', '内存', '媒体', '追踪', 'FFprobe', 'PPT'] },
+  { value: 'monitor', label: '后台监视', keywords: ['开机', '音量', '内存', '键盘', '媒体', '追踪', 'FFprobe', 'PPT'] },
   { value: 'ai', label: 'AI 服务', keywords: ['Ollama', 'DeepSeek', '模型', '密钥'] },
   { value: 'updates', label: '更新', keywords: ['版本', '升级', '安装'] },
 ]
@@ -72,6 +72,8 @@ type Bridge = Commands & {
   action:(name:string, done:Result)=>void
   applyAppearance:(theme:string, material:string, x:number, y:number, done:Result)=>void
   saveMonitor:(threshold:number, etw:boolean, memory:boolean, path:string, startup:boolean, done:Result)=>void
+  saveKeyboard:(enabled:boolean, done:Result)=>void
+  saveMemory:(enabled:boolean, done:Result)=>void
   saveUpdates:(on:boolean, done:Result)=>void, saveBing:(on:boolean,done:Result)=>void
   saveAI:(provider:string,url:string,model:string,secret:string,address:string,local:string,done:Result)=>void
   refreshModels:(address:string)=>void
@@ -216,8 +218,11 @@ function Workspace({host}:{host:Bridge}) {
           <Notice text={s.eventLog}/>
           <div className="line wrap">
             <Toggle label="短时追踪" color={accent} value={s.etw} change={etw=>change({etw})} check/>
-            <Toggle label="内存提醒" color={accent} value={s.memory} change={memory=>change({memory})} check/>
+            <Toggle label="系统内存持续偏高时提醒" color={accent} value={s.memory}
+              change={v=>host.saveMemory(v,ok=>toast(ok?'内存提醒设置已保存':'保存失败'))} check/>
           </div>
+          <Toggle label="编辑文字时弹出触控键盘" color={accent} value={s.keyboard}
+            change={v=>host.saveKeyboard(v,ok=>toast(ok?'触控键盘设置已保存':'保存失败'))}/>
           <p>仅在确认播放异常时追踪 PowerPoint，最长 8 秒。诊断证据保存在本机。</p>
           <Slider item={{title:'低音量提醒阈值',min:5,max:80,step:1,value:s.threshold,suffix:'%'}}
                   change={threshold=>change({threshold})} color={accent}/>
@@ -234,6 +239,27 @@ function Workspace({host}:{host:Bridge}) {
             ()=>forget('threshold','etw','memory','startup','path'))}</div>
         </Panel>
       </>
+      case 'ai': return <Panel title="AI 服务">
+        <GlassSelect label="服务提供方" options={providers} value={s.provider}
+          onValueChange={provider=>provider && change({provider})}/>
+        {s.provider === 'ollama' ? <>
+          {field('Ollama 本机地址',s.ollama,ollama=>change({ollama}),'http://127.0.0.1:11434')}
+          <div className="line wrap">
+            <GlassSelect label="本机模型" options={s.models} value={s.ollamaModel}
+              onValueChange={ollamaModel=>change({ollamaModel})}/>
+            <GlassButton disabled={s.readingModels} onClick={()=>host.refreshModels(s.ollama)}>刷新模型</GlassButton>
+          </div>
+          <Notice text={s.localStatus}/>
+        </> : <>
+          {field('API 地址',s.url,url=>change({url}))}
+          {field('模型名称',s.model,model=>change({model}))}
+          {field('API 密钥',secret,setSecret,'留空以保留当前密钥',true)}
+        </>}
+        <Notice text={s.aiStatus}/>
+        <div className="actions">{save('保存 AI 设置',
+          done=>host.saveAI(s.provider,s.url,s.model,secret,s.ollama,s.ollamaModel,done),
+          ()=>{setSecret(''); forget('provider','url','model','ollama','ollamaModel')})}</div>
+      </Panel>
       case 'updates': return <Panel title={'EveTech  '+s.version}>
         <Notice text={s.updateLabel}/>
         <div className="line wrap">{act('check',s.updateAction,s.updating)}{act('local','从文件更新…',s.updating)}</div>
@@ -279,7 +305,7 @@ type Host = {
 
 const COMMANDS = [
   'ready', 'openSection', 'setMonitoring', 'openExamples', 'checkUpdates',
-  'applyAppearance', 'saveMonitoring', 'saveMonitor', 'saveUpdates', 'saveBing',
+  'applyAppearance', 'saveMonitoring', 'saveMonitor', 'saveKeyboard', 'saveMemory', 'saveUpdates', 'saveBing',
   'saveAI', 'saveGoose', 'refreshModels', 'navigate', 'capture', 'interact',
   'action', 'painted', 'prepareSweep',
 ] as const

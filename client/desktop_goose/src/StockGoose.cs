@@ -103,6 +103,10 @@ namespace ClassroomGoose
         private bool shown;
         private bool clickThrough = true;
         private bool allowClicks = true;
+        private bool pressed;
+        private bool dragging;
+        private Point pressCursor;
+        private Point pressPosition;
         private Point origin;
         public event Action<Point> Tapped;
         public event Action Frame;
@@ -123,8 +127,11 @@ namespace ClassroomGoose
             goose.tick = Tick;
             draw = goose.render;
             goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
-            // A walking goose can move off the pressed pixel before the button is released.
+            // Capture the press on the goose so a moving body can still be clicked or dragged.
             canvas.MouseDown += Click;
+            canvas.MouseMove += Drag;
+            canvas.MouseUp += Release;
+            canvas.MouseCaptureChanged += CaptureChanged;
             desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
@@ -192,6 +199,9 @@ namespace ClassroomGoose
         public void Hide()
         {
             shown = false;
+            pressed = false;
+            dragging = false;
+            canvas.Capture = false;
             goose.velocity = Vector2.zero;
             SetClickThrough(true);
         }
@@ -222,18 +232,19 @@ namespace ClassroomGoose
         private void RenderFrame(GooseEntity entity)
         {
             if (!allowClicks) return;
-            if (Frame != null) Frame();
+            if (!dragging && Frame != null) Frame();
             Point center = ScreenPoint(entity.rig.bodyCenter);
             Point beak = Beak;
             var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
                 Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            SetClickThrough(!shown || !body.Contains(Cursor.Position));
+            SetClickThrough(!shown || (!pressed && !body.Contains(Cursor.Position)));
         }
 
         private void Tick(GooseEntity entity)
         {
             // Windows can still repaint the canvas while the chat owns input.
             if (!allowClicks) return;
+            if (pressed && dragging) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
         }
@@ -250,11 +261,45 @@ namespace ClassroomGoose
         private void Click(object sender, MouseEventArgs e)
         {
             if (!allowClicks || !shown || clickThrough || e.Button != MouseButtons.Left) return;
+            pressed = true;
+            dragging = false;
+            pressCursor = Cursor.Position;
+            pressPosition = Position;
+            canvas.Capture = true;
+        }
+
+        private void Drag(object sender, MouseEventArgs e)
+        {
+            if (!pressed) return;
+            Point cursor = Cursor.Position;
+            int dx = cursor.X - pressCursor.X;
+            int dy = cursor.Y - pressCursor.Y;
+            if (!dragging && Math.Abs(dx) < SystemInformation.DragSize.Width / 2 &&
+                Math.Abs(dy) < SystemInformation.DragSize.Height / 2) return;
+            dragging = true;
+            Rectangle area = form.Bounds;
+            Relocate(new Point(Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
+                Math.Max(area.Top + 50, Math.Min(area.Bottom - 10, pressPosition.Y + dy))));
+        }
+
+        private void Release(object sender, MouseEventArgs e)
+        {
+            if (!pressed || e.Button != MouseButtons.Left) return;
+            bool wasDragging = dragging;
+            pressed = false;
+            canvas.Capture = false;
+            dragging = false;
+            if (wasDragging) return;
             Point beak = Beak;
             form.BeginInvoke(new MethodInvoker(delegate
             {
                 if (allowClicks && shown && Tapped != null) Tapped(beak);
             }));
+        }
+
+        private void CaptureChanged(object sender, EventArgs e)
+        {
+            if (!canvas.Capture) { pressed = false; dragging = false; }
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet)
@@ -335,6 +380,9 @@ namespace ClassroomGoose
             goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
             canvas.MouseDown -= Click;
+            canvas.MouseMove -= Drag;
+            canvas.MouseUp -= Release;
+            canvas.MouseCaptureChanged -= CaptureChanged;
             desktopWindow.ReleaseHandle();
             if (audioOpen) Native.mciSendString("close evetechDelivery", null, 0, IntPtr.Zero);
         }

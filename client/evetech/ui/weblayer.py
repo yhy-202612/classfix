@@ -32,6 +32,8 @@ COMMANDS = {
     "applyAppearance": (str, str, int, int),
     "saveMonitoring": (int, bool, bool),
     "saveMonitor": (int, bool, bool, str, bool),
+    "saveKeyboard": (bool,),
+    "saveMemory": (bool,),
     "saveUpdates": (bool,),
     "saveBing": (bool,),
     "saveAI": (str, str, str, str, str, str),
