@@ -1,4 +1,4 @@
-# EveTech 1.9.21
+# EveTech 1.9.22
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
@@ -87,7 +87,7 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 ### 配置 AI 辅助分析
 
 1. 已经下载 Ollama 模型时，先运行 Ollama，再在「设置 → AI 服务」选择「本机 Ollama」。使用默认地址 `http://127.0.0.1:11434`，点击「刷新模型」，选中模型后点「保存 AI 设置」。本机模式可以直接调用已下载的模型，无需登录或填写 API 密钥。首次加载可能较慢。 [Ollama Windows 文档](https://docs.ollama.com/windows)
-2. 使用自己的网络 API 时，选择「自己的 API / DeepSeek」，填写服务商的完整 `https://…/v1/chat/completions` 地址与模型名。API 密钥只在本次运行中使用，也可由 `EVETECH_AI_KEY` 提供。
+2. 打开「设置 → AI 服务」，选择 DeepSeek、[MiniMax 国内站](https://platform.minimax.cn/docs/api-reference/text-openai-api) 或 [MiniMax 国际站](https://platform.minimax.io/docs/api-reference/text-openai-api)。地址和模型会自动填写。MiniMax 默认使用 `MiniMax-M4`，按账号权限更换模型，填写同一站点的密钥，点「保存 AI 设置」。使用「自定义 API」可填写服务商的完整 Chat Completions、Responses 或 Anthropic Messages 地址，也可填 OpenAI 兼容的 `/v1` 基址。密钥只在本次运行有效，也可由启动时的 `EVETECH_AI_KEY` 提供。换地址后请重新填写密钥。
 3. 在诊断结果页点「分析复杂情况」。选择通道和已执行的操作，检查预览，再点「确认发送并分析」。请求包括列入允许清单的检测状态、编码枚举、数值、选择题回答和少数错误码。课件、视频、路径、设备名和原始日志留在本机。
 4. AI 回复以纯文本建议显示。按建议处理后可回到结果页复测。未配置 AI 时仍可完成本地诊断。
 
@@ -110,7 +110,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 - The goose roams quietly during school breaks, eye exercises, group exercises, and lunch break. It walks offscreen when the next class starts. The schedule applies on weekdays by default. **Debug mode: ignore the school schedule** lets the goose roam any time, including weekends.
 - Select **Preview Goose** in **Desktop Pet** to see it for 30 seconds on the display with the Settings window. The status below the button shows whether the helper answered and reports any pause, full-screen, or setup issue.
 - When a PowerPoint slideshow starts, the goose walks to its straw nest and crouches with its feet tucked in. Drag the nest to move the resting goose with it. Click to wake the goose without taking keyboard focus from PowerPoint. After 30 seconds without interacting with the goose or nest, the goose walks back to the nest's current position. **Pause Desktop Goose** hides the nest and the goose.
-- Choose a downloaded Ollama model in EveTech AI settings, or use **Configure DeepSeek…** to enter a session-only key. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
+- Choose a provider under AI settings. The desktop app handles custom API requests and only sends the final answer back to the Mod. Custom services have separate local histories per endpoint. The selected service receives the current question and relevant prior exchanges for that endpoint. Web search remains available with the default DeepSeek profile. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
 - **Show the touch keyboard when editing text** works with Desktop Goose turned off. EveTech requests the native Windows touch keyboard as soon as it detects a foreground text caret. For custom editors it also checks UI Automation for an editable field. EveTech never requests dismissal when focus changes, monitoring stops, or the app exits. Windows and the user control dismissal. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
 
 ### 桌面壁纸
@@ -140,7 +140,7 @@ To build the Desktop Goose helper, add `-DesktopGooseFolder C:\path\to\DesktopGo
 在 Windows x64 上按上文构建主程序，准备好 FFprobe 和桌鹅助手及 Mod。构建脚本从 SourceForge 下载并校验 Equalizer APO 1.4.2 的安装程序及对应源码，缓存路径为 `~/.cache/evetech`。请用干净的构建目录，不要从带有用户数据或桌鹅原件的运行目录打包。
 
 ```powershell
-python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.21/
+python tools/release.py --source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v1.9.22/
 Copy-Item dist/sources/EqualizerAPO-src-1.4.2.zip release/
 python tools/build_setup.py release
 ```
@@ -229,6 +229,11 @@ $run.ExitCode
 | `tests/` | 单元、Windows 集成与 Qt 操作测试 |
 
 ## 更新记录
+
+### 1.9.22
+
+- 桌鹅、截图问答和本地诊断的自选 API 共用模型设置。经典与液态玻璃界面支持 MiniMax 国内站、国际站、DeepSeek、自定义 API 和 Ollama。图片问答需要模型支持视觉输入。
+- 第三方密钥留在主程序，换服务地址时不沿用原密钥。过滤模型思考内容，并要求模型用自然段作答，不使用标题和列表。
 
 ### 1.9.21
 

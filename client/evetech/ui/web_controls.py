@@ -8,6 +8,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
 from .. import VERSION, wallpaper
+from ..providers import PRESETS
 from ..desktop_goose import GOOSE_MOTION
 from ..goose_install import GOOSE_PAGE
 from .theme import THEMES
@@ -141,6 +142,8 @@ class SettingsBridge(QObject):
             "popupMax": p.popup_seconds.maximum(),
             "startup": p.startup.isChecked(), "path": p.path.text(),
             "eventLog": p.event_log_status.text(), "detected": p.detected.text(),
+            "presets": [{"value": key, "label": name, "url": url, "model": model}
+                        for key, (name, url, model) in PRESETS.items()],
             "provider": p.ai_provider.currentData(), "url": p.url.text(), "model": p.model.text(),
             "ollama": p.ollama_url.text(), "ollamaModel": combo.currentData() or "",
             "models": [{"value": combo.itemData(i), "label": combo.itemText(i)}
@@ -273,12 +276,12 @@ class SettingsBridge(QObject):
     @Slot(str, str, str, str, str, str, result=bool)
     def saveAI(self, provider, url, model, secret, address, local_model):
         p = self.page
-        if provider not in ("api", "ollama"):
+        if provider not in PRESETS:
             return False
         p.ai_provider.setCurrentIndex(p.ai_provider.findData(provider))
         p.url.setText(url)
         p.model.setText(model)
-        p.secret.setText(secret or p.token)
+        p.secret.setText(secret)
         p.ollama_url.setText(address)
         p.ollama_model.setCurrentIndex(p.ollama_model.findData(local_model))
         result = bool(p.save_ai())

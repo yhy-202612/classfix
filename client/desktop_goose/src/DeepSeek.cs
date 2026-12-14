@@ -128,7 +128,7 @@ namespace ClassroomGoose
                 if (!Uri.TryCreate(Field(citation, "url") as string, UriKind.Absolute, out url) ||
                     (url.Scheme != "https" && url.Scheme != "http") || !String.IsNullOrEmpty(url.UserInfo) ||
                     !urls.Add(url.AbsoluteUri)) continue;
-                if (urls.Count == 1) sources.AppendLine().AppendLine().Append("Sources");
+                if (urls.Count == 1) sources.AppendLine();
                 sources.AppendLine().Append(url.AbsoluteUri);
             }
             return answer + sources.ToString();

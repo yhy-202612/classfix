@@ -90,7 +90,7 @@ class GoosePage(Page):
         self.goose_check_timer = QTimer(self)
         self.goose_check_timer.setInterval(2000)
         self.goose_check_timer.timeout.connect(self.refresh_goose_availability)
-        self.goose_status = label("问桌鹅会使用「AI 服务」里的 Ollama 模型或 DeepSeek 密钥。", "muted")
+        self.goose_status = label("桌鹅使用「AI 服务」中选择的 API 和模型，或本机 Ollama。", "muted")
         self.goose_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content.addWidget(self.goose_status)
         self.body.addWidget(card)

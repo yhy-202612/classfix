@@ -21,8 +21,10 @@ namespace ClassroomGoose
         private readonly IGoose goose;
         private readonly NestWindow nest;
         private readonly ChatWindow chat;
-        private readonly GooseConversation conversation = new GooseConversation(
-            Environment.GetEnvironmentVariable("EVETECH_GOOSE_HISTORY"));
+        internal readonly ProviderChat Provider = new ProviderChat();
+        private GooseConversation conversation;
+        private string apiSession;
+        private string historyScope;
         private readonly IKeyboardPane keyboard;
         private DeepSeek api;
         private Ollama ollama;
@@ -121,14 +123,27 @@ namespace ClassroomGoose
             debugAlwaysShow = value.DebugAlwaysShow;
             if (goose != null) goose.ConfigureWander(value);
             string updatedKey = value.Token ?? "";
-            if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama ||
+            if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama || apiSession != value.ApiSession ||
                 ollamaUrl != value.OllamaUrl || ollamaModel != value.OllamaModel)
                 CancelQuestion();
+            apiSession = value.ApiSession;
+            if (conversation == null || historyScope != value.HistoryScope)
+            {
+                historyScope = value.HistoryScope;
+                string path = Environment.GetEnvironmentVariable("EVETECH_GOOSE_HISTORY");
+                if (!String.IsNullOrEmpty(apiSession))
+                    path = !String.IsNullOrEmpty(path) && System.Text.RegularExpressions.Regex.IsMatch(
+                        historyScope ?? "", "^[0-9a-f]{24}$") ? path + "." + historyScope + ".jsonl" : null;
+                conversation = new GooseConversation(path);
+                pendingDelivery = false;
+                latest = null;
+                chat.SetState(false, null);
+            }
             apiKey = updatedKey;
             useOllama = value.UseOllama;
             ollamaUrl = value.OllamaUrl;
             ollamaModel = value.OllamaModel;
-            chat.SetHistoryNotice(useOllama);
+            chat.SetHistoryNotice(useOllama, String.IsNullOrWhiteSpace(apiKey) ? value.ApiHost : "DeepSeek");
             keyboard.Enable(value.Keyboard);
             if (wasEnabled != enabled)
             {
@@ -429,9 +444,10 @@ namespace ClassroomGoose
         private async void Submit(string question)
         {
             if (request != null || closed) return;
-            if (useOllama ? String.IsNullOrWhiteSpace(ollamaModel) : String.IsNullOrWhiteSpace(apiKey))
+            if (useOllama ? String.IsNullOrWhiteSpace(ollamaModel)
+                          : String.IsNullOrWhiteSpace(apiKey) && String.IsNullOrEmpty(apiSession))
             {
-                latest = new Reply("Choose an Ollama model or configure a DeepSeek API key in EveTech AI settings.", false);
+                latest = new Reply("Choose a model and configure its API key in EveTech AI settings.", false);
                 chat.SetState(false, latest);
                 return;
             }
@@ -446,8 +462,11 @@ namespace ClassroomGoose
             chat.SetState(true, null);
             try
             {
-                var messages = conversation.Messages(question, canSearch: !useOllama);
-                var response = await (useOllama ? AskOllama(messages, current.Token) : AskDeepSeek(messages, current.Token));
+                bool custom = !String.IsNullOrEmpty(apiSession);
+                var messages = conversation.Messages(question, canSearch: !useOllama && !custom);
+                var response = await (useOllama ? AskOllama(messages, current.Token)
+                                    : custom ? Provider.Ask(apiSession, messages, current.Token)
+                                    : AskDeepSeek(messages, current.Token));
                 if (closed || request != current || current.IsCancellationRequested) return;
                 latest = response;
                 if (response.CanDeliver) conversation.Remember(question, response.Text);

@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog,
 from .. import VERSION
 from .. import cloud
 from .. import delta
+from ..providers import PRESETS, DEEPSEEK_MODEL, DEEPSEEK_URL, LOCAL_HOSTS, api_address, preset_for
+from urllib.parse import urlsplit
 from ..ai import AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, evidence, ollama_base, ollama_models, validate_config
 from ..pptx import find_ffprobe
 from ..startup import set_startup, startup_enabled
@@ -115,20 +117,28 @@ class SettingsPage(QWidget):
         content.addWidget(label("AI 服务", "heading"))
         self.ai_provider = GlassComboBox()
         self.ai_provider.setAccessibleName("AI 服务")
-        self.ai_provider.addItem("自己的 API / DeepSeek", "api")
-        self.ai_provider.addItem("本机 Ollama", "ollama")
-        self.ai_provider.setCurrentIndex(1 if settings.get("ai_provider") == "ollama" else 0)
+        url = settings.get("ai_url", "").strip()
+        model = settings.get("ai_model", "").strip()
+        if not url and not model:
+            url, model = DEEPSEEK_URL, DEEPSEEK_MODEL
+        for code, (name, _, _) in PRESETS.items():
+            self.ai_provider.addItem(name, code)
+        selected = "ollama" if settings.get("ai_provider") == "ollama" else preset_for(url)
+        self.ai_provider.setCurrentIndex(self.ai_provider.findData(selected))
+        self._environment_url = url
         content.addWidget(self.ai_provider)
 
         self.api_fields = QWidget()
         api = QVBoxLayout(self.api_fields)
         api.setContentsMargins(0, 0, 0, 0)
-        self.url = self.field(api, "Chat Completions 请求地址", settings.get("ai_url", ""),
-                              "https://服务地址/v1/chat/completions")
-        self.model = self.field(api, "模型名称", settings.get("ai_model", ""), "服务提供的模型标识")
-        self.secret = self.field(api, "API 密钥", "", "本次运行使用，也可由 EVETECH_AI_KEY 提供")
+        self.url = self.field(api, "API 地址", url, "https://服务地址/v1/chat/completions")
+        self.model = self.field(api, "模型名称", model, "服务提供的模型标识")
+        self.secret = self.field(api, "API 密钥", "", "本次运行有效，同一地址留空保留密钥")
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
+        self.url.textEdited.connect(lambda _text: self.secret.clear())
         self.token = ""
+        self._token_url = ""
+        api.addWidget(label("支持 Chat Completions、Responses 和 Messages。换地址请重新填写密钥。", "muted"))
         content.addWidget(self.api_fields)
 
         self.ollama_fields = QWidget()
@@ -151,7 +161,7 @@ class SettingsPage(QWidget):
         self.ollama_status = label("请先打开 Ollama。圈屏问答需要支持图片输入的模型。", "muted")
         local.addWidget(self.ollama_status)
         content.addWidget(self.ollama_fields)
-        self.ai_provider.currentIndexChanged.connect(self.show_ai_provider)
+        self.ai_provider.currentIndexChanged.connect(self.select_ai_provider)
         self.show_ai_provider()
 
         row = horizontal()
@@ -659,8 +669,22 @@ class SettingsPage(QWidget):
         return False
 
     def config(self):
-        token = self.token or os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
+        url = self.values.get("ai_url", "")
+        token = self.token if url == self._token_url else ""
+        if not token and url == self._environment_url:
+            token = os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
         return AIConfig.from_settings(self.values, token)
+
+    def select_ai_provider(self, _index=None):
+        provider = self.ai_provider.currentData()
+        self.secret.clear()
+        if provider != "ollama":
+            _, endpoint, model = PRESETS[provider]
+            if provider == "api" and preset_for(self.values.get("ai_url", "")) == "api":
+                endpoint, model = self.values.get("ai_url", ""), self.values.get("ai_model", "")
+            self.url.setText(endpoint)
+            self.model.setText(model)
+        self.show_ai_provider()
 
     def show_ai_provider(self, _index=None):
         local = self.ai_provider.currentData() == "ollama"
@@ -706,19 +730,28 @@ class SettingsPage(QWidget):
         run_job(operation, finished, lambda _name: finished((False, "读取模型列表失败，请重试。")))
 
     def ai_settings_values(self):
-        values = {"ai_provider": self.ai_provider.currentData(), "ai_url": self.url.text().strip(),
-                  "ai_model": self.model.text().strip(), "ollama_url": self.ollama_url.text().strip() or OLLAMA_URL,
+        local = self.ai_provider.currentData() == "ollama"
+        values = {"ai_provider": "ollama" if local else "api",
+                  "ollama_url": self.ollama_url.text().strip() or OLLAMA_URL,
                   "ollama_model": self.ollama_model.currentData() or ""}
-        config = AIConfig.from_settings(values)
-        if config.is_ollama or config.url or config.model:
-            validate_config(config)
+        if not local:
+            values.update(ai_url=self.url.text().strip(), ai_model=self.model.text().strip())
+        validate_config(AIConfig.from_settings(values, self.secret.text().strip()))
+        if not local:
+            values["ai_url"] = api_address(values["ai_url"])
         return values
 
     def store_settings(self, values):
         if not self.save_values(values):
             return False
         self.values.update(values)
-        self.token = self.secret.text().strip()
+        if "ai_url" in values:
+            url = values["ai_url"]
+            submitted = self.secret.text().strip()
+            if submitted or url != self._token_url:
+                self.token, self._token_url = submitted, url
+            self.url.setText(url)
+        self.secret.clear()
         return True
 
     def save_ai(self):
@@ -732,7 +765,11 @@ class SettingsPage(QWidget):
             return
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
-        self.ai_status.setText("AI 设置已保存。")
+        config = self.config()
+        if not config.is_ollama and not config.token and urlsplit(config.url).hostname not in LOCAL_HOSTS:
+            self.ai_status.setText("已保存地址和模型。当前没有 API 密钥，如需鉴权请填写后再保存。")
+        else:
+            self.ai_status.setText("AI 设置已保存。")
         return True
 
     def refresh_on_open(self):

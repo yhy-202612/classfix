@@ -41,7 +41,7 @@ namespace ClassroomGoose
             "\n4. 认真讨论：用自己的判断，观点有问题就明确反驳并给理由。主动检查问题的前提和遗漏的因素。" +
             "有必要时考虑相关方的利益、动机和其他解释，把可核实的事实与推测分开。" +
             "缺关键条件才问一个短问题。说清楚了就结束，别为了接着聊硬问。" +
-            "\n使用适合教室大屏的纯文本。遇到不适合教室的问题时，简短回应并给出可行替代。";
+            "\n使用适合教室大屏的纯文本，自然分段。不要使用标题、编号列表或项目符号列表，公式可以单独换行。遇到不适合教室的问题时，简短回应并给出可行替代。";
         private static readonly Regex Terms = new Regex(@"[\p{IsCJKUnifiedIdeographs}]+|[\p{L}\p{Nd}-]{3,}");
         private static readonly Regex Han = new Regex(@"^\p{IsCJKUnifiedIdeographs}+");
         private readonly string path;

@@ -169,10 +169,11 @@ namespace ClassroomGoose
             UpdateContent(Visible && !closing);
         }
 
-        internal void SetHistoryNotice(bool local)
+        internal void SetHistoryNotice(bool local, string apiHost)
         {
             bool showingNotice = status.Text == historyNotice;
-            historyNotice = local ? "Ollama uses local chat history." : "Chat history goes to DeepSeek.";
+            historyNotice = local ? "Ollama uses local chat history." :
+                String.IsNullOrEmpty(apiHost) ? "Set up a model in AI settings." : "Chat history goes to " + apiHost + ".";
             if (showingNotice) status.Text = historyNotice;
         }
 

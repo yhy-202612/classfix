@@ -40,6 +40,7 @@ namespace ClassroomGoose
             Check(!DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"partial\"}}]}").CanDeliver, "unfinalized text is not displayed");
             Console.WriteLine("DeepSeek reply safety passed");
             CheckConversation();
+            CheckProviderChat();
 
             var startupError = typeof(Program).GetMethod("StartupError", BindingFlags.NonPublic | BindingFlags.Static);
             var missing = new TargetInvocationException(new FileNotFoundException("Missing", @"C:\Goose\GooseModdingAPI.dll"));
@@ -82,6 +83,33 @@ namespace ClassroomGoose
             keyboard.Observe(app, edit, null, 6000);
             Check(keyboard.Next(false, 6000) == KeyboardActivation.Step.Show, "new caret in same window");
             Console.WriteLine("Touch keyboard activation passed");
+        }
+
+        private static void CheckProviderChat()
+        {
+            var relay = new ProviderChat();
+            var json = new JavaScriptSerializer();
+            Dictionary<string, object> sent = null;
+            relay.Send += packet => sent = json.Deserialize<Dictionary<string, object>>(json.Serialize(packet));
+            var turns = new GooseConversation(null).Messages("Hello");
+            Check(turns[0].content.Contains("不要使用标题、编号列表或项目符号列表"), "plain paragraphs");
+            var ask = relay.Ask("test-scope", turns, System.Threading.CancellationToken.None);
+            string uid = (string)sent["id"];
+            Check(Equals(sent["kind"], "chat") && Equals(sent["session"], "test-scope") &&
+                  ((IList)sent["messages"]).Count == 2 && !sent.ContainsKey("Token"), "host relay request");
+            var response = new HostMessage { ApiSession = "stale", ReplyId = uid, Answer = "OK", Deliver = true };
+            relay.Receive(response);
+            Check(!ask.IsCompleted, "other provider response discarded");
+            response.ApiSession = "test-scope";
+            relay.Receive(response);
+            Check(ask.IsCompleted && ask.Result.CanDeliver && ask.Result.Text == "OK", "custom answer delivered");
+            using (var cancel = new System.Threading.CancellationTokenSource())
+            {
+                var pending = relay.Ask("test-scope", turns, cancel.Token);
+                cancel.Cancel();
+                Check(pending.IsCanceled && Equals(sent["kind"], "cancel_chat"), "request cancellation");
+            }
+            Console.WriteLine("Provider chat relay passed");
         }
 
         private static void CheckConversation()

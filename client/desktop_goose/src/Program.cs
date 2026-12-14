@@ -15,6 +15,12 @@ namespace ClassroomGoose
         public string Action { get; set; }
         public string Folder { get; set; }
         public string Token { get; set; }
+        public string ApiSession { get; set; }
+        public string ApiHost { get; set; }
+        public string HistoryScope { get; set; }
+        public string ReplyId { get; set; }
+        public string Answer { get; set; }
+        public bool Deliver { get; set; }
         public bool UseOllama { get; set; }
         public string OllamaUrl { get; set; }
         public string OllamaModel { get; set; }
@@ -108,7 +114,7 @@ namespace ClassroomGoose
             using (var input = new StreamReader(pipe, Encoding.UTF8, false, 1024, true))
             using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
             {
-                var json = new JavaScriptSerializer { MaxJsonLength = 16384 };
+                var json = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
                 string stage = "reading desktop pet settings";
                 try
                 {
@@ -139,6 +145,7 @@ namespace ClassroomGoose
                     using (var app = new GooseApplication(null, settings))
                     using (var dispatcher = new Control())
                     {
+                        app.Provider.Send += packet => output.WriteLine(json.Serialize(packet));
                         app.CircleRequested += () => Send(output, json, "circle_screen", "");
                         app.VisibilityChanged += message => Send(output, json, "visibility", message);
                         var ignored = dispatcher.Handle;
@@ -194,12 +201,13 @@ namespace ClassroomGoose
             using (var input = new StreamReader(pipe, Encoding.UTF8, false, 1024, true))
             using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
             {
-                var json = new JavaScriptSerializer { MaxJsonLength = 16384 };
+                var json = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
                 HostMessage settings = Read(input, json);
                 if (settings == null || settings.Action != "configure") return;
                 var app = (GooseApplication)form.Invoke(new Func<GooseApplication>(() =>
                 {
                     var context = new GooseApplication(goose, settings);
+                    context.Provider.Send += packet => output.WriteLine(json.Serialize(packet));
                     context.CircleRequested += () => Send(output, json, "circle_screen", "");
                     context.VisibilityChanged += message => Send(output, json, "visibility", message);
                     form.FormClosed += delegate { context.Dispose(); };
@@ -232,7 +240,7 @@ namespace ClassroomGoose
         {
             try
             {
-                var json = new JavaScriptSerializer { MaxJsonLength = 16384 };
+                var json = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
                 HostMessage command;
                 while ((command = Read(input, json)) != null)
                 {
@@ -241,6 +249,11 @@ namespace ClassroomGoose
                     {
                         HostMessage current = command;
                         dispatcher.BeginInvoke(new MethodInvoker(() => app.Configure(current)));
+                    }
+                    else if (command.Action == "chat_reply")
+                    {
+                        HostMessage current = command;
+                        dispatcher.BeginInvoke(new MethodInvoker(() => app.Provider.Receive(current)));
                     }
                     else if (command.Action == "ask")
                         dispatcher.BeginInvoke(new MethodInvoker(app.OpenFromHost));

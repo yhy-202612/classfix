@@ -19,12 +19,11 @@ setGlassTempo('quick')
 const sections = [
   { value: 'appearance', label: '外观', keywords: ['主题', '配色', '经典', '玻璃'] },
   { value: 'monitor', label: '后台监视', keywords: ['弹窗', '报错', '停留', '时长', '打开失败', '开机', '音量', '内存', '键盘', '媒体', '追踪', 'FFprobe', 'PPT'] },
-  { value: 'ai', label: 'AI 服务', keywords: ['Ollama', 'DeepSeek', '模型', '密钥'] },
+  { value: 'ai', label: 'AI 服务', keywords: ['Ollama', 'DeepSeek', 'MiniMax', 'API', '模型', '密钥'] },
   { value: 'updates', label: '更新', keywords: ['版本', '升级', '安装'] },
 ]
 const keys = sections.map(s => s.value)
 const materials = [{value:'glass', label:'液态玻璃'}, {value:'classic', label:'经典'}]
-const providers = [{value:'api', label:'自己的 API / DeepSeek'}, {value:'ollama', label:'本机 Ollama'}]
 const searchLayers = [{value:'settings', label:'设置', items:sections}]
 // WebView2 may bring its GPU process up a moment after the document runs, so a
 // single early probe would downgrade the whole UI to the flat fallback. Probe
@@ -54,7 +53,7 @@ type Option = {value:string, label:string}
 type Palette = Record<string,string>
 type Motion = {value:number, min:number, max:number, step:number, title:string, suffix:string}
 type State = {
-  workspace:Shell,
+  presets:(Option & {url:string,model:string})[], workspace:Shell,
   section:string, version:string, location:string, theme:string, material:string, dark:boolean, palette:Palette,
   themes:(Option & {colors:Palette})[], monitor:boolean, etw:boolean, memory:boolean, threshold:number,
   popupSeconds:number, popupMin:number, popupMax:number,
@@ -244,8 +243,14 @@ function Workspace({host}:{host:Bridge}) {
         </Panel>
       </>
       case 'ai': return <Panel title="AI 服务">
-        <GlassSelect label="服务提供方" options={providers} value={s.provider}
-          onValueChange={provider=>provider && change({provider})}/>
+        <GlassSelect label="服务提供方" options={s.presets} value={s.provider}
+          onValueChange={provider=>{
+            const preset=s.presets.find(p=>p.value===provider)
+            if(!preset || provider===s.provider) return
+            setSecret('')
+            const base=source.provider===provider ? source : preset
+            change(provider==='ollama'?{provider}:{provider,url:base.url,model:base.model})
+          }}/>
         {s.provider === 'ollama' ? <>
           {field('Ollama 本机地址',s.ollama,ollama=>change({ollama}),'http://127.0.0.1:11434')}
           <div className="line wrap">
@@ -255,9 +260,10 @@ function Workspace({host}:{host:Bridge}) {
           </div>
           <Notice text={s.localStatus}/>
         </> : <>
-          {field('API 地址',s.url,url=>change({url}))}
+          {field('API 地址',s.url,url=>{setSecret('');change({url})},'https://服务地址/v1/chat/completions')}
           {field('模型名称',s.model,model=>change({model}))}
-          {field('API 密钥',secret,setSecret,'留空以保留当前密钥',true)}
+          {field('API 密钥',secret,setSecret,'本次运行有效，同一地址留空保留密钥',true)}
+          <p>支持 Chat Completions、Responses 和 Messages。换地址请重新填写密钥。</p>
         </>}
         <Notice text={s.aiStatus}/>
         <div className="actions">{save('保存 AI 设置',

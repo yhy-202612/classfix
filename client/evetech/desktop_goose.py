@@ -10,14 +10,13 @@ from uuid import uuid4
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer
 
-from .ai import AIError, ollama_base, validate_config
+from .ai import AIConfig, AIError, ollama_base, validate_config
+from .goose_api import GooseAPI
+from .providers import DEEPSEEK_MODEL, DEEPSEEK_URL, api_address
 from .goose_install import GooseInstallError, original_goose_available, prepare_classroom_goose
 from .storage import data_directory
 from .update import install_root
 
-
-DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_MODEL = "deepseek-flash"
 
 GOOSE_MOTION = {
     "desktop_goose_brake_ms": ("GooseBrakeMs", 1500, 600, 2600),
@@ -86,6 +85,7 @@ class DesktopGoose(QObject):
         self._folder = None
         self._runtime = None
         self._last_config = None
+        self.api = GooseAPI(self, self._send)
         self._output = bytearray()
         self._reported_error = False
         self._pipe = QLocalServer(self)
@@ -137,6 +137,7 @@ class DesktopGoose(QObject):
         }
         packet.update({wire: goose_motion_value(self.settings, key)
                        for key, (wire, *_limits) in GOOSE_MOTION.items()})
+        custom = None
         if goose:
             config = self.ai_config()
             if config.is_ollama:
@@ -147,8 +148,15 @@ class DesktopGoose(QObject):
                     pass
                 else:
                     packet.update(OllamaUrl=ollama_base(config.url), OllamaModel=config.model)
-            else:
+            elif config.model == DEEPSEEK_MODEL and config.url == DEEPSEEK_URL:
                 packet["Token"] = deepseek_token(config)
+            else:
+                try:
+                    validate_config(config)
+                    custom = AIConfig(api_address(config.url), config.model, config.token)
+                except AIError:
+                    pass
+        self.api.configure(custom, packet)
         return packet
 
     def refresh(self):
@@ -277,6 +285,7 @@ class DesktopGoose(QObject):
         self._send_configuration()
 
     def _close_pipe(self):
+        self.api.configure(None, {})
         self._pipe.close()
         if self._connection is not None:
             connection, self._connection = self._connection, None
@@ -310,7 +319,9 @@ class DesktopGoose(QObject):
                 continue
             if not isinstance(result, dict) or self._stopping:
                 continue
-            if result.get("kind") == "ready":
+            if result.get("kind") in ("chat", "cancel_chat") and self.goose_enabled():
+                self.api.handle(result)
+            elif result.get("kind") == "ready":
                 self._ready = True
                 self._startup_wait.stop()
                 if self._preview_window is None:
@@ -332,7 +343,7 @@ class DesktopGoose(QObject):
                 self.status.emit(result["message"])
             elif result.get("kind") == "circle_screen" and self.goose_enabled():
                 self.circle_requested.emit()
-        if len(self._output) > 16384:
+        if len(self._output) > 256 * 1024:
             self._output.clear()
 
     def _handle_error(self, error):
