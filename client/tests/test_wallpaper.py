@@ -240,6 +240,34 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertFalse(bing_install.isHidden())
         self.assertFalse(bing_open.isEnabled())
 
+    def test_add_local_wallpaper_retries_after_lively_install(self):
+        page = self.page()
+        selected = "C:/wallpapers/selected"
+        with (patch("evetech.ui.wallpaper.QFileDialog.getExistingDirectory", return_value=selected),
+              patch("evetech.ui.wallpaper.run_job", side_effect=lambda job, done, failed: done(job())),
+              patch("evetech.ui.wallpaper.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes),
+              patch("evetech.ui.wallpaper.install_lively_dialog", side_effect=lambda page, done: done("")),
+              patch.object(wallpaper, "apply_lively_wallpaper",
+                           side_effect=[wallpaper.WallpaperDependencyMissing("lively"), "applied"]) as apply,
+              patch.object(page, "refresh")):
+            page.add_wallpaper()
+        self.assertEqual([call.args for call in apply.call_args_list], [(selected,), (selected,)])
+        self.assertEqual(page.wallpaper_status.text(), "applied")
+
+    def test_missing_catalog_clears_previous_gallery(self):
+        page = self.page()
+        page.source = "lively"
+        with patch.object(page, "fetch_cover"):
+            page.refresh_gallery()
+        self.assertGreater(len(page.online_tiles), 0)
+        page.source = "eso"
+        page.scenes = []
+        page.refresh_gallery()
+        self.assertEqual(page.catalog_grid.count(), 0)
+        self.assertEqual(page.online_tiles, [])
+        self.assertFalse(page.next.isEnabled())
+        self.assertFalse(page.prev.isEnabled())
+
     def test_install_confirmation_installs_and_refreshes(self):
         page = self.page()
         with patch("evetech.ui.wallpaper.run_job",

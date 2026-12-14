@@ -292,7 +292,15 @@ class WallpaperPage(Page):
     def refresh_gallery(self):
         catalog = list(online.PROJECTS) + self.official if self.source == "lively" else self.scenes
         if not catalog:
+            self.cover_cancel.set()
+            clear(self.catalog_grid)
+            self.online_tiles = []
+            self.online_state = None
+            self.prev.setEnabled(False)
+            self.next.setEnabled(False)
+            self.counter.setText("")
             self.wallpaper_status.setText("壁纸目录缺失，请检查安装文件。")
+            self.content_changed.emit()
             return
         self.offset = min(self.offset, (len(catalog)-1)//6 * 6)
         self.prev.setEnabled(self.offset > 0)
@@ -449,14 +457,7 @@ class WallpaperPage(Page):
         path = QFileDialog.getExistingDirectory(self, "选择 Lively 壁纸文件夹")
         if not path:
             return
-        try:
-            self.wallpaper_status.setText(wallpaper.apply_lively_wallpaper(path))
-        except wallpaper.WallpaperDependencyMissing:
-            self.install_host("lively")
-        except wallpaper.WallpaperError as error:
-            self.wallpaper_status.setText(str(error))
-        except OSError:
-            self.wallpaper_status.setText("无法打开这个文件夹，请检查路径和权限。")
+        self.run_wallpaper(lambda: wallpaper.apply_lively_wallpaper(path))
 
     def install_host(self, key):
         name = wallpaper.dependency_name(key)
