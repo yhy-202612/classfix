@@ -14,15 +14,19 @@ from evetech.update import sha256_of
 BASE = "https://sourceforge.net/projects/equalizerapo/files/1.4.2/"
 SOURCE = "EqualizerAPO-src-1.4.2.zip"
 SOURCE_SHA256 = "bacd5c78be71f3aaab010684ab39f0e5c1bbb45fcd75cbb92c103a145a731dc4"
+SDK_VERSION = "1.0.3537.50"
+SDK_FILE = f"microsoft.web.webview2.{SDK_VERSION}.nupkg"
+SDK_URL = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK_VERSION}/{SDK_FILE}"
+SDK_SHA256 = "5ea526bbd728adda0da4d31219267e96460494a427e4894c4e09d9f320f4b9aa"
 
 
-def fetch(cache, name, digest):
+def fetch(cache, name, digest, url=None):
     path = cache / name
     if not path.is_file():
         cache.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             part = Path(tmp) / name
-            with urllib.request.urlopen(BASE + name + "/download", timeout=90) as response:
+            with urllib.request.urlopen(url or BASE + name + "/download", timeout=90) as response:
                 with part.open("wb") as stream:
                     shutil.copyfileobj(response, stream)
             if sha256_of(part) != digest:
@@ -33,11 +37,21 @@ def fetch(cache, name, digest):
     return path
 
 
+def bundle_transfer(app, cache):
+    # The runtime comes from Windows. Ship only the loader, COM types and notice.
+    dest = app / "tools" / "transfer"
+    dest.mkdir(parents=True, exist_ok=True)
+    with ZipFile(fetch(cache, SDK_FILE, SDK_SHA256, SDK_URL)) as sdk:
+        for name in ("WebView2.tlb", "runtimes/win-x64/native/WebView2Loader.dll", "LICENSE.txt"):
+            (dest / Path(name).name).write_bytes(sdk.read(name))
+
+
 def bundle(app, cache, sources):
     tools = app / "tools"
     licenses = app / "licenses"
     if any(app.rglob("GooseDesktop.exe")):
         raise ValueError("Build from a clean tree without a user's Desktop Goose copy")
+    bundle_transfer(app, cache)
     installer = fetch(cache, APO_INSTALLER, APO_SHA256)
     source = fetch(cache, SOURCE, SOURCE_SHA256)
     for directory in (tools, licenses, sources):
@@ -60,5 +74,9 @@ if __name__ == "__main__":
     parser.add_argument("app", type=Path)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "evetech")
     parser.add_argument("--sources", type=Path)
+    parser.add_argument("--transfer-only", action="store_true")
     args = parser.parse_args()
-    bundle(args.app, args.cache, args.sources or args.app.parent / "sources")
+    if args.transfer_only:
+        bundle_transfer(args.app, args.cache)
+    else:
+        bundle(args.app, args.cache, args.sources or args.app.parent / "sources")

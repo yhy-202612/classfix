@@ -23,13 +23,14 @@ class WallpaperTests(unittest.TestCase):
                 decision = QMessageBox.StandardButton.Yes if accepted else QMessageBox.StandardButton.No
                 with (patch("evetech.ui.wallpaper.run_job", side_effect=lambda job, done, failed: done(job())),
                       patch("evetech.ui.wallpaper.QMessageBox.question", return_value=decision) as confirm,
-                      patch.object(wallpaper, "install_wallpaper_dependency") as install):
+                      patch("evetech.ui.wallpaper.install_lively_dialog",
+                            side_effect=lambda page, done: done("")) as install):
                     WallpaperPage.run_wallpaper(controls, operation)
                 confirm.assert_called_once()
                 controls.aurora_apply.setEnabled.assert_called_with(True)
                 self.assertEqual(operation.call_count, 2 if accepted else 1)
                 if accepted:
-                    install.assert_called_once_with("lively")
+                    install.assert_called_once()
                     controls.wallpaper_status.setText.assert_called_with("applied")
                 else:
                     install.assert_not_called()
@@ -224,12 +225,12 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertEqual(page.heading, "壁纸管理")
         self.assertIn("Lively Wallpaper · 已安装", page.summary.text())
         self.assertIn("Bing 壁纸 · 未安装", page.summary.text())
-        self.assertEqual(page.wallpaper_stack.count(), 3)  # Aurora, Bing, one library item.
-        self.assertEqual(page.grid.count(), 3)
+        self.assertEqual(page.wallpaper_stack.count(), 2)  # Uninstalled Bing belongs under software.
+        self.assertEqual(page.grid.count(), 2)
         self.assertEqual(page.grid.getItemPosition(0), (0, 0, 1, 1))
-        self.assertEqual(page.grid.getItemPosition(2), (0, 2, 1, 1))
+        self.assertEqual(page.grid.getItemPosition(1), (0, 1, 1, 1))
         self.assertEqual(page.preview_mode.accessibleName(), "预览模式")
-        self.assertEqual(page.grid.count(), 3)  # Aurora, Bing, one library item
+        self.assertEqual(page.grid.count(), 2)
         state, install, open_button, uninstall = page.host_rows["lively"]
         self.assertEqual(state.text(), "已安装")
         self.assertTrue(install.isHidden())

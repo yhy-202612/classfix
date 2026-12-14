@@ -10,11 +10,16 @@ import sys
 import tempfile
 import time
 import zipfile
+import urllib.request
 from pathlib import Path
 
 import psutil
 
-LIVELY_SITE = "https://www.rocksdanister.com/lively/"
+LIVELY_SITE = "https://livelywallpaper.net/"
+LIVELY_SETUP_URL = ("https://github.com/lively-community/lively/releases/download/"
+                    "v2.2.1.0/lively_setup_x86_full_v2210.exe")
+LIVELY_SETUP_SIZE = 218063717
+LIVELY_SETUP_HASH = "98f4e96bb8e2c416384eeaf48016eadaea9dce8263b8d212052775ebcf2d7e34"
 BING_SITE = "https://www.microsoft.com/zh-cn/download/details.aspx?id=101202"
 WINDOWS_BACKGROUND = "ms-settings:personalization-background"
 LIVELY_UNINSTALL_KEY = (
@@ -47,6 +52,45 @@ class WallpaperDependencyMissing(WallpaperError):
         self.key = key
         self.name = _DEPENDENCIES[key][0]
         super().__init__(f"未找到 {self.name}。")
+
+
+def install_lively(progress, cancelled):
+    """Download the pinned official interactive installer after confirmation."""
+    _windows_user_data()
+    with tempfile.TemporaryDirectory(prefix="EveTech-Lively-") as directory:
+        path = Path(directory) / "lively_setup_x86_full_v2210.exe"
+        digest = hashlib.sha256()
+        count = 0
+        progress("download", 0, LIVELY_SETUP_SIZE)
+        try:
+            request = urllib.request.Request(LIVELY_SETUP_URL, headers={"User-Agent": "EveTech/1.9"})
+            with urllib.request.urlopen(request, timeout=20) as response, path.open("wb") as out:
+                while not cancelled.is_set():
+                    block = response.read(512 * 1024)
+                    if not block:
+                        break
+                    count += len(block)
+                    if count > LIVELY_SETUP_SIZE:
+                        raise WallpaperError("安装包大小异常，已停止下载。")
+                    out.write(block)
+                    digest.update(block)
+                    progress("download", count, LIVELY_SETUP_SIZE)
+        except OSError as error:
+            raise WallpaperError("Lively 下载中断，请检查网络或磁盘空间后重试。") from error
+        if cancelled.is_set():
+            raise WallpaperError("已取消下载 Lively。")
+        progress("verify", count, LIVELY_SETUP_SIZE)
+        if count != LIVELY_SETUP_SIZE or digest.hexdigest() != LIVELY_SETUP_HASH:
+            raise WallpaperError("Lively 安装包校验失败，未启动安装。")
+        if cancelled.is_set():
+            raise WallpaperError("已取消下载 Lively。")
+        progress("install", count, LIVELY_SETUP_SIZE)
+        try:
+            result = subprocess.run([str(path)], cwd=directory, timeout=900)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise WallpaperError("无法完成安装，请检查 Lively 安装器窗口。") from error
+        if result.returncode:
+            raise WallpaperError("Lively 安装未完成或已被取消。")
 
 
 def install_wallpaper_dependency(key):

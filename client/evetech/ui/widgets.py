@@ -21,6 +21,7 @@ ICONS = {
     "logo": '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3zM8 21h8m-4-5v5M6 10h3l2-3 2 6 2-3h3"/>',
     "goose": '<path d="M5 19c1.5-1 2-3 2-5a4 4 0 0 1 8 0c0 1.6-.6 2.6-.6 4 0 2 1.2 3 2.6 4"/><circle cx="12" cy="6" r="1.2"/><path d="M20 11.5 18 13l2 2"/>',
     "wallpaper": '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M7 13l3-3 3 3 2-2 2 2M9 21h6"/>',
+    "transfer": '<path d="M3 7h17l-4-4m5 14H4l4 4M4 7v4m16 2v4"/>',
     "account": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
     "ppt_track": '<rect x="3" y="4" width="18" height="12" rx="2"/><circle cx="12" cy="10" r="2.6"/><path d="M9 20h6m-3-4v4"/>',
 }

@@ -157,7 +157,9 @@ class Workspace:
             return {"kind": "curve", "bands": [self.control(fader, preview) for fader in w.bands]}
         if w.layout() and not isinstance(w, (QListWidget, QComboBox)):
             block = self.layout(w.layout(), preview)
-            if block and w.objectName() == "Panel":
+            if block and w.property("wallpaperTile"):
+                block["kind"] = "wallpaper-tile"
+            elif block and w.objectName() == "Panel":
                 block["kind"] = "panel"
             elif block and w.objectName() == "WallpaperDetails":
                 block["kind"] = "wallpaper-details"
@@ -166,6 +168,8 @@ class Workspace:
                 block["previewGrid"] = True
             elif block and w.objectName() == "WallpaperTile":
                 block["kind"] = "wallpaper-tile"
+            elif block and w.objectName() == "OnlineWallpapers":
+                block["kind"] = "wallpaper-online"
             if block and w.property("severity"):
                 block["severity"] = w.property("severity")
             return block

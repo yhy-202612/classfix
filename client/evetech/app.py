@@ -29,6 +29,7 @@ from .ui.device import DevicePage, open_settings
 from .ui.goose import GoosePage
 from .ui.ppt_track import PptTrackPage
 from .ui.wallpaper import WallpaperPage
+from .ui.file_transfer import FileTransferPage
 from .ui.account import AccountBar
 from .ui.account_page import AccountPage
 from .ui.flash import flash_screens
@@ -534,6 +535,7 @@ def create_window(directory=None, *, offline=False):
                                            run_point_analysis, point_analysis_available))
     window.add_page("goose", GoosePage(settings, save_settings, runtime_changed, open_ai_settings))
     window.add_page("wallpaper", WallpaperPage(settings, save_settings, open_startup_settings))
+    window.add_page("transfer", FileTransferPage())
     window.add_page("modules", ModulesPage(go, window.rail_quick_modules, window.set_rail_modules, save_settings))
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")
@@ -646,6 +648,10 @@ def main():
                         if page.active_section != key or not page.buttons[key].isChecked():
                             raise RuntimeError("settings section selection mismatch")
                     output = {"version": VERSION, "window": window.isVisible(), "sections": list(page.buttons)}
+                    if sys.platform == "win32" and getattr(sys, "frozen", False):
+                        from .transfer import load_sdk
+                        sdk, _ = load_sdk()
+                        output["transfer_sdk"] = bool(sdk.ICoreWebView2Environment10)
                 else:
                     output = inspect_preflight().to_dict()
                 Path(sys.argv[2]).write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")

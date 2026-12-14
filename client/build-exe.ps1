@@ -43,6 +43,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\index.html'),(Join-Pat
 $wallpapers = Join-Path $output 'wallpapers'
 New-Item -ItemType Directory -Path $wallpapers | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\wallpapers\aurora-sky') -Destination $wallpapers -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\wallpapers\eso') -Destination $wallpapers -Recurse
 $gooseHelper = Join-Path $PSScriptRoot 'desktop_goose\dist\EveTechGoose.exe'
 if (Test-Path -LiteralPath $gooseHelper -PathType Leaf) {
     $toolDirectory = Join-Path $output 'tools'

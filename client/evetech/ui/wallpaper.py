@@ -1,14 +1,16 @@
-"""Wallpaper manager: local wallpapers, their hosts, and dependency installation."""
+"""Local wallpapers, the online catalog and playback hosts."""
 
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMessageBox, QScrollArea, QSizePolicy, QToolButton,
+                               QMessageBox, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from .. import wallpaper
+from .. import wallpaper, wallpaper_online as online
+from .wallpaper_preview import InstallDialog, SceneDialog
 from ..startup import startup_enabled
 from .glass import GlassSwitch
 from .jobs import run_job
@@ -23,6 +25,7 @@ class WallpaperTile(QFrame):
     def __init__(self, item, parent=None):
         super().__init__(parent)
         self.setObjectName("Panel")
+        self.setProperty("wallpaperTile", True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(7, 7, 7, 8)
@@ -30,7 +33,7 @@ class WallpaperTile(QFrame):
         self.preview = QLabel()
         self.preview.setObjectName("WallpaperPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setFixedHeight(82)
+        self.preview.setFixedHeight(134 if item.get("online") else 82)
         self.preview.setMinimumWidth(48)
         self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         source = item.get("thumbnail")
@@ -49,8 +52,17 @@ class WallpaperTile(QFrame):
         description = label(item["description"], "small", wrap=False)
         description.setToolTip(item["description"])
         layout.addWidget(description)
-        self.apply_button = button("应用", item["apply"], "primary")
-        layout.addWidget(self.apply_button)
+        self.apply_button = button(item.get("action", "应用"), item["apply"], "primary")
+        self.apply_button.setAccessibleName(self.apply_button.text() + " · " + item["name"])
+        if item.get("preview"):
+            play = button("预览", item["preview"], "link")
+            play.setAccessibleName("预览 · " + item["name"])
+            row = horizontal(6) if item.get("online") else QVBoxLayout()
+            row.addWidget(play)
+            row.addWidget(self.apply_button, 1)
+            layout.addLayout(row)
+        else:
+            layout.addWidget(self.apply_button)
 
 def busy_buttons(page):
     """Every action that must stay disabled while one wallpaper job runs."""
@@ -61,10 +73,34 @@ def busy_buttons(page):
     return [widget for widget in widgets if widget is not None]
 
 
+def install_lively_dialog(page, done):
+    dialog = InstallDialog(page.window())
+    dialog.open()
+
+    def job():
+        try:
+            wallpaper.install_lively(dialog.progress.emit, dialog.cancelled)
+        except wallpaper.WallpaperError as error:
+            return str(error)
+        return ""
+
+    def finished(error):
+        dialog.accept()
+        dialog.deleteLater()
+        done(error)
+
+    run_job(job, finished, lambda _: finished("下载或安装 Lively 失败，请检查磁盘空间和网络。"))
+
+
+def install_question(key):
+    if key == "lively":
+        return "是否从 GitHub 下载 Lively 官方安装包（208 MB）？校验通过后将打开安装器。"
+    return f"是否通过 WinGet 下载并安装 {wallpaper.dependency_name(key)}？"
+
+
 class WallpaperPage(Page):
     def __init__(self, settings, save_values, open_startup=None):
-        super().__init__("壁纸管理", "管理极光天幕、Bing 每日壁纸和本机已有的 Lively 壁纸，"
-                                   "也可以在这里安装或卸载壁纸软件。")
+        super().__init__("壁纸管理", "在 EveTech 中静音预览动态壁纸，下载后用 Lively 播放。")
         self.values = settings
         self.save_values = save_values
         self.open_startup = open_startup
@@ -72,13 +108,29 @@ class WallpaperPage(Page):
         self.wallpaper_items = []
         self.wallpaper_actions = []
         self.wallpaper_apply_callbacks = []
+        self.scenes = online.catalog()
+        self.library = "local"
+        self.dialog = None
+        self.online_columns = 0
+        self.online_tiles = []
+        self.online_state = None
+        self.source = "lively"
+        self.official = []
+        self.loading = False
+        self.offset = 0
+        self.cover_cancel = Event()
         self.view_mode = settings.get("wallpaper_view_mode", "details")
         if self.view_mode not in ("details", "preview"):
             self.view_mode = "details"
 
         card, content = panel()
         row = horizontal(10)
-        row.addWidget(label("桌面壁纸", "heading"), 1)
+        self.tabs = {}
+        for key, name in (("local", "已下载"), ("online", "在线壁纸")):
+            tab = button(name, lambda key=key: self.show_library(key))
+            self.tabs[key] = tab
+            row.addWidget(tab)
+        row.addStretch()
         row.addWidget(button("刷新状态", self.refresh, "link"))
         content.addLayout(row)
         self.summary = label("正在检查 Lively 和 Bing 壁纸…", "muted")
@@ -87,17 +139,36 @@ class WallpaperPage(Page):
         content.addWidget(self.wallpaper_status)
         self.body.addWidget(card)
 
+        self.sources = QWidget()
+        switch = QHBoxLayout(self.sources)
+        switch.setContentsMargins(0, 0, 0, 0)
+        switch.addWidget(button("Lively 作品", lambda: self.select_source("lively")))
+        switch.addWidget(button("ESO 星空", lambda: self.select_source("eso")))
+        switch.addStretch()
+        self.prev = button("上一页", lambda: self.turn(-6), "link")
+        self.counter = label("", "small", wrap=False)
+        self.next = button("下一页", lambda: self.turn(6), "link")
+        for widget in (self.prev, self.counter, self.next):
+            switch.addWidget(widget)
+        self.body.addWidget(self.sources)
+        self.gallery = QWidget()
+        self.gallery.setObjectName("OnlineWallpapers")
+        self.catalog_grid = QGridLayout(self.gallery)
+        self.catalog_grid.setContentsMargins(0, 0, 0, 0)
+        self.catalog_grid.setSpacing(14)
+        self.body.addWidget(self.gallery)
+        self.gallery.hide()
+
         card, content = panel()
+        self.local_card = card
         row = horizontal(10)
         row.addWidget(label("我的壁纸", "heading"), 1)
         row.addWidget(label("显示方式", "muted", wrap=False))
-        self.details_mode = QToolButton()
-        self.details_mode.setText("详细信息")
+        self.details_mode = button("详细信息", lambda: self.set_view_mode("details"), "link")
         self.details_mode.setCheckable(True)
         self.details_mode.setAccessibleName("详细信息模式")
         self.details_mode.setToolTip("以列表显示壁纸名称和来源")
-        self.preview_mode = QToolButton()
-        self.preview_mode.setText("预览模式")
+        self.preview_mode = button("预览模式", lambda: self.set_view_mode("preview"), "link")
         self.preview_mode.setCheckable(True)
         self.preview_mode.setAccessibleName("预览模式")
         self.preview_mode.setToolTip("每行五列显示壁纸预览")
@@ -108,9 +179,12 @@ class WallpaperPage(Page):
         mode_row.addWidget(self.details_mode)
         mode_row.addWidget(self.preview_mode)
         row.addWidget(self.mode_group)
-        row.addWidget(button("打开 Lively 库", lambda: self.run_wallpaper(wallpaper.open_lively), "link"))
-        row.addWidget(button("添加本地壁纸…", self.add_wallpaper, "link"))
         content.addLayout(row)
+        actions = horizontal(8)
+        actions.addWidget(button("打开 Lively 库", lambda: self.run_wallpaper(wallpaper.open_lively), "link"))
+        actions.addWidget(button("添加本地壁纸…", self.add_wallpaper, "link"))
+        actions.addStretch()
+        content.addLayout(actions)
         content.addWidget(label("点「应用」把壁纸交给对应软件播放；暂停后桌面保持当前画面。", "muted"))
         # Direct widgets keep this section projectable by the glass workspace.
         self.wallpaper_list = QWidget()
@@ -126,13 +200,11 @@ class WallpaperPage(Page):
         self.grid.setHorizontalSpacing(8)
         self.grid.setVerticalSpacing(8)
         content.addWidget(self.grid_container)
-        self.details_mode.clicked.connect(lambda: self.set_view_mode("details"))
-        self.preview_mode.clicked.connect(lambda: self.set_view_mode("preview"))
         content.addWidget(rule())
         row = horizontal()
-        self.pause = button("暂停动态壁纸", lambda: self.run_wallpaper(
+        self.pause = button("暂停", lambda: self.run_wallpaper(
             lambda: wallpaper.set_lively_playback(False)))
-        self.resume = button("恢复动态壁纸", lambda: self.run_wallpaper(
+        self.resume = button("恢复", lambda: self.run_wallpaper(
             lambda: wallpaper.set_lively_playback(True)))
         row.addWidget(self.pause)
         row.addWidget(self.resume)
@@ -144,7 +216,7 @@ class WallpaperPage(Page):
 
         card, content = panel()
         content.addWidget(label("壁纸软件", "heading"))
-        content.addWidget(label("安装和卸载都会使用 Windows 程序包管理器，并保留系统安装器的确认步骤。", "muted"))
+        content.addWidget(label("Lively 使用官方安装包。Bing 安装与软件卸载使用 WinGet。", "muted"))
         self.host_rows = {}
         for key in ("lively", "bing"):
             row = horizontal(10)
@@ -173,9 +245,114 @@ class WallpaperPage(Page):
         self.aurora_apply = button("应用极光", lambda: self.run_wallpaper(wallpaper.apply_aurora), "primary")
         self.lively_open = button("打开 Lively", lambda: self.run_wallpaper(wallpaper.open_lively))
         self.bing_open = button("启动 Bing 壁纸", lambda: self.run_wallpaper(wallpaper.launch_bing))
-        self.refresh_wallpapers()
         self.set_view_mode(self.view_mode, persist=False)
+        self.show_library("local")
         self.refresh()
+
+    def show_library(self, key):
+        self.library = key
+        self.local_card.setVisible(key == "local")
+        self.sources.setVisible(key == "online")
+        self.gallery.setVisible(key == "online")
+        for name, tab in self.tabs.items():
+            tab.setProperty("role", "primary" if name == key else "secondary")
+            tab.style().unpolish(tab)
+            tab.style().polish(tab)
+        if key == "online":
+            self.refresh_gallery()
+            self.load_official()
+        self.content_changed.emit()
+
+    def load_official(self):
+        if self.official or self.loading or self.source != "lively":
+            return
+        self.loading = True
+        self.wallpaper_status.setText("正在获取 Lively 官网目录…")
+
+        def received(items):
+            self.loading = False
+            self.official = items
+            if self.library == "online" and self.source == "lively":
+                self.wallpaper_status.setText("官网目录暂时无法连接，点击「Lively 作品」重试。" if not items else "")
+                self.refresh_gallery()
+
+        run_job(online.official_catalog, received, lambda _: received([]))
+
+    def select_source(self, key):
+        self.source = key
+        self.offset = 0
+        self.wallpaper_status.setText("")
+        self.refresh_gallery()
+        self.load_official()
+
+    def turn(self, delta):
+        self.offset = max(0, self.offset + delta)
+        self.refresh_gallery()
+
+    def refresh_gallery(self):
+        catalog = list(online.PROJECTS) + self.official if self.source == "lively" else self.scenes
+        if not catalog:
+            self.wallpaper_status.setText("壁纸目录缺失，请检查安装文件。")
+            return
+        self.offset = min(self.offset, (len(catalog)-1)//6 * 6)
+        self.prev.setEnabled(self.offset > 0)
+        self.next.setEnabled(self.offset + 6 < len(catalog))
+        self.counter.setText(f"{'Lively' if self.source == 'lively' else 'ESO'} · {self.offset//6+1} / {(len(catalog)+5)//6}")
+        scenes = catalog[self.offset:self.offset+6]
+        saved = [s.downloaded() for s in scenes]
+        if self.online_state == (scenes, saved):
+            return
+        self.online_state = (scenes, saved)
+        self.cover_cancel.set()
+        self.cover_cancel = Event()
+        clear(self.catalog_grid)
+        self.online_tiles = []
+        for scene, local in zip(scenes, saved):
+            official = isinstance(scene, online.Project) and not scene.repo
+            tile = WallpaperTile({
+                "online": True, "name": scene.name, "thumbnail": scene.cover,
+                "description": scene.details, "action": "官方项目" if official else "应用" if local else "下载并应用",
+                "preview": lambda s=scene: self.open_scene(s, "preview"),
+                "apply": (lambda s=scene: QDesktopServices.openUrl(QUrl(online.GALLERY + s.key + "/")))
+                         if official else (lambda s=scene: self.open_scene(s, "apply")),
+            })
+            self.online_tiles.append(tile)
+            if isinstance(scene, online.Project) and not scene.cover.exists():
+                self.fetch_cover(scene, tile, self.cover_cancel)
+        self.online_columns = 0
+        self.reflow_gallery()
+        self.content_changed.emit()
+
+    def fetch_cover(self, scene, tile, cancel):
+        def loaded(path):
+            if path and not cancel.is_set() and tile in self.online_tiles:
+                image = QPixmap(str(path))
+                if not image.isNull():
+                    tile.preview.setPixmap(image.scaled(300, 169, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                                        Qt.TransformationMode.SmoothTransformation))
+                    self.content_changed.emit()
+
+        run_job(lambda: online.artwork(scene, True, cancel, lambda *_: None), loaded, lambda _: None)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow_gallery()
+
+    def reflow_gallery(self):
+        columns = 3 if self.width() >= 850 else 2 if self.width() >= 535 else 1
+        if self.online_tiles and self.online_columns != columns:
+            self.online_columns = columns
+            for i, tile in enumerate(self.online_tiles):
+                self.catalog_grid.removeWidget(tile)
+                self.catalog_grid.addWidget(tile, i // columns, i % columns)
+
+    def open_scene(self, scene, action):
+        if self.dialog is not None or not self.aurora_apply.isEnabled():
+            return
+        self.dialog = SceneDialog(self, scene)
+        self.dialog.finished.connect(lambda: setattr(self, "dialog", None))
+        self.dialog.open()
+        self.dialog.fetch(action)
 
     # ------------------------------------------------------------------ 状态
     def set_view_mode(self, mode, persist=True):
@@ -213,11 +390,18 @@ class WallpaperPage(Page):
         cards = [{"name": "极光天幕 2.3", "description": "EveTech 内置 · 由 Lively 播放",
                   "thumbnail": wallpaper.aurora_source() / "thumbnail.jpg",
                   "apply": lambda: self.run_wallpaper(wallpaper.apply_aurora)}]
-        bing_preview = getattr(wallpaper, "bing_thumbnail", lambda: None)()
-        cards.append({"name": "Bing 每日壁纸", "description": "微软每日图片 · 由 Bing 壁纸更新",
-                      "thumbnail": bing_preview,
-                      "apply": lambda: self.run_wallpaper(wallpaper.launch_bing)})
+        for scene in (*online.PROJECTS, *self.scenes):
+            if scene.downloaded():
+                cards.append({"name": scene.name, "description": scene.details, "thumbnail": scene.cover,
+                              "preview": lambda s=scene: self.open_scene(s, "preview"),
+                              "apply": lambda s=scene: self.open_scene(s, "apply")})
+        if self.states.get("bing", {}).get("installed"):
+            cards.append({"name": "Bing 每日壁纸", "description": "微软每日图片 · 由 Bing 壁纸更新",
+                          "thumbnail": wallpaper.bing_thumbnail(),
+                          "apply": lambda: self.run_wallpaper(wallpaper.launch_bing)})
         for item in wallpaper.lively_wallpapers():
+            if Path(item["path"]).name.startswith(("EveTech-AuroraSky-", "EveTech-Project-")):
+                continue
             cards.append({"name": item["name"],
                           "description": "Lively 壁纸库 · " + (item["type"] or "本机壁纸"),
                           "thumbnail": Path(item["path"]) / "thumbnail.jpg",
@@ -226,6 +410,8 @@ class WallpaperPage(Page):
         return cards
 
     def refresh_wallpapers(self):
+        if self.online_tiles:
+            self.refresh_gallery()
         self.wallpaper_data = self.wallpaper_cards()
         for action in self.wallpaper_actions:
             action.setParent(None)
@@ -244,6 +430,8 @@ class WallpaperPage(Page):
             words.addWidget(label(item["name"], "strong"))
             words.addWidget(label(item["description"], "small"))
             row.addLayout(words, 1)
+            if item.get("preview"):
+                row.addWidget(button("预览", item["preview"], "link"))
             detail_action = button("应用", item["apply"], "primary")
             row.addWidget(detail_action)
             row_widget = QWidget()
@@ -274,7 +462,7 @@ class WallpaperPage(Page):
         name = wallpaper.dependency_name(key)
         answer = QMessageBox.question(
             self, "安装壁纸软件",
-            f"是否通过 Windows 程序包管理器（WinGet）下载并安装 {name}？\n\n"
+            install_question(key) + "\n\n"
             "请按安装器提示操作。安装完成后，EveTech 会重新检查状态。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -295,7 +483,10 @@ class WallpaperPage(Page):
             self.wallpaper_status.setText(text)
             self.refresh()
 
-        run_job(job, finished, lambda _name: finished(f"安装 {name} 失败，请稍后重试。"))
+        if key == "lively":
+            install_lively_dialog(self, lambda error: finished(error or "Lively 安装器已完成。"))
+        else:
+            run_job(job, finished, lambda _name: finished(f"安装 {name} 失败，请稍后重试。"))
 
     def uninstall_host(self, key):
         name = wallpaper.dependency_name(key)
@@ -335,7 +526,7 @@ class WallpaperPage(Page):
 
         def job(dependency=None):
             try:
-                if dependency is not None:
+                if dependency is not None and dependency.key != "lively":
                     wallpaper.install_wallpaper_dependency(dependency.key)
                 return operation()
             except wallpaper.WallpaperDependencyMissing as error:
@@ -364,7 +555,7 @@ class WallpaperPage(Page):
                 return
             answer = QMessageBox.question(
                 self, "安装壁纸依赖",
-                f"未找到 {result.name}。是否通过 Windows 程序包管理器（WinGet）下载并安装？\n\n"
+                f"未找到 {result.name}。" + install_question(result.key) + "\n\n"
                 "请按安装器提示操作。安装完成后，EveTech 会再次尝试启用壁纸。",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
@@ -373,7 +564,11 @@ class WallpaperPage(Page):
                 finished(f"已取消安装 {result.name}。也可使用面板上的官方下载链接。")
                 return
             self.wallpaper_status.setText(f"正在下载并安装 {result.name}，请留意安装器窗口…")
-            run_job(lambda: job(result), finished, failed)
+            if result.key == "lively":
+                install_lively_dialog(self, lambda error: finished(error) if error else
+                                      run_job(lambda: job(result), finished, failed))
+            else:
+                run_job(lambda: job(result), finished, failed)
 
         run_job(job, checked, failed)
 

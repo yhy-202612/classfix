@@ -8,7 +8,7 @@ import './workbench.css'
 
 type Choice = {value: string, label: string}
 type Item = {text: string, disabled: boolean}
-type Group = {kind:'column'|'row'|'grid'|'panel'|'wallpaper-details'|'wallpaper-tile', children:Block[], severity?:string, previewGrid?:boolean, positions?:{row:number,column:number}[]}
+type Group = {kind:'column'|'row'|'grid'|'panel'|'wallpaper-details'|'wallpaper-tile'|'wallpaper-online', children:Block[], severity?:string, previewGrid?:boolean, positions?:{row:number,column:number}[]}
 type Control = {id:string, label:string, disabled:boolean, hint:string}
 type Fader = Control & {kind:'fader',min:number,max:number,value:number,hz?:number}
 type ResponseData = {kind:'response',values:number[],low:number,high:number}
@@ -24,7 +24,7 @@ export type Commands = {
   navigate:(route:string)=>void, capture:()=>void,
   interact:(route:string,id:string,verb:string,value:string,done:(ok:boolean)=>void)=>void
 }
-const order = ['settings','modules','home','history','aid','video','audio','check','ppt_track','goose','wallpaper','account']
+const order = ['settings','modules','home','history','aid','video','audio','check','ppt_track','goose','wallpaper','transfer','account']
 const glyphs:Record<string,string>={
   logo:'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3zM8 21h8m-4-5v5M6 10h3l2-4 2 7 2-4h3',
   aid:'M13 2 3 14h8l-1 8 11-12h-8z',video:'M3 5h18v14H3zM10 9l5 3-5 3z',
@@ -32,6 +32,7 @@ const glyphs:Record<string,string>={
   check:'M8 5H4v16h16V5h-4M8 3h8v4H8zm0 10 3 3 5-5',
   ppt_track:'M3 4h18v12H3zM12 16v5M8 21h8M11 7l4 3-4 3z',
   wallpaper:'M3 5h18v14H3zm0 10 5-5 5 5 3-3 5 5M16 8h.2',
+  transfer:'M3 7h17l-4-4m5 14H4l4 4M4 7v4m16 2v4',
   goose:'M4 13c0 10 17 9 14 0l-1-4 5-1-3-3a4 4 0 0 0-7 2v5l-8-2zM9 20v2m5-2v2',
   account:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
   capture:'M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0'
@@ -317,13 +318,12 @@ function PageBody({route,page,host,color,webgl}:{
       case 'panel': case 'row': case 'column': case 'grid':
         if (b.kind === 'grid' && b.previewGrid)
           return <div key={key} className="wallpaper-preview-grid">{b.children.map(draw)}</div>
-        if (b.kind === 'grid' && b.positions?.length === b.children.length &&
-            b.positions.some((pos,j)=>pos.row!==Math.floor(j/5)||pos.column!==j%5))
-          return <div key={key} className="wallpaper-preview-grid">{b.children.map(draw)}</div>
         return <div key={key} data-grow={b.grow} data-severity={b.severity}
           className={'work-'+b.kind}>{b.children.map(draw)}</div>
       case 'wallpaper-details':
         return <div key={key} className="wallpaper-details">{b.children.map(draw)}</div>
+      case 'wallpaper-online':
+        return <div key={key} className="wallpaper-online">{b.children.map(draw)}</div>
       case 'wallpaper-tile':
         return <div key={key} className="wallpaper-preview-tile">{b.children.map(draw)}</div>
       case 'image':

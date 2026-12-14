@@ -1,6 +1,16 @@
-# EveTech 1.9.22
+# EveTech 1.9.23
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
+
+## 文件传输与在线壁纸
+
+在「模块列表 → 文件传输」用手机微信扫描[微信文件传输助手](https://filehelper.weixin.qq.com/)提供的二维码，在手机确认后收发文件。该页使用独立的 WebView2 InPrivate 控制器，没有设置页的本机命令接口。请等文件传完再结束会话或离开页面。已下载的文件会留在电脑上。在系统浏览器打开的会话需自行退出。
+
+在「模块列表 → 壁纸管理」切到「在线壁纸」。Lively 作品按页加载，点击「预览」查看项目动图。Rain 和 Fluids 提供作者的 ZIP，其他[官网目录](https://livelywallpaper.net/wallpapers/)作品可打开项目页，在商店版 Lively 里选择同名壁纸。ESO 星空提供 12 个视频，预览静音循环播放。来源和许可见 [ESO 署名](../wallpapers/eso/CREDITS.md)。
+
+点击「下载并应用」，或从预览窗口点「仅下载」。极光天幕、已保存的项目和本机 Lively 壁纸在「已下载」中选择。文件保存在本地数据目录的 `wallpapers` 下，预览缓存放在各来源的 `previews` 子目录。应用时需要 Lively 桌面版，首次安装会在确认后下载并校验 [2.2.1.0 官方安装器](https://github.com/lively-community/lively/releases/tag/v2.2.1.0)，展示进度并等待用户完成安装。
+
+从源码运行前，在 client 目录执行 `python tools/bundle_components.py . --transfer-only`，准备微软 WebView2 加载器和类型库。Windows 打包脚本已包含此步骤。
 
 ## 教室电脑怎么启动
 

@@ -21,6 +21,7 @@ NAV = (
     ("ppt_track", "PPT 跟踪"),
     ("goose", "桌鹅"),
     ("wallpaper", "壁纸管理"),
+    ("transfer", "文件传输"),
     ("account", "账号与积分"),
 )
 HEADER_ROUTES = {"settings", "modules", "home", "history"}
@@ -32,7 +33,8 @@ MODULES = (
     ("check", "课前巡检", "检查声音、显示、网络和教学设备状态。"),
     ("ppt_track", "PPT 跟踪", "汇总当前放映的课件与各模块对它的针对性操作。"),
     ("goose", "桌鹅", "启用课堂桌鹅、触摸键盘，并管理安装与停步参数。"),
-    ("wallpaper", "壁纸管理", "管理极光天幕、Bing 每日壁纸和本机 Lively 壁纸，可安装或卸载壁纸软件。"),
+    ("wallpaper", "壁纸管理", "预览和下载在线动态壁纸，切换内置极光或本机 Lively 壁纸。"),
+    ("transfer", "文件传输", "用手机微信扫码，在手机和这台电脑之间收发文件。"),
     ("account", "账号与积分", "登录账号、查看积分，并按用途启动云端 AI 诊断。"),
 )
 # 默认只把原来的四个诊断模块和 PPT 跟踪放进左侧；其余模块在模块列表里按需添加。
@@ -201,6 +203,9 @@ class MainWindow(QMainWindow):
                 preferences.controls_bridge.schedule()
 
     def navigate(self, key):
+        previous = self.current_key
+        if previous == "transfer" and key != previous:
+            self.pages[previous][0].end_session()
         if self.current_key == "audio" and key != "audio":
             tuner = getattr(self.pages["audio"][0], "tuner", None)
             if tuner is not None:
@@ -213,6 +218,8 @@ class MainWindow(QMainWindow):
         self.stack.present(viewport, 1 if forward else -1)
         self.stack.setAccessibleName(dict(NAV)[key])
         self.current_key = key
+        if "transfer" in (previous, key) and "settings" in self.pages:
+            self.pages["settings"][0].select_surface()
         self.nav_buttons[key].setChecked(True)
         self.nav_lens.select(self.nav_buttons[key] if key in HEADER_ROUTES else None)
         self.rail_lens.select(self.rail_buttons.get(key) if key in self.rail_modules else None)

@@ -317,11 +317,19 @@ class SettingsPage(QWidget):
     def using_web(self):
         return self.controls_ready and self.values.get("ui_material") != "classic"
 
+    def select_surface(self):
+        # Keep network content out of the local workbench and its JS bridge.
+        window = self.window()
+        if self.using_web() and window.current_key != "transfer":
+            window.surfaces.setCurrentWidget(self.controls_view)
+        else:
+            window.surfaces.setCurrentIndex(0)
+
     def sync_controls(self):
         if self.using_web():
             self.controls_view.page().setBackgroundColor(self.app.palette().window().color())
             self.controls_bridge.publish()
-            self.window().surfaces.setCurrentWidget(self.controls_view)
+            self.select_surface()
         else:
             if self.controls_bridge is not None and hasattr(self.controls_bridge, "rescan"):
                 self.controls_bridge.rescan.stop()
