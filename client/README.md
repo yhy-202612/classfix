@@ -1,4 +1,4 @@
-# EveTech 1.9.23
+# EveTech 1.9.23.1
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。首版支持 Microsoft PowerPoint。
 
