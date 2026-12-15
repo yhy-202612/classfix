@@ -210,8 +210,10 @@ namespace ClassroomGoose
                     context.Provider.Send += packet => output.WriteLine(json.Serialize(packet));
                     context.CircleRequested += () => Send(output, json, "circle_screen", "");
                     context.VisibilityChanged += message => Send(output, json, "visibility", message);
+                    context.WanderChanged += message => Send(output, json, "wander", message);
                     form.FormClosed += delegate { context.Dispose(); };
                     Send(output, json, "ready", context.VisibilityStatus);
+                    Send(output, json, "wander", context.WanderStatus);
                     return context;
                 }));
                 Listen(input, app, form, command =>

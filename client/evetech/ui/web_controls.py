@@ -72,7 +72,7 @@ class SettingsBridge(QObject):
         self.workspace = Workspace(p.window(), self.schedule)
         self.last_payload = None
         for item in (p.event_log_status, p.update_status, p.ai_status, p.ollama_status, p.detected,
-                     g.goose_status, g.goose_availability, g.goose_motion_status, w.wallpaper_status):
+                     g.goose_status, g.goose_availability, g.goose_motion_status, g.wander_status, w.wallpaper_status):
             item.textChanged.connect(self.schedule)
         for item in (g.goose_enabled, g.goose_debug, g.goose_weekends, g.goose_stock_stop,
                      g.touch_keyboard, w.bing_at_login, p.monitor):

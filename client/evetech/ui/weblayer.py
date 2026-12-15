@@ -191,6 +191,17 @@ class WebLayer(QWidget):
                 message = json.loads(message)
             if not isinstance(message, dict) or "name" not in message:
                 return
+            # A first-use key binding can open a native modal dialog. Return from
+            # WebView2's message callback before entering a nested Qt event loop.
+            if message["name"] == "saveAI":
+                QTimer.singleShot(0, self, lambda: self._dispatch(message))
+                return
+            self._dispatch(message)
+        except Exception:
+            return
+
+    def _dispatch(self, message):
+        try:
             result = JsApi(self.bridge).invoke(message.get("name"), json.dumps(message.get("args", [])))
             if "id" in message:
                 self.push_event("result", {"id": message["id"], "ok": result.get("ok")})

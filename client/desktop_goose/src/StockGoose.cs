@@ -75,7 +75,7 @@ namespace ClassroomGoose
         void Relocate(Point point);
         bool Move(Point target);
         void Wander();
-        void ConfigureWander(HostMessage value);
+        string ConfigureWander(HostMessage value);
         void Show();
         void Hide();
         void AllowClicks(bool value);
@@ -194,7 +194,7 @@ namespace ClassroomGoose
             goose.targetPos = goose.position;
             API.Goose.setTaskRoaming(goose);
         }
-        public void ConfigureWander(HostMessage value) { wanderPause.Configure(value); }
+        public string ConfigureWander(HostMessage value) { return wanderPause.Configure(value); }
         public void Show() { shown = true; }
         public void Hide()
         {
@@ -433,13 +433,16 @@ namespace ClassroomGoose
             wanderDuration = dataType.GetField("wanderingDuration");
         }
 
-        internal void Configure(HostMessage value)
+        internal string Configure(HostMessage value)
         {
             stockStop = value.GooseStockStop;
             maxBrakingTime = Math.Max(600, Math.Min(2600, value.GooseBrakeMs ?? 1500)) / 1000f;
             falloff = Math.Max(110, Math.Min(260, value.GooseBrakeFalloff ?? 145)) / 100f;
             restMin = Math.Max(1000, Math.Min(15000, value.GooseRestMinMs ?? 4000)) / 1000f;
             restMax = Math.Max(restMin, Math.Min(20f, (value.GooseRestMaxMs ?? 7000) / 1000f));
+            return stockStop ? "Mod 已连接 · 原版停步 · 驻足 1–2 秒" :
+                String.Format("Mod 已连接 · EveTech 停步 · 全速减速 {0:0.##} 秒 · 驻足 {1:0.##}–{2:0.##} 秒",
+                              maxBrakingTime, restMin, restMax);
         }
 
         internal void Tick(GooseEntity entity, GooseEntity.TickFunction stockTick)

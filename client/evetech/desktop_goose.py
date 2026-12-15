@@ -68,6 +68,7 @@ def deepseek_token(config):
 
 class DesktopGoose(QObject):
     status = Signal(str)
+    wander_status = Signal(str)
     circle_requested = Signal()
 
     def __init__(self, settings, ai_config, parent=None, executable=None):
@@ -285,6 +286,7 @@ class DesktopGoose(QObject):
         self._send_configuration()
 
     def _close_pipe(self):
+        self.wander_status.emit("Mod 尚未连接")
         self.api.configure(None, {})
         self._pipe.close()
         if self._connection is not None:
@@ -331,6 +333,9 @@ class DesktopGoose(QObject):
                     self._open_chat()
                 if self._preview_window is not None:
                     self._send_preview()
+            elif (result.get("kind") == "wander" and self._ready and self.goose_enabled()
+                  and isinstance(result.get("message"), str)):
+                self.wander_status.emit(result["message"])
             elif result.get("kind") == "preview" and self._preview_window is not None:
                 self._clear_preview()
                 self.status.emit(result.get("message") or "桌鹅已响应预览请求。")

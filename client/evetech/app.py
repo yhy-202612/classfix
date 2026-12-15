@@ -690,6 +690,7 @@ def main():
     desktop_goose = DesktopGoose(window.settings_values, preferences.config, window)
     window.desktop_goose = desktop_goose
     desktop_goose.status.connect(goose_page.goose_status.setText)
+    desktop_goose.wander_status.connect(goose_page.wander_status.setText)
     goose_page.goose_preview.clicked.connect(lambda: desktop_goose.preview(window.winId()))
     window.watcher.slideshow_changed.connect(desktop_goose.set_slideshow)
     app.aboutToQuit.connect(desktop_goose.shutdown)

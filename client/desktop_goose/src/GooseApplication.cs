@@ -57,6 +57,8 @@ namespace ClassroomGoose
         internal event Action CircleRequested;
         internal event Action<string> VisibilityChanged;
         internal string VisibilityStatus { get; private set; }
+        internal event Action<string> WanderChanged;
+        internal string WanderStatus { get; private set; }
 
         internal GooseApplication(IGoose original, HostMessage configuration)
         {
@@ -121,7 +123,15 @@ namespace ClassroomGoose
             slideshow = value.Slideshow;
             weekends = value.Weekends;
             debugAlwaysShow = value.DebugAlwaysShow;
-            if (goose != null) goose.ConfigureWander(value);
+            if (goose != null)
+            {
+                string status = goose.ConfigureWander(value);
+                if (status != WanderStatus)
+                {
+                    WanderStatus = status;
+                    if (WanderChanged != null) WanderChanged(status);
+                }
+            }
             string updatedKey = value.Token ?? "";
             if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama || apiSession != value.ApiSession ||
                 ollamaUrl != value.OllamaUrl || ollamaModel != value.OllamaModel)

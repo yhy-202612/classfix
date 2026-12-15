@@ -20,6 +20,42 @@ class DesktopGooseTest(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QCoreApplication.instance() or QApplication([])
 
+    def test_restore_evetech_motion_does_not_change_other_goose_settings(self):
+        from evetech.ui.goose import GoosePage
+
+        settings = {"desktop_goose_enabled": "1", "desktop_goose_stock_stop": "1",
+                    "desktop_goose_rest_min_ms": "12500", "desktop_goose_rest_max_ms": "15500",
+                    "desktop_goose_brake_ms": "700", "desktop_goose_brake_falloff": "239"}
+        changed = Mock()
+        page = GoosePage(settings, Mock(return_value=True), changed)
+        self.addCleanup(page.deleteLater)
+        controller = DesktopGoose(settings, lambda: AIConfig("", ""))
+        self.addCleanup(controller.deleteLater)
+        self.assertTrue(controller._configuration()["GooseStockStop"])
+        page.goose_enabled.setChecked(False)  # Unsaved edit should not be committed.
+        self.assertTrue(page.restore_goose_motion())
+        changed.assert_called_once()
+        self.assertNotIn("desktop_goose_enabled", changed.call_args.args[0])
+        config = controller._configuration()
+        self.assertTrue(config["Goose"])
+        self.assertFalse(config["GooseStockStop"])
+        self.assertEqual((config["GooseBrakeMs"], config["GooseBrakeFalloff"],
+                          config["GooseRestMinMs"], config["GooseRestMaxMs"]), (1500, 145, 4000, 7000))
+
+    def test_mod_confirms_motion_and_disconnect_clears_status(self):
+        controller = DesktopGoose({"desktop_goose_enabled": "1"}, lambda: AIConfig("", ""))
+        self.addCleanup(controller.deleteLater)
+        seen = []
+        controller.wander_status.connect(seen.append)
+        controller._connection = Mock()
+        controller._connection.readAll.return_value = (
+            b'{"kind":"wander","message":"early"}\n{"kind":"ready"}\n'
+            b'{"kind":"wander","message":"EveTech"}\n{"kind":"wander","message":"stock"}\n')
+        controller._read_output()
+        self.assertEqual(seen, ["EveTech", "stock"])
+        controller._close_pipe()
+        self.assertEqual(seen[-1], "Mod 尚未连接")
+
     def test_goose_page_rechecks_availability_and_shows_install_progress(self):
         from evetech.ui.goose import GoosePage
 

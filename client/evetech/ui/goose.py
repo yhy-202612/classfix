@@ -116,6 +116,9 @@ class GoosePage(Page):
         content = QVBoxLayout(block)
         content.setContentsMargins(0, 4, 0, 0)
         content.addWidget(label("停步与驻足", "strong"))
+        self.wander_status = label("Mod 尚未连接", "muted")
+        self.wander_status.setTextFormat(Qt.TextFormat.PlainText)
+        content.addWidget(self.wander_status)
         self.goose_stock_stop = GlassSwitch("使用 Desktop Goose 原版停步")
         self.goose_stock_stop.setChecked(settings.get("desktop_goose_stock_stop") == "1")
         content.addWidget(self.goose_stock_stop)
@@ -154,10 +157,18 @@ class GoosePage(Page):
         minimum.valueChanged.connect(maximum.setMinimum)
         actions = horizontal(8)
         actions.addWidget(button("应用停步参数", self.save_goose_motion))
+        actions.addWidget(button("恢复 EveTech 默认停步", self.restore_goose_motion, "secondary"))
         self.goose_motion_status = label("", "muted")
         actions.addWidget(self.goose_motion_status, 1)
         content.addLayout(actions)
         return block
+
+    def restore_goose_motion(self):
+        self.goose_stock_stop.setChecked(False)
+        for key, (control, scale) in self.goose_motion.items():
+            default = GOOSE_MOTION[key][1]
+            control.setValue(default if scale == 1 else default / scale)
+        return self.save_goose_motion()
 
     def goose_motion_values(self):
         values = {key: str(round(control.value() * scale))
@@ -173,7 +184,7 @@ class GoosePage(Page):
         self.values.update(values)
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
-        self.goose_motion_status.setText("已应用。")
+        self.goose_motion_status.setText("已保存，下次停步生效。")
         return True
 
     def choose_goose(self):
