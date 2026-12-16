@@ -456,7 +456,7 @@ def create_window(directory=None, *, offline=False):
     def build_track_operations(deck):
         """各模块针对当前放映课件的操作；没有课件时统一标注原因。"""
         exists = bool(deck) and Path(deck).is_file()
-        reason = "" if exists else "需要正在放映的课件"
+        reason = "" if exists else "需要已打开的本地课件"
         playing = bool(getattr(watcher, "slideshow_active", False))
 
         def open_video_list():
@@ -489,6 +489,11 @@ def create_window(directory=None, *, offline=False):
         )
 
     track_page = PptTrackPage(watcher, settings, save_settings, build_track_operations)
+    track_page.records = records
+    track_page.inspect.clicked.connect(lambda: go("video").inspect_open_failure())
+    watcher.processes_changed.connect(track_page.set_processes)
+    watcher.dialog_error.connect(track_page.on_error)
+    watcher.monitoring_changed.connect(track_page.set_monitoring)
     window.add_page("ppt_track", track_page)
     watcher.presentation_changed.connect(track_page.set_presentation)
     watcher.slideshow_changed.connect(track_page.set_slideshow)

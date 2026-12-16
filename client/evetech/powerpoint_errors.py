@@ -238,6 +238,11 @@ def _open_error(hwnd, pid, text):
     opening = _OPEN_FAILURE.search(message)
     if not opening and re.search(r"保存|另存|导出|打印|另存为|插入|放映|\b(?:save|saving|export|print|insert)\b", message, re.I):
         return None
+    if re.search(r"(?:无法|未能|不能|無法).{0,8}修[复復]|修[复復].{0,8}(?:失败|失敗|未成功)|"
+                 r"(?:cannot|could not|failed to|unable to) repair|repair failed", message, re.I):
+        return PowerPointError(hwnd, pid, "PowerPoint 修复失败", text,
+                               "保留原件，选择「检查打不开的课件」核查文件结构。优先找历史版本或让发送方重新导出副本。",
+                               cause="PowerPoint 未能完成修复，需排查下载缺失、内容损坏或格式异常。", open_failure=True)
     for pattern, cause, action in _OPEN_HINTS:
         if pattern.search(message):
             return PowerPointError(hwnd, pid, "PowerPoint 打开课件失败", text, action,
@@ -357,8 +362,7 @@ def read_powerpoint_errors(office_labels=None):
     errors = []
     for hwnd, pid, caption, labels in dialogs:
         error = _classify(hwnd, pid, caption, labels)
-        if (error is None and office_labels is not None and
-                caption.strip().casefold() in {"", "microsoft powerpoint", "powerpoint"}):
+        if error is None and office_labels is not None and (not caption.strip() or "powerpoint" in caption.casefold()):
             extra = office_labels.labels(hwnd, pid)
             if extra:
                 error = _classify(hwnd, pid, caption, (*labels, *extra))

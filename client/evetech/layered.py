@@ -105,7 +105,7 @@ class LayeredDiagnostics(QObject):
         ]
         finding = Finding(error.title, error.cause or "已读取 PowerPoint 对话框原文。", error.action,
                           "报错已确认 · 根因待核对", 1)
-        report = Report("office_dialog", error.title, checks, [finding],
+        report = Report("office_dialog", error.title, checks, [finding], facts={"pid": error.pid},
                         time=datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"))
         self.persist(report, report, "pending", None)
 

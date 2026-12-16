@@ -1,6 +1,10 @@
 """PPT 跟踪分页：显示当前放映的课件，并汇总各模块对它的针对性操作。"""
 
+from datetime import datetime
 from pathlib import Path
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPlainTextEdit
+from ..windows_events import recent_powerpoint_log
+from .jobs import run_job
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -13,11 +17,15 @@ from .window import Page
 
 class PptTrackPage(Page):
     def __init__(self, watcher, settings, save_values, build_operations):
-        super().__init__("PPT 跟踪", "显示正在放映的课件，并把各模块对它的针对性操作汇总到一处。")
+        super().__init__("PPT 跟踪", "启动、编辑或放映时均可查看进程和报错。")
         self.watcher = watcher
         self.values = settings
         self.save_values = save_values
         self.build_operations = build_operations
+        self.pids = None
+        self.monitoring = settings.get("monitor_enabled", "1") != "0"
+        self.records = lambda *args: []
+        self.transitions = []
         self.path = ""
         self.slide = 0
         self.status_text = ""
@@ -30,12 +38,13 @@ class PptTrackPage(Page):
         self.track_switch.setChecked(self.enabled)
         row.addWidget(self.track_switch, 1)
         content.addLayout(row)
-        content.addWidget(label("关闭后不显示当前放映的课件，也不汇总各模块的操作；其他模块本身不受影响。", "muted"))
+        content.addWidget(label("后台监视负责捕获报错。关闭跟踪只隐藏本页信息。", "muted"))
         self.track_switch.toggled.connect(self.set_enabled)
         self.body.addWidget(switch_card)
 
         deck_card, content = panel()
-        content.addWidget(label("当前放映", "heading"))
+        self.process = label("", "heading")
+        content.addWidget(self.process)
         self.deck = label("", "strong")
         content.addWidget(self.deck)
         self.deck_path = label("", "muted")
@@ -44,16 +53,30 @@ class PptTrackPage(Page):
         self.deck_state = label("", "muted")
         content.addWidget(self.deck_state)
         actions = horizontal(8)
-        actions.addWidget(button("刷新", self.refresh, "link"))
+        actions.addWidget(button("刷新", self.refresh_on_open, "link"))
         self.reveal = button("打开所在文件夹", self.open_folder, "link")
         actions.addWidget(self.reveal)
         actions.addStretch(1)
         content.addLayout(actions)
         self.body.addWidget(deck_card)
 
+        self.evidence, info = panel()
+        info.addWidget(label("最近一次 PowerPoint 报错", "heading"))
+        self.last_error = label("暂无本机报错记录。", "muted")
+        self.last_error.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        info.addWidget(self.last_error)
+        actions = horizontal(8)
+        self.logs = button("查看详细日志", self.show_log, "primary")
+        self.inspect = button("检查打不开的课件", lambda: None, "secondary")
+        actions.addWidget(self.logs)
+        actions.addWidget(self.inspect)
+        actions.addStretch(1)
+        info.addLayout(actions)
+        self.body.addWidget(self.evidence)
+
         ops_card, content = panel()
         content.addWidget(label("针对性操作", "heading"))
-        content.addWidget(label("各模块针对当前放映课件能做的事；不可用的操作会标注原因。", "muted"))
+        content.addWidget(label("已打开的本地课件可直接检查，放映音量检查需要开始放映。", "muted"))
         self.ops_body = QWidget()
         self.ops_layout = QVBoxLayout(self.ops_body)
         self.ops_layout.setContentsMargins(0, 4, 0, 0)
@@ -64,12 +87,79 @@ class PptTrackPage(Page):
         self.refresh()
 
     # ------------------------------------------------------------------ 外部信号
+    def note(self, text):
+        self.transitions.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S  ") + text)
+        self.transitions = self.transitions[-80:]
+
+    def set_monitoring(self, enabled):
+        self.monitoring = enabled
+        self.refresh()
+
+    def set_processes(self, pids):
+        self.pids = pids
+        self.refresh()
+        self.note(self.process.text())
+
+    def on_error(self, error):
+        self.note(f"PID {error.pid}  {error.title}\n{error.text}\n{error.cause}\n{error.action}")
+        self.last_error.setProperty("live", True)
+        self.last_error.setText(self.transitions[-1])
+        self.content_changed.emit()
+
+    def show_log(self):
+        self.logs.setEnabled(False)
+        self.logs.setText("读取日志中…")
+        run_job(recent_powerpoint_log, self.display_log, lambda err: self.display_log("读取失败 " + err))
+
+    def display_log(self, events):
+        self.logs.setEnabled(True)
+        self.logs.setText("查看详细日志")
+        if getattr(self.window(), "current_key", "") != "ppt_track" or not self.enabled:
+            return
+        lines = [self.process.text(), self.deck.text(), self.deck_path.text(), self.deck_state.text(),
+                 "本次监视", *self.transitions, "本机历史记录（可能来自不同课件）"]
+        reports = [r.latest for kind in ("office_dialog", "office_event") for r in self.records(10, kind)]
+        for report in sorted(reports, key=lambda r: r.time, reverse=True):
+            lines.append(f"{report.time}  {report.title}  PID {report.facts.get('pid', '未知')}")
+            lines.extend(f"{c.title}  {c.detail}" for c in report.checks)
+            lines.extend(f"{f.evidence}\n{f.action}" for f in report.findings)
+        lines.extend(["Windows Application · 近期相关事件，未必属于本次故障", events])
+        text = "\n\n".join(lines)
+        dialog = QDialog(self.window())
+        dialog.setWindowTitle("PowerPoint 详细日志")
+        dialog.resize(760, 520)
+        box = QVBoxLayout(dialog)
+        box.addWidget(label("日志可能含本机路径和文件名，分享前请检查。", "muted"))
+        view = QPlainTextEdit(dialog)
+        view.setReadOnly(True)
+        view.setPlainText(text)
+        box.addWidget(view)
+        def export():
+            path, _ = QFileDialog.getSaveFileName(dialog, "导出日志", "PowerPoint-log.txt", "文本 (*.txt)")
+            if path:
+                try:
+                    Path(path).write_text(text, encoding="utf-8-sig")
+                except OSError as exc:
+                    QMessageBox.warning(dialog, "导出失败", str(exc))
+        row = horizontal(8)
+        row.addWidget(button("复制全部", lambda: QApplication.clipboard().setText(text)))
+        row.addWidget(button("导出 TXT", export))
+        row.addWidget(button("关闭", dialog.accept))
+        box.addLayout(row)
+        dialog.exec()
+        dialog.deleteLater()
+
     def set_presentation(self, path, slide):
+        if path != self.path:
+            self.note("课件  " + (path or "未取得当前课件路径"))
         self.path = str(path or "")
         self.slide = int(slide or 0)
         self.refresh()
 
     def set_status(self, text):
+        if self.status_text == text:
+            return
+        self.note(text)
         self.status_text = str(text or "")
         self.refresh()
 
@@ -86,14 +176,28 @@ class PptTrackPage(Page):
 
     # ------------------------------------------------------------------ 刷新
     def refresh_on_open(self):
+        previous = self.records(1, "office_dialog")
+        if previous and not self.last_error.property("live"):
+            r = previous[0].latest
+            self.last_error.setText(f"{r.time}  {r.title}\n{r.checks[0].detail}" if r.checks else r.title)
         self.refresh()
 
     def refresh(self):
-        self.content_changed.emit()
         self.track_switch.blockSignals(True)
         self.track_switch.setChecked(self.enabled)
         self.track_switch.blockSignals(False)
         deck = self.path if self.enabled else ""
+        self.evidence.setVisible(self.enabled)
+        if not self.enabled:
+            self.process.setText("跟踪已关闭")
+        elif not self.monitoring:
+            self.process.setText("后台监视已关闭，请在设置中启用")
+        elif self.pids:
+            self.process.setText("PowerPoint 正在运行 · PID " + ", ".join(map(str, self.pids)))
+        elif self.pids == ():
+            self.process.setText("当前会话未检测到 PowerPoint 进程")
+        else:
+            self.process.setText("PowerPoint 进程状态尚未确认")
         if not self.enabled:
             self.deck.setText("PPT 跟踪已关闭")
             self.deck_path.setText("")
@@ -108,11 +212,12 @@ class PptTrackPage(Page):
             self.deck_state.setText("%s%s · %s" % (playing, page, status))
             self.reveal.setEnabled(True)
         else:
-            self.deck.setText("当前没有正在放映的课件")
-            self.deck_path.setText("在 PowerPoint 中打开课件并开始放映后，这里会自动显示。")
+            self.deck.setText("尚未取得课件路径" if self.pids else "当前没有正在放映的课件")
+            self.deck_path.setText("无需放映。打开或修复失败时，请查看下方报错和详细日志。")
             self.deck_state.setText(self.status_text or "等待 PowerPoint")
             self.reveal.setEnabled(False)
         self.paint_operations(deck)
+        self.content_changed.emit()
 
     def paint_operations(self, deck):
         clear(self.ops_layout)

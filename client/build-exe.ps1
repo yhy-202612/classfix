@@ -25,9 +25,13 @@ $versionFile = Join-Path $BuildDirectory 'version_info.txt'
 & $Python (Join-Path $PSScriptRoot 'tools\make_version_info.py') $versionFile
 if ($LASTEXITCODE -ne 0) { throw 'Version info generation failed.' }
 
+# comtypes creates its gen package on the first client import in a fresh environment.
+& $Python -c "import comtypes.client, comtypes.gen"
+if ($LASTEXITCODE -ne 0) { throw 'comtypes initialization failed.' }
+
 & $Python -m PyInstaller --noconfirm --onedir --windowed --noupx --name EveTech --icon $icon --version-file $versionFile `
     --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory --specpath $BuildDirectory `
-    --hidden-import _cffi_backend --hidden-import comtypes.client.dynamic `
+    --hidden-import _cffi_backend --hidden-import comtypes.gen --hidden-import comtypes.client.dynamic `
     --hidden-import pythoncom --hidden-import win32com.client --hidden-import win32timezone `
     --collect-data pywv2 --hidden-import pywv2 --exclude-module PySide6.QtWebEngineCore `
     --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --exclude-module PySide6.QtWebChannel `
@@ -75,6 +79,10 @@ if ($FFprobeBundle) {
 if ($LASTEXITCODE -ne 0) { throw 'Component verification failed.' }
 & $Python (Join-Path $PSScriptRoot 'tools\write_package_meta.py') $output
 if ($LASTEXITCODE -ne 0) { throw 'Package metadata failed.' }
+# comtypes creates its gen package on the first client import in a fresh environment.
+& $Python -c "import comtypes.client, comtypes.gen"
+if ($LASTEXITCODE -ne 0) { throw 'comtypes initialization failed.' }
+
 & $Python -m PyInstaller --noconfirm --onefile --console --noupx --name EveTechGooseSetup --icon $icon `
     --version-file $versionFile --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory `
     --specpath $BuildDirectory (Join-Path $PSScriptRoot 'goose_setup.py')

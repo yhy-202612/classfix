@@ -165,3 +165,35 @@ def matching_wer(event, roots=None):
                 code = error_hex(parsed["code"]) if parsed["event"].upper() == "APPCRASH" else ""
                 return " · ".join(item for item in ("找到同一报告 ID 的本机 WER 记录", module, code) if item)
     return None
+
+
+def recent_powerpoint_log():
+    """Read local Application/Office alerts on demand, including pre-launch failures."""
+    try:
+        import win32evtlog as log
+        handle = log.OpenEventLog(None, "Application")
+        rows = []
+        try:
+            flags = log.EVENTLOG_BACKWARDS_READ | log.EVENTLOG_SEQUENTIAL_READ
+            for _ in range(48):
+                batch = log.ReadEventLog(handle, flags, 0)
+                if not batch:
+                    break
+                for item in batch:
+                    number = item.EventID & 0xffff
+                    provider = str(item.SourceName)
+                    if SOURCES.get(number) != provider and not (
+                            number == 300 and "office" in provider.casefold()):
+                        continue
+                    fields = [str(x).strip() for x in item.StringInserts or () if str(x).strip()]
+                    if not any(re.search(r"\b(?:powerpnt\.exe|powerpoint)\b", x, re.I) for x in fields):
+                        continue
+                    rows.append(f"{item.TimeGenerated:%Y-%m-%d %H:%M:%S}  {provider}  ID {number}  "
+                                f"记录号 {item.RecordNumber}\n" + "\n".join(fields))
+                    if len(rows) == 15:
+                        return "\n\n".join(rows)
+        finally:
+            log.CloseEventLog(handle)
+        return "\n\n".join(rows) or "近期 Application 日志中未找到 PowerPoint 警告或崩溃事件。"
+    except Exception as exc:
+        return "Windows Application 日志读取失败（%s）。" % (getattr(exc, "winerror", None) or type(exc).__name__)

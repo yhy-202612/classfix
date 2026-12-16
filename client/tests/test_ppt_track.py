@@ -118,6 +118,47 @@ class PptTrackTest(unittest.TestCase):
         self.assertFalse(reopened_page.track_switch.isChecked())
         self.assertIn("PPT 跟踪已关闭", reopened_page.deck.text())
 
+    def test_repair_failure_before_any_deck_survives_restart(self):
+        from evetech.powerpoint_errors import _classify
+        base, _, window = self.make_window()
+        page = self.page(window)
+        watcher = window.watcher
+        watcher.processes_changed.emit((4567,))
+        self.assertIn("4567", page.process.text())
+        message = "PowerPoint 未能修复此演示文稿。"
+        error = _classify(1, 4567, "PowerPoint", [message])
+        self.assertTrue(error.open_failure)
+        watcher._report_dialog_errors([error])
+        watcher._report_dialog_errors([])
+        watcher.processes_changed.emit(())
+        self.assertIn(message, page.last_error.text())
+        self.assertIn("4567", page.last_error.text())
+        self.assertTrue(page.inspect.isEnabled())
+        window.close()
+        reopened = create_window(base)
+        self.addCleanup(reopened.close)
+        reopened.show()
+        other = self.page(reopened)
+        self.assertIn(message, other.last_error.text())
+        self.assertEqual(Store(base).records(1, "office_dialog")[0].latest.facts["pid"], 4567)
+        with patch("evetech.ui.ppt_track.QDialog.exec") as show, patch(
+                "evetech.ui.ppt_track.QPlainTextEdit.setPlainText") as render:
+            other.display_log("模拟 Application 事件 300")
+            show.assert_called_once()
+            self.assertIn(message, render.call_args.args[0])
+            self.assertIn("事件 300", render.call_args.args[0])
+
+    def test_editing_deck_without_show(self):
+        from types import SimpleNamespace
+        _, deck, window = self.make_window()
+        page = self.page(window)
+        window.watcher._inspect_slide_shows(SimpleNamespace(
+            SlideShowWindows=SimpleNamespace(Count=0),
+            ActivePresentation=SimpleNamespace(FullName=str(deck))))
+        self.assertEqual(page.path, str(deck))
+        self.assertFalse(page.slideshow_active)
+        self.assertEqual(page.slide, 0)
+
     def test_status_text_is_visible_before_any_deck(self):
         _base, _deck, window = self.make_window()
         page = self.page(window)

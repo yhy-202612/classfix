@@ -167,6 +167,13 @@ def _process_for_show(location):
         return None
     # Older Office builds expose window geometry but no HWND. Require one
     # unique PowerPoint process in our interactive session in that case.
+    candidates = session_powerpoint_pids()
+    return powerpoint_target(candidates[0]) if candidates and len(candidates) == 1 else None
+
+
+def session_powerpoint_pids():
+    if sys.platform != "win32":
+        return None
     import os
     session_of = ctypes.windll.kernel32.ProcessIdToSessionId
     own = wintypes.DWORD()
@@ -180,7 +187,7 @@ def _process_for_show(location):
             other = wintypes.DWORD()
             if session_of(process.pid, ctypes.byref(other)) and other.value == own.value:
                 candidates.append(process.pid)
-        return powerpoint_target(candidates[0]) if len(candidates) == 1 else None
+        return tuple(sorted(candidates))
     except (OSError, psutil.Error):
         return None
 
@@ -194,6 +201,8 @@ class PowerPointWatcher(QObject):
     playback_failure = Signal(object)
     media_record = Signal(object)
     dialog_error = Signal(object)
+    processes_changed = Signal(object)
+    _process_snapshot = Signal(object, object)
     _dialogs_changed = Signal(object, object)
     slideshow_changed = Signal(bool)
     video_available = Signal(int, str, object)
@@ -228,6 +237,7 @@ class PowerPointWatcher(QObject):
         self.timer.setInterval(interval)
         self.timer.timeout.connect(self.poll)
         self._scan_stop = None
+        self._process_snapshot.connect(self._receive_processes, Qt.ConnectionType.QueuedConnection)
         self._dialogs_changed.connect(self._receive_dialogs, Qt.ConnectionType.QueuedConnection)
         if sys.platform == "win32":
             try:
@@ -246,6 +256,7 @@ class PowerPointWatcher(QObject):
     def stop(self):
         self.timer.stop()
         self._stop_error_scan()
+        self.processes_changed.emit(None)
         self._playback_key = None
         self._low_volume_active = False
         self._volume_announced.clear()
@@ -307,7 +318,12 @@ class PowerPointWatcher(QObject):
         # transitions in order so a short-lived dialog isn't overwritten.
         labels = OfficeLabels()
         previous = ()
+        last_pids = object()
         while not stop.is_set():
+            pids = session_powerpoint_pids()
+            if pids != last_pids:
+                self._process_snapshot.emit(stop, pids)
+                last_pids = pids
             try:
                 current = read_powerpoint_errors(labels)
             except Exception:
@@ -316,6 +332,14 @@ class PowerPointWatcher(QObject):
                 self._dialogs_changed.emit(stop, current)
                 previous = current
             stop.wait(0.4)
+
+    @Slot(object, object)
+    def _receive_processes(self, stop, pids):
+        if self._scan_stop is stop and not stop.is_set() and self.enabled:
+            self.processes_changed.emit(pids)
+            if pids == ():
+                self._set_slideshow(False)
+                self._set_presentation("", 0)
 
     @Slot(object, object)
     def _receive_dialogs(self, stop, errors):
@@ -335,8 +359,10 @@ class PowerPointWatcher(QObject):
         try:
             from comtypes.client import GetActiveObject
             powerpoint = GetActiveObject("PowerPoint.Application", dynamic=True)
-        except Exception:
-            self.status.emit("等待 PowerPoint")
+        except Exception as exc:
+            hr = getattr(exc, "hresult", None)
+            detail = f"0x{hr & 0xffffffff:08X}" if isinstance(hr, int) else type(exc).__name__
+            self.status.emit(f"PowerPoint 自动化接口未连接（{detail}）")
             self.show_location = 0
             self._set_slideshow(False)
             self._set_presentation("", 0)
@@ -455,7 +481,15 @@ class PowerPointWatcher(QObject):
         window_count = int(windows.Count)
         self._set_slideshow(window_count > 0)
         if not window_count:
-            self._set_presentation("", 0)
+            # An editing window can exist without any slide show.
+            path = ""
+            try:
+                active = str(powerpoint.ActivePresentation.FullName)
+                if Path(active).is_absolute():
+                    path = active
+            except Exception:
+                pass
+            self._set_presentation(path, 0)
             self._volume_announced.clear()
             self._video_announced.clear()
             self._player_states.clear()
