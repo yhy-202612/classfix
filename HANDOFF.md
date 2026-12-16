@@ -1,0 +1,94 @@
+# EveTech 开发交接
+
+EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 尚未作为验收目标。
+
+## 当前基线
+
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.28](https://github.com/yhy-202612/classfix/releases/tag/v1.9.28)，发布提交 `e56133c`。此处记录发布基线，后续文档提交不会改变软件版本。
+- 源码版本 **1.9.28**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
+
+## 代码入口与职责
+
+下表以 `client/` 为起点，Python 模块的默认目录为 `client/evetech/`。桌面端为 Python、PySide6、Windows 原生接口和 SQLite，桌鹅助手及 Mod 使用 C#。
+
+| 入口 | 职责和修改位置 |
+| --- | --- |
+| `main.py`、`evetech/app.py` | 启动、单实例、托盘、后台任务、界面信号接线及冒烟测试入口。 |
+| `evetech/monitor.py`、`powerpoint_errors.py`、`ui/ppt_track.py` | 分别负责进程与 COM 状态监视、Win32/UI Automation 对话框取证、跟踪页和详细日志。 |
+| `evetech/pptx.py`、`opencheck.py`、`preflight.py` | 检查 Open XML、媒体和外链，诊断无法打开的课件，执行课前巡检。相同媒体复用探测结果，编码结论看 FFprobe。 |
+| `evetech/layered.py`、`windows_events.py`、`media_trace.py`、`storage.py` | 汇总证据、读取 Windows Application 事件、短时 ETW 追踪和本地持久化。 |
+| `evetech/audio.py`、`equalizer.py`、`apo.py`、`ui/tuner.py` | 系统默认输出、放映音量急救、频响及 Equalizer APO 整机调节。 |
+| `evetech/performance.py`、`memory_cleanup.py`、`ui/overlay.py`、`ui/popup_stack.py` | 内存压力检测、按需提权清理、通知绘制与堆叠动画。 |
+| `evetech/ui/window.py`、`ui/workspace.py`、`ui/web_controls.py`、`ui/weblayer.py`、`examples/` | Qt 页面与导航、面向网页的控件映射、WebView2 宿主、液态玻璃源码和生成的 HTML。 |
+| `evetech/desktop_goose.py`、`goose_install.py`、`desktop_goose/src/` | 安装校验、助手通信、原版桌鹅 Mod、课表、入窝、气泡、便签及触摸键盘。 |
+| `evetech/ai.py`、`providers.py`、`goose_api.py`、`ui/screenshot.py` | 诊断与问答、服务协议、桌鹅请求和圈屏。支持 DeepSeek、MiniMax 等兼容服务及本地 Ollama。 |
+| `evetech/transfer.py`、`ui/file_transfer.py`、`wallpaper.py`、`wallpaper_online.py` | 微信文件传输会话、壁纸预览、下载进度、校验和应用。内置极光资源位于仓库根目录 `wallpapers/`。 |
+| `evetech/update.py`、`delta.py`、`tools/`、`setup/` | 更新源、补丁选择与暂存、打包校验、统一下载器。 |
+
+仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
+
+## 已实现行为和容易回归的地方
+
+### PowerPoint 排障
+
+- **1.9.28 已拆开进程存在、COM 可用、已打开课件、正在放映四种状态。** 早期只看放映或 COM 时，打开失败、修复弹窗阻塞 COM 都可能显示未运行。现在开启后台监视即可按当前登录会话识别 PowerPoint 进程，独立扫描原生弹窗，在编辑模式也能读取活动课件。上课前即可用，无需全屏时切出。
+- 打不开时先看「PPT 跟踪 → 查看详细日志」，核对进程、可用的 HRESULT、弹窗原文与时间，再对照近期 Application 事件。可复制、导出 TXT，或进入「检查打不开的课件」。本地 `office_dialog` 记录可跨重启读取。日志可能含路径，分享前脱敏。
+- 对话框原文、事件、文件检查和推测原因要分开显示。窗口消失太快、控件不公开文本或系统没写事件都可能缺证据。未取得就标明未取得，不推断页码或唯一根因。保持进程外只读监视，验证使用副本，不能关闭教师已有的课件。ETW 只在满足播放异常、进程身份和权限条件时短时启用。
+
+### 界面、桌鹅及系统功能
+
+- 经典和液态玻璃共用 Qt 业务状态。玻璃页只向当前页面开放已登记操作，页面切换后旧控件请求应失效。修改导航或主题时检查连续跨页切换、滑块先行、阴影丢帧和下拉菜单边界。修改 `examples/` 源文件后同步生成 HTML，否则安装包仍会加载旧页面。
+- 通知从底部进入并把旧通知向上推。报错有可配置的停留时间，音量和内存提醒手动关闭。内存清理使用短时提权进程，PowerPoint 运行或进程检查失败时有保护。评估清理效果看整机可用内存和课堂流畅度。
+- 桌鹅使用原版 v0.31 和官方 Mod API。预览无需 AI 服务。保留课表、全屏入窝、拖动、唤醒、文字便签及圈屏。直接清零速度曾造成急停，改动驻足时需保留补步并检查转角抖动。截图层、任务栏缩略图不应触发入窝。1.9.26 增加自动眨眼，未修改制动参数。
+- 触摸键盘可独立运行。系统插入光标出现时立即请求 Windows 原生键盘，自绘输入框通过辅助功能接口补充识别。忽略光标闪烁，收起交给系统或用户。
+- 微信使用独立 WebView2 隐私会话，禁用宿主命令桥。只允许入口域名曾拦截扫码后的 `szfilehelper.weixin.qq.com` 跳转。1.9.27 已允许这两个精确来源，识别「正在打开」卡住约 15 秒后在原会话重试一次。不要对等待扫码、手机确认或消息编辑器刷新。隐藏窗口或切页会结束会话，先等下载完成。
+- AI 服务按地址隔离配置，诊断只发送用户确认的允许字段。课件、原始日志和私人部署文件留在本机。源码、发布目录和增量包均不得混入个人配置或凭据。
+
+## 构建与测试
+
+在 Windows x64、Python 3.12、PowerShell 中从仓库根目录执行。以下使用独立测试数据目录，示例外部路径换成本机的 FFprobe 发行目录与原版桌鹅目录。
+
+```powershell
+Set-Location client
+py -3.12 -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install -r requirements-build.txt
+$env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid())
+& $py -X utf8 -m unittest discover -s tests -v
+& $py main.py
+```
+
+- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。
+- 修改玻璃前端时，在 `client/` 用 Bash 执行 `bash examples/build.sh`，需要 Node.js、npm 和网络。检查并一起提交生成的 HTML 与相关许可。桌鹅助手需要 .NET Framework 4 的 C# 编译器和 v0.31 原版 SDK。
+- 正式构建选空目标目录。构建脚本会拒绝覆盖已有的 `dist/EveTech`。Windows 组件下载需要网络或对应缓存。全新环境曾因缺少 `comtypes.gen` 导致打包版启动失败，保留脚本里的预导入和 PyInstaller 隐式导入。
+
+```powershell
+.\build-exe.ps1 -Python $py -FFprobeBundle C:\deps\ffprobe -DesktopGooseFolder C:\deps\DesktopGoose-v0.31
+$smoke = Start-Process .\dist\EveTech\EveTech.exe -ArgumentList '--quick-smoke-test', 'quick.json' -WorkingDirectory $PWD -PassThru -Wait
+if ($smoke.ExitCode -ne 0) { throw "冒烟测试失败，请查看 quick.json" }
+Get-Content .\quick.json
+```
+
+检查完整的 `dist/EveTech/`，包括 `_internal`、`tools`、`licenses`、`examples`、`wallpapers` 和包元数据。确认 FFprobe 及许可、桌鹅助手和 Mod、WebView2 文件和 APO 安装器齐全。只复制 EXE 无法运行。桌鹅原程序通过作者渠道下载或用户导入。详见 [客户端说明](client/README.md) 和 [第三方许可](client/THIRD-PARTY.md)。
+
+## 发布和更新
+
+1. 在 `client/` 更新 `evetech/__init__.py`、对应的 `release-notes-<版本>.md` 和本交接。核实待发布提交、版本和构建内容一致。用干净的发布目录，避免从用户实际运行目录打包。
+2. 运行 `tools/release.py`，指定 `--source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v<版本>/ --notes release-notes-<版本>.md`。必须把占位符替换成实际版本。默认地址仍指向旧站。此步骤会重写包元数据，先生成完整 ZIP 和清单，再做增量。
+3. 每个支持的旧版都解压官方完整包。用同一解释器运行 `tools/make_delta.py --old <旧版EveTech目录> --new dist/EveTech --out delta --update-json release/update.json --patch-url <最终补丁URL>`。将输出 ZIP 按 URL 文件名复制到 `release/`，用 `tools/verify_delta.py --old <旧版EveTech目录> --new dist/EveTech --patch <补丁路径>` 比对还原结果。
+4. 将 `dist/sources/EqualizerAPO-src-1.4.2.zip` 复制到 `release/`，运行 `& $py tools/build_setup.py release` 生成统一下载器 `EveTechSetup.exe`。构建脚本另外生成的 `EveTechGooseSetup.exe` 只用于桌鹅。下载器绑定完整包，重新打包后须重新生成下载器。核对 `sha256.txt`、清单、所有资产的大小和摘要。
+5. 将分支推送至 GitHub 后，以核对过的提交创建版本标签和草稿 Release。上传完整包、补丁、APO 对应源码、下载器、`update.json`、`sha256.txt`。确认资产完整后发布为 Latest 正式版。仅推代码不会触发客户端更新。可选的 `.github/workflows/assemble-release.yml` 用上版完整包和增量重建 ZIP，需要手动触发，不能代替构建新客户端。
+6. 用旧客户端实际读取 [主清单](https://github.com/yhy-202612/classfix/releases/latest/download/update.json)，检查选包、下载、校验和暂存，并复核完整包及下载器链接。1.9.28 提供从 1.9.23、1.9.27 直升的补丁，已用 1.9.23 更新逻辑在线验证到暂存阶段。
+
+## 未解决问题与下一步
+
+按当前优先级安排，以下均未在目标教室大屏完整验收。
+
+1. **Windows 真机复现 PPT 修复失败。** 上一轮 Wine 下 27 项针对性测试通过，扩大范围后 52 项中通过 51 项，`test_per_user_startup_shortcut_can_be_added_and_removed` 在缺少 PowerShell 的环境失败。先在 Windows 重跑，再分别验证无课件、编辑、修复失败、全屏、退出和重启后查日志。若仍漏报，记录 Office 版本、错误出现时间及脱敏日志，区分进程识别、取词与持久化问题。
+2. **排查学校网络更新。** `update.py` 仅在主清单失败时回退到 [备用清单](https://aiclass.openplays.cn/classfix/update.json)。交接时备用仍为 1.9.23，可能使旧版在 GitHub 不通时显示无更新。优先验证两条链路，考虑显示实际来源和失败原因，协调站点维护者同步清单。
+3. **补齐实机回归。** 微信真实扫码收发和保存文件、Lively 下载应用、原生键盘与桌鹅在大屏上的行为仍需实测。对话框模拟、Wine 和离屏 Qt 测试不能替代真实 Office、微信或 Windows 桌面。
+
+## 后续维护
+
+每次完成开发任务，同步修订受影响的章节和待办，注明已验证范围与未验证事项。分开记录源码版本和已发布版本，保留仍能帮助排障的失败方案。清理过期结论，不追加聊天记录、私人数据或凭据。
