@@ -79,7 +79,7 @@ namespace ClassroomGoose
         void Show();
         void Hide();
         void AllowClicks(bool value);
-        void DrawNestPose(Graphics graphics, bool hideFeet);
+        void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
         void FinishNotepad();
@@ -91,6 +91,7 @@ namespace ClassroomGoose
         private readonly GooseEntity goose;
         private readonly Form form;
         private readonly Control canvas;
+        private readonly GooseBlink blink;
         private readonly EventHandler stockIdle;
         private readonly DesktopWindow desktopWindow;
         private readonly GooseEntity.RenderFunction draw;
@@ -126,7 +127,18 @@ namespace ClassroomGoose
             stockTick = goose.tick;
             goose.tick = Tick;
             draw = goose.render;
-            goose.render = (entity, graphics) => { if (shown) draw(entity, graphics); };
+            blink = new GooseBlink(delegate
+            {
+                if (allowClicks || !shown) return;
+                var head = goose.rig.neckHeadPoint;
+                canvas.Invalidate(new Rectangle((int)head.x - 16, (int)head.y - 16, 32, 32));
+            });
+            goose.render = (entity, graphics) =>
+            {
+                if (!shown) return;
+                draw(entity, graphics);
+                GooseBlink.Draw(entity, graphics, blink.Current);
+            };
             // Capture the press on the goose so a moving body can still be clicked or dragged.
             canvas.MouseDown += Click;
             canvas.MouseMove += Drag;
@@ -195,10 +207,11 @@ namespace ClassroomGoose
             API.Goose.setTaskRoaming(goose);
         }
         public string ConfigureWander(HostMessage value) { return wanderPause.Configure(value); }
-        public void Show() { shown = true; }
+        public void Show() { shown = true; blink.Start(); }
         public void Hide()
         {
             shown = false;
+            blink.Stop();
             pressed = false;
             dragging = false;
             canvas.Capture = false;
@@ -302,7 +315,7 @@ namespace ClassroomGoose
             if (!canvas.Capture) { pressed = false; dragging = false; }
         }
 
-        public void DrawNestPose(Graphics graphics, bool hideFeet)
+        public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
         {
             var saved = graphics.Save();
             graphics.TranslateTransform(origin.X, origin.Y);
@@ -322,6 +335,7 @@ namespace ClassroomGoose
                         goose.rig.feets.rFootPos = offscreen;
                     }
                     draw(goose, graphics);
+                    GooseBlink.Draw(goose, graphics, pose);
                 }
                 finally
                 {
@@ -377,6 +391,8 @@ namespace ClassroomGoose
         {
             AllowClicks(true);
             CloseNotepad();
+            blink.Dispose();
+            goose.render = draw;
             goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
             canvas.MouseDown -= Click;

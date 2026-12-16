@@ -22,6 +22,9 @@ namespace ClassroomGoose
         private Point guestOffset;
         private Bitmap standing;
         private Bitmap tucked;
+        private Bitmap halfEyes;
+        private Bitmap closedEyes;
+        private readonly GooseBlink blink;
         private double crouch;
         private double initialCrouch;
         private double targetCrouch;
@@ -39,6 +42,7 @@ namespace ClassroomGoose
         internal NestWindow(IGoose goose)
         {
             this.goose = goose;
+            blink = new GooseBlink(Invalidate);
             Text = "Goose Nest";
             AccessibleName = "Goose Nest";
             AutoScaleMode = AutoScaleMode.None;
@@ -111,6 +115,9 @@ namespace ClassroomGoose
             guestOffset = new Point(goose.Position.X - placement.X, goose.Position.Y - placement.Y);
             standing = CaptureGoose(false);
             tucked = CaptureGoose(true);
+            halfEyes = CaptureGoose(true, GooseBlink.Pose.Half);
+            closedEyes = CaptureGoose(true, GooseBlink.Pose.Closed);
+            blink.Start();
             ChangePosture(1);
         }
 
@@ -119,14 +126,14 @@ namespace ClassroomGoose
             if (tucked != null && targetCrouch != 0) ChangePosture(0);
         }
 
-        private Bitmap CaptureGoose(bool hideFeet)
+        private Bitmap CaptureGoose(bool hideFeet, GooseBlink.Pose poseEyes = GooseBlink.Pose.Open)
         {
             // Capture the original renderer once at the end of the walk. The pose then moves with the nest.
             var pose = new Bitmap(104, 67, PixelFormat.Format32bppPArgb);
             using (var graphics = Graphics.FromImage(pose))
             {
                 graphics.TranslateTransform(PoseOrigin.X - goose.Position.X, PoseOrigin.Y - goose.Position.Y);
-                goose.DrawNestPose(graphics, hideFeet);
+                goose.DrawNestPose(graphics, hideFeet, poseEyes);
             }
             return pose;
         }
@@ -164,7 +171,10 @@ namespace ClassroomGoose
             targetCrouch = 0;
             if (standing != null) standing.Dispose();
             if (tucked != null) tucked.Dispose();
-            standing = tucked = null;
+            blink.Stop();
+            if (halfEyes != null) halfEyes.Dispose();
+            if (closedEyes != null) closedEyes.Dispose();
+            standing = tucked = halfEyes = closedEyes = null;
         }
 
         internal void Dismiss(bool animate)
@@ -308,7 +318,9 @@ namespace ClassroomGoose
             if (standing != null)
             {
                 int offset = (int)Math.Round(crouch * 9);
-                graphics.DrawImageUnscaled(crouch >= 0.5 ? tucked : standing,
+                var resting = blink.Current == GooseBlink.Pose.Closed ? closedEyes :
+                    blink.Current == GooseBlink.Pose.Half ? halfEyes : tucked;
+                graphics.DrawImageUnscaled(crouch >= 0.5 ? resting : standing,
                     guestOffset.X - PoseOrigin.X, guestOffset.Y - PoseOrigin.Y + offset);
             }
             graphics.DrawImageUnscaled(art.Front, 0, 0);
@@ -320,6 +332,7 @@ namespace ClassroomGoose
             {
                 transition.Dispose();
                 ClearGuest();
+                blink.Dispose();
                 art.Dispose();
             }
             base.Dispose(disposing);

@@ -32,6 +32,7 @@ namespace ClassroomGoose
             Console.WriteLine("Schedule boundaries passed");
 
             CheckKeyboardActivation();
+            CheckBlink();
 
             Reply reply = DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"中文回答\"},\"finish_reason\":\"stop\"}]}");
             Check(reply.CanDeliver && reply.Text == "中文回答", "completed safe reply");
@@ -49,6 +50,28 @@ namespace ClassroomGoose
                   diagnostic.Contains("0x80070002") && !diagnostic.Contains(@"C:\Goose"),
                   "missing dependency reports the stage, code and filename without the local path");
 
+        }
+
+        private static void CheckBlink()
+        {
+            int frames = 0;
+            using (var blink = new GooseBlink(delegate { frames++; }))
+            {
+                blink.Start();
+                Check(blink.Current == GooseBlink.Pose.Open, "starts awake");
+                foreach (var pose in new[] { GooseBlink.Pose.Half, GooseBlink.Pose.Closed,
+                                             GooseBlink.Pose.Half, GooseBlink.Pose.Open })
+                {
+                    blink.Advance();
+                    Check(blink.Current == pose, "blink phase " + pose);
+                }
+                Check(frames == 4, "redraw only at pose transitions");
+                blink.Advance();
+                blink.Stop();
+                blink.Start();
+                Check(blink.Current == GooseBlink.Pose.Open, "hiding aborts a partial blink");
+            }
+            Console.WriteLine("Goose blink cycle passed");
         }
 
         private static void CheckKeyboardActivation()

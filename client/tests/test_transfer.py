@@ -74,7 +74,15 @@ class TransferPolicyTest(unittest.TestCase):
         args.IsSuccess = False
         args.WebErrorStatus = 14
         session._completed(source, args)
-        session.report.assert_called_once_with(session, "ready")
+        self.assertEqual([c.args[1] for c in session.report.call_args_list], ["ready", "cancelled"])
+
+    def test_redirect_and_stale_navigation(self):
+        session = TransferSession(510, Mock())
+        web = SimpleNamespace(Source=SITE)
+        for nav_id in (1, 1, 2):
+            session._starting(web, SimpleNamespace(uri=SITE, NavigationId=nav_id))
+        session._completed(web, SimpleNamespace(NavigationId=1))
+        self.assertEqual([c.args[1] for c in session.report.call_args_list], ["navigating"] * 2)
 
     @unittest.skipUnless(os.name == "nt", "Windows WebView2 SDK")
     def test_sdk_callbacks_and_late_environment(self):
@@ -161,6 +169,35 @@ class TransferPageTest(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(self.page.host.isVisible())
         self.assertIsNot(self.page.session, first)
+
+    def test_stalled_login_and_manual_browser_handoff(self):
+        self.win.navigate("transfer")
+        self.app.processEvents()
+        session, = self.created
+        with patch("evetech.ui.file_transfer.QDesktopServices.openUrl", side_effect=[False, True]) as launch:
+            session.report(session, "ready")
+            self.app.processEvents()
+            self.assertTrue(self.page.browser.isVisible())
+            self.assertFalse(self.page.deadline.isActive())
+            session.report(session, "navigating")
+            self.app.processEvents()
+            self.assertTrue(self.page.deadline.isActive())
+            session.report(session, "cancelled")
+            self.app.processEvents()
+            self.assertFalse(self.page.deadline.isActive())
+            session.report(session, "navigating")
+            self.app.processEvents()
+            self.page.deadline.timeout.emit()
+            self.assertIn("继续等待", self.page.footer.text())
+            launch.assert_not_called()
+            self.page.browser.click()
+            session.close.assert_not_called()
+            self.assertIn(SITE, self.page.footer.text())
+            self.page.browser.click()
+            self.assertEqual(launch.call_args.args[0].toString(), SITE)
+            session.close.assert_called_once()
+            self.assertFalse(self.page.browser.isVisible())
+            self.assertIn("重新扫码", self.page.hint.text())
 
     def test_timeout_retry_and_explicit_fallback(self):
         with patch("evetech.ui.file_transfer.QDesktopServices.openUrl", return_value=True) as launch:

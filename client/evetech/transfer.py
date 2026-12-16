@@ -50,6 +50,7 @@ class TransferSession:
         self.closed = False
         self.controller = self.web = None
         self.bounds = (1, 1)
+        self.navigation_id = None
 
     def start(self):
         if os.name != "nt" or os.environ.get("EVETECH_DISABLE_WEBVIEW2") == "1":
@@ -121,6 +122,9 @@ class TransferSession:
 
     def _starting(self, sender, args):
         args.Cancel = self.closed or not official_url(args.uri)
+        if not args.Cancel and self.navigation_id != args.NavigationId:
+            self.navigation_id = args.NavigationId
+            self.report(self, "navigating")
 
     def _popup(self, sender, args):
         args.Handled = True
@@ -133,8 +137,11 @@ class TransferSession:
     def _completed(self, sender, args):
         if self.closed:
             return
+        if self.navigation_id is not None and args.NavigationId != self.navigation_id:
+            return  # A newer navigation already owns the loading indicator.
         # A download can cancel a top-level navigation without replacing the page.
         if not args.IsSuccess and args.WebErrorStatus == self.sdk.COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED:
+            self.report(self, "cancelled")
             return
         ok = (args.IsSuccess and official_url(sender.Source)
               and args.QueryInterface(self.sdk.ICoreWebView2NavigationCompletedEventArgs2).HttpStatusCode < 400)
