@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Version info generation failed.' }
 
 & $Python -m PyInstaller --noconfirm --onedir --windowed --noupx --name EveTech --icon $icon --version-file $versionFile `
     --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory --specpath $BuildDirectory `
-    --hidden-import comtypes.client.dynamic `
+    --hidden-import _cffi_backend --hidden-import comtypes.client.dynamic `
     --hidden-import pythoncom --hidden-import win32com.client --hidden-import win32timezone `
     --collect-data pywv2 --hidden-import pywv2 --exclude-module PySide6.QtWebEngineCore `
     --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --exclude-module PySide6.QtWebChannel `
@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 $output = Join-Path $Destination 'EveTech'
 $licenses = Join-Path $output 'licenses'
 New-Item -ItemType Directory -Path $licenses | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'licenses\liquid-glass-MIT.txt') -Destination $licenses
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'licenses') -Filter '*.txt' -File | Copy-Item -Destination $licenses
 $examples = Join-Path $output 'examples'
 New-Item -ItemType Directory -Path $examples | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\index.html'),(Join-Path $PSScriptRoot 'examples\controls.html'),(Join-Path $PSScriptRoot 'examples\sweep.html'),(Join-Path $PSScriptRoot 'examples\LICENSES.txt') -Destination $examples

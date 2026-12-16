@@ -8,6 +8,7 @@ EveTech 的目录式发布包使用未修改的 Python、PySide6 Essentials / Ad
 - psutil 7.2.2 · [源码与许可证](https://github.com/giampaolo/psutil)
 - comtypes 1.5.0 · [源码与许可证](https://github.com/enthought/comtypes)
 - pycaw 20251023 · [源码与许可证](https://github.com/AndreMiras/pycaw)
+- PyNaCl 1.6.2 · [源码与许可证](https://github.com/pyca/pynacl) · 使用 libsodium 的 Argon2id 和 SecretBox 在本机解锁专用配置。
 - pywin32 · [源码与许可证](https://github.com/mhammond/pywin32) · Windows 的课件打开验证与事件日志读取，Python 3.13 打包使用 308。
 - PyInstaller 6.22.3 · [源码与许可证](https://github.com/pyinstaller/pyinstaller)
 - Liquid Glass · 设置首页和随包示例使用上游 React 组件，固定到 `81a9f3aa223391c22fc56289734bfc2e73143d9c`。© 2026 Bilal Abdullah Gürşen。上游采用 [MIT 许可证](licenses/liquid-glass-MIT.txt)，打包依赖署名见 [LICENSES.txt](examples/LICENSES.txt)。 [源代码](https://github.com/bilalgursen/liquid-glass/tree/81a9f3aa223391c22fc56289734bfc2e73143d9c)

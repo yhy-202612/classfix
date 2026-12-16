@@ -262,7 +262,7 @@ function Workspace({host}:{host:Bridge}) {
         </> : <>
           {field('API 地址',s.url,url=>{setSecret('');change({url})},'https://服务地址/v1/chat/completions')}
           {field('模型名称',s.model,model=>change({model}))}
-          {field('API 密钥',secret,setSecret,s.provider==='deepseek'?'密钥仅本次有效。也可输入六位快捷码，首次保存时绑定':'本次运行有效，同一地址留空保留密钥',true)}
+          {field('API 密钥',secret,setSecret,s.provider==='deepseek'?'输入 API 密钥，专用版可直接输入六位快捷码':'本次运行有效，同一地址留空保留密钥',true)}
           <p>支持 Chat Completions、Responses 和 Messages。换地址请重新填写密钥。</p>
         </>}
         <Notice text={s.aiStatus}/>

@@ -51,6 +51,8 @@ def build(old_dir, new_dir, out_dir, full_size=0, note=""):
         print("警告：新版 %s 没有 runtime 指纹，客户端会因此拒绝差异包并走全量。" % PACKAGE_META)
     old_files = delta.file_manifest(old_dir)
     new_files = delta.file_manifest(new_dir)
+    if any(name.lower().endswith(".evekey") for name in (*old_files, *new_files)):
+        raise ValueError("Build public patches from clean releases without private credentials.")
     changed = sorted(name for name, info in new_files.items()
                      if name not in old_files or old_files[name]["sha256"] != info["sha256"])
     removed = sorted(name for name in old_files if name not in new_files)

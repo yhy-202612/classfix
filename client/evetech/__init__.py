@@ -1,3 +1,3 @@
 """EveTech Windows classroom diagnostics."""
 
-VERSION = "1.9.24"
+VERSION = "1.9.25"

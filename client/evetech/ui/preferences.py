@@ -5,7 +5,7 @@ import sys
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
-                               QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QSpinBox,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget)
 
 from .. import VERSION
@@ -134,7 +134,7 @@ class SettingsPage(QWidget):
         api.setContentsMargins(0, 0, 0, 0)
         self.url = self.field(api, "API 地址", url, "https://服务地址/v1/chat/completions")
         self.model = self.field(api, "模型名称", model, "服务提供的模型标识")
-        self.secret = self.field(api, "API 密钥", "", "密钥仅本次有效。DeepSeek 可输入六位快捷码，首次保存时绑定")
+        self.secret = self.field(api, "API 密钥", "", "输入 API 密钥，专用版可直接输入六位快捷码")
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
         self.url.textEdited.connect(lambda _text: self.secret.clear())
         self.token = ""
@@ -750,20 +750,11 @@ class SettingsPage(QWidget):
             values["ai_url"] = api_address(values["ai_url"])
         return values
 
-    def _prompt_deepseek(self):
-        key, confirmed = QInputDialog.getText(
-            self.window(), "绑定 DeepSeek 快捷码",
-            "首次使用，请粘贴 DeepSeek API 密钥。\n"
-            "确定后保存在当前 Windows 账号的凭据管理器中。\n"
-            "同一账号的其他使用者也可能访问，请勿在不受信任的设备上绑定。",
-            QLineEdit.EchoMode.Password)
-        return key if confirmed else None
-
     def store_settings(self, values):
         submitted = self.secret.text().strip()
         if "ai_url" in values:
             submitted = resolve_shortcut(self.ai_provider.currentData(), values["ai_url"],
-                                         submitted, self._prompt_deepseek)
+                                         submitted)
         if not self.save_values(values):
             return False
         self.values.update(values)
@@ -792,7 +783,7 @@ class SettingsPage(QWidget):
         if not config.is_ollama and not config.token and urlsplit(config.url).hostname not in LOCAL_HOSTS:
             self.ai_status.setText("已保存地址和模型。当前没有 API 密钥，如需鉴权请填写后再保存。")
         elif shortcut:
-            self.ai_status.setText("已使用本机的 DeepSeek 密钥。")
+            self.ai_status.setText("已使用 DeepSeek 专用密钥，本次运行有效。")
         else:
             self.ai_status.setText("AI 设置已保存。")
         return True

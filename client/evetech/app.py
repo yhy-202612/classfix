@@ -656,6 +656,8 @@ def main():
                     output = inspect_preflight().to_dict()
                 Path(sys.argv[2]).write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")
             except Exception:
+                import traceback
+                Path(sys.argv[2]).write_text(traceback.format_exc(), encoding="utf-8")
                 app.exit(1)
             else:
                 app.quit()
