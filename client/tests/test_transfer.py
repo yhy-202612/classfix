@@ -18,6 +18,8 @@ class TransferPolicyTest(unittest.TestCase):
             self.assertTrue(official_url(url))
         for url in ("http://filehelper.weixin.qq.com/", SITE.replace(".com", ".com.site"),
                     SITE.replace(".com", ".com@site"), "javascript:alert(1)", "file:///a",
+                    "https://szfilehelper.weixin.qq.com.evil.org/", "https://szfilehelper.weixin.qq.com:444",
+                    "https://szfilehelper.weixin.qq.com@evil.org/", "https://weixin.qq.com/",
                     "//filehelper.weixin.qq.com", "https://[", SITE.replace(".com", ".com:91")):
             self.assertFalse(official_url(url), url)
 
@@ -84,11 +86,97 @@ class TransferPolicyTest(unittest.TestCase):
         session._completed(web, SimpleNamespace(NavigationId=1))
         self.assertEqual([c.args[1] for c in session.report.call_args_list], ["navigating"] * 2)
 
+    def _login(self):
+        session = TransferSession(510, Mock())
+        session.sdk = Mock()
+        session._handler = lambda name, fn: fn
+        session.web = Mock(Source=SITE)
+        return session
+
+    def _samples(self, session, samples):
+        with patch("evetech.transfer.monotonic") as clock:
+            for timestamp, state in samples:
+                clock.return_value = timestamp
+                session.web.ExecuteScript.side_effect = lambda script, done: done(0, state)
+                session.check_login()
+
+    def test_regional_login_redirect_keeps_private_session_and_origin(self):
+        session = self._login()
+        web = session.web
+        region = "https://szfilehelper.weixin.qq.com"
+        for url in (SITE, region + ":443/login?example=1"):
+            args = SimpleNamespace(uri=url, NavigationId=3)
+            session._starting(web, args)
+            self.assertFalse(args.Cancel)
+        web.Source = region + "/?example=1"
+        completed = Mock(IsSuccess=True, NavigationId=3)
+        completed.QueryInterface.return_value.HttpStatusCode = 200
+        session._completed(web, completed)
+        self.assertEqual(session.origin, region)
+        self.assertEqual([c.args[1] for c in session.report.call_args_list], ["navigating", "ready"])
+        self._samples(session, [(i, "1") for i in range(16)])
+        session.recover_login()
+        web.Navigate.assert_called_once_with(region + "/")
+        self.assertIs(session.web, web)
+
+    def test_in_place_spinner_recovers_once_without_changing_controller(self):
+        session = self._login()
+        web = session.web
+        samples = [(1.5 * i, "1") for i in range(11)]
+        self._samples(session, samples[:-1])
+        session.report.assert_not_called()
+        self._samples(session, samples[-1:])
+        session.report.assert_called_once_with(session, "stalled")
+        session.recover_login()
+        web.Navigate.assert_called_once_with(SITE)
+        self.assertIs(web, session.web)
+        complete = Mock(IsSuccess=True)
+        complete.QueryInterface.return_value.HttpStatusCode = 200
+        session._completed(web, complete)
+        self._samples(session, samples)
+        session.recover_login()
+        session.report.assert_called_with(session, "retry_failed")
+        web.Navigate.assert_called_once()
+
+    def test_no_reload_on_scan_wait_cancellation_sleep_or_active_editor(self):
+        session = self._login()
+        self._samples(session, [(i, "0") for i in range(25)])
+        self._samples(session, [(i, "1") for i in range(25, 39)])
+        self._samples(session, [(39, "0"), (40, "1"), (180, "1"), (181, "2")])
+        session.report.assert_called_once_with(session, "editor")
+        calls = session.web.ExecuteScript.call_count
+        self._samples(session, [(i, "1") for i in range(182, 205)])
+        self.assertEqual(session.web.ExecuteScript.call_count, calls)
+        session.web.Navigate.assert_not_called()
+
+    def test_probe_is_single_flight_origin_bound_and_invalidated_on_navigation(self):
+        session = self._login()
+        web = session.web
+        web.Source = "https://example.org/"
+        session.check_login()
+        web.ExecuteScript.assert_not_called()
+        web.Source = SITE
+        session.check_login()
+        session.check_login()
+        web.ExecuteScript.assert_called_once()
+        old_callback = web.ExecuteScript.call_args.args[1]
+        session._starting(web, SimpleNamespace(uri=SITE, NavigationId=2))
+        old_callback(0, "2")
+        session.report.assert_called_once_with(session, "navigating")
+        session.close()
+        old_callback(0, "1")
+        session.recover_login()
+        web.Navigate.assert_not_called()
+
     @unittest.skipUnless(os.name == "nt", "Windows WebView2 SDK")
     def test_sdk_callbacks_and_late_environment(self):
         session = TransferSession(1, Mock())
         session.sdk, session.loader = load_sdk()
         self.assertEqual(session.sdk.tagRECT(0, 0, 640, 480).right, 640)
+        checked = Mock()
+        session._handler("ExecuteScriptCompletedHandler", checked).QueryInterface(
+            session.sdk.ICoreWebView2ExecuteScriptCompletedHandler).Invoke(0, "1")
+        checked.assert_called_once_with(0, "1")
         name = "CreateCoreWebView2EnvironmentCompletedHandler"
         callback = session._handler(name, session._environment)
         invoke = callback.QueryInterface(getattr(session.sdk, "ICoreWebView2" + name)).Invoke
@@ -109,6 +197,8 @@ class TransferPageTest(unittest.TestCase):
         def create(hwnd, report):
             session = Mock()
             session.report = report
+            session.origin = SITE.rstrip("/")
+            session.retried = False
             self.created.append(session)
             return session
         self.enterContext(patch("evetech.ui.file_transfer.TransferSession", side_effect=create))
@@ -198,6 +288,45 @@ class TransferPageTest(unittest.TestCase):
             session.close.assert_called_once()
             self.assertFalse(self.page.browser.isVisible())
             self.assertIn("重新扫码", self.page.hint.text())
+
+    def test_in_place_login_monitor_follows_visible_session(self):
+        self.win.navigate("transfer")
+        self.app.processEvents()
+        session, = self.created
+        session.retried = False
+        session.report(session, "ready")
+        self.app.processEvents()
+        self.assertTrue(self.page.login_check.isActive())
+        self.page.login_check.timeout.emit()
+        session.check_login.assert_called_once()
+        session.report(session, "stalled")
+        self.app.processEvents()
+        session.recover_login.assert_called_once()
+        self.assertFalse(self.page.login_check.isActive())
+        session.close.assert_not_called()
+        session.report(session, "ready")
+        session.report(session, "editor")
+        self.app.processEvents()
+        self.assertFalse(self.page.login_check.isActive())
+        self.page.retry.click()
+        session.report(session, "stalled")
+        self.app.processEvents()
+        self.created[-1].recover_login.assert_not_called()
+
+    def test_repeat_stall_shows_new_qr_option_without_a_refresh_loop(self):
+        self.win.navigate("transfer")
+        self.app.processEvents()
+        session, = self.created
+        session.report(session, "ready")
+        session.report(session, "retry_failed")
+        self.app.processEvents()
+        self.assertFalse(self.page.login_check.isActive())
+        self.assertFalse(self.page.deadline.isActive())
+        self.assertIn("新二维码", self.page.hint.text())
+        session.close.assert_called_once()
+        self.assertEqual(len(self.created), 1)
+        self.page.retry.click()
+        self.assertEqual(len(self.created), 2)
 
     def test_timeout_retry_and_explicit_fallback(self):
         with patch("evetech.ui.file_transfer.QDesktopServices.openUrl", return_value=True) as launch:

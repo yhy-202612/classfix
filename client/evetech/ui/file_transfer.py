@@ -3,7 +3,7 @@ from PySide6.QtCore import QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QProgressBar, QStackedWidget, QVBoxLayout, QWidget
 
-from ..transfer import SITE, TransferSession
+from ..transfer import SITE, TransferSession, official_origin
 from .widgets import button, horizontal, label, panel
 
 
@@ -31,7 +31,8 @@ class FileTransferPage(QWidget):
         title = QVBoxLayout()
         title.setSpacing(3)
         title.addWidget(label("微信文件传输助手", "heading"))
-        title.addWidget(label("https://filehelper.weixin.qq.com", "small"))
+        self.site_label = label(SITE.rstrip("/"), "small")
+        title.addWidget(self.site_label)
         header.addLayout(title, 1)
         self.browser = button("改用浏览器", self.open_external, "secondary")
         self.browser.setToolTip("结束内嵌会话，在系统浏览器重新扫码。请先等待下载完成。")
@@ -65,6 +66,8 @@ class FileTransferPage(QWidget):
         self.footer = label("", "small")
         layout.addWidget(self.footer)
 
+        self.login_check = QTimer(self, interval=1500)
+        self.login_check.timeout.connect(self._check_login)
         self.deadline = QTimer(self, interval=20000, singleShot=True)
         self.deadline.timeout.connect(self._timeout)
         self.status_changed.connect(self._result, Qt.ConnectionType.QueuedConnection)
@@ -75,15 +78,17 @@ class FileTransferPage(QWidget):
             "loading": ("正在连接微信", "稍后请用手机微信扫描页面中的二维码。"),
             "closed": ("本次会话已结束", "点击「重新连接」可换一部手机扫码。"),
             "runtime": ("无法启动内嵌网页", "请安装或更新 Microsoft Edge WebView2 运行时。"),
+            "login": ("微信扫码后未能打开", "已尝试在原会话恢复。请点击「重新连接」获取新二维码，或在浏览器中重新扫码。"),
             "network": ("暂时无法打开微信网页", "请检查网络连接，或在浏览器中访问微信文件传输助手。"),
         }
         message, hint = messages[state]
+        self.site_label.setText(SITE.rstrip("/"))
         self.browser.hide()
         self.footer.setText("离开页面会关闭内嵌会话，已下载的文件仍保留在电脑上。")
         self.message.setText(message)
         self.hint.setText(hint)
         self.progress.setVisible(state == "loading")
-        self.external.setVisible(state in ("runtime", "network"))
+        self.external.setVisible(state in ("runtime", "network", "login"))
         self.finish.setEnabled(self.session is not None)
         self.retry.setEnabled(state != "loading")
         self.stack.setCurrentWidget(self.notice)
@@ -122,6 +127,10 @@ class FileTransferPage(QWidget):
             except Exception:
                 self.end_session("runtime")
 
+    def _check_login(self):
+        if self.session is not None and self.stack.currentWidget() is self.host:
+            self.session.check_login()
+
     def _timeout(self):
         if self.stack.currentWidget() is self.host:
             # A slow navigation may still succeed. Never interrupt a download.
@@ -132,20 +141,37 @@ class FileTransferPage(QWidget):
     def _result(self, sender, state):
         if sender is not self.session:
             return
+        if state == "editor":
+            self.login_check.stop()
+            self.footer.setText("请等文件传完再离开页面。已下载的文件会保留在电脑上。")
+            return
+        if state == "stalled":
+            self.login_check.stop()
+            self.footer.setText("微信打开时间过长，正在当前会话中重试…")
+            self.deadline.start()
+            sender.recover_login()
+            return
+        if state == "retry_failed":
+            self.end_session("login")
+            return
         if state == "navigating":
+            self.login_check.stop()
             if self.stack.currentWidget() is self.host:
                 self.deadline.start()
             return
         if state == "cancelled":
             if self.stack.currentWidget() is self.host:
                 self.deadline.stop()
+                self.login_check.start()
             return
         self.deadline.stop()
         if state == "ready":
             # The QR page and login spinner can share a single document.
-            # Keep recovery available without inspecting WeChat's DOM or cookies.
+            self.login_check.start()
+            self.site_label.setText(official_origin(sender.origin) or SITE.rstrip("/"))
             self.browser.show()
-            self.footer.setText("扫码后一直在加载？点击「改用浏览器」重新扫码。离开页面会结束内嵌会话。")
+            self.footer.setText("已在原会话重试。如果出现新二维码，请重新扫码。" if sender.retried else
+                                "扫码确认后如长时间停在「正在打开」，将自动重试一次。离开页面会结束会话。")
             self.retry.setEnabled(True)
             self.stack.setCurrentWidget(self.host)
             self.adjust_browser()
@@ -153,6 +179,7 @@ class FileTransferPage(QWidget):
             self.end_session(state)
 
     def end_session(self, state="closed"):
+        self.login_check.stop()
         self.deadline.stop()
         session, self.session = self.session, None
         self._notice(state)
