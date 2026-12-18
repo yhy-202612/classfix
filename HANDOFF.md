@@ -5,8 +5,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 ## 当前基线
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.30](https://github.com/yhy-202612/classfix/releases/tag/v1.9.30)，发布提交 `8671e4a`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.30**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
-- 1.9.30 已发布完整包（105,913,808 字节，SHA-256 `b134700c9b9ad2bd7ef5df8ea7228f9f7b96770804d2188c8fa326f0464399a6`）和 1.9.28→1.9.30 增量包（41,828,252 字节，SHA-256 `16d60b4ba3b38b76bbbdf2acf63f8636632faebcabc1815b82e8ade5cb5e86f9`）。本版由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同；旧版客户端会按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.29 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.29-backup-20261218-143327`。当前 `main` 另含尚未发布到新版本的本机修复中心改动。
+- 源码版本 **1.9.31**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。最近正式发布仍为 1.9.30，1.9.31 正在发布准备中。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 1.9.30 已发布完整包（105,913,808 字节，SHA-256 `b134700c9b9ad2bd7ef5df8ea7228f9f7b96770804d2188c8fa326f0464399a6`）和 1.9.28→1.9.30 增量包（41,828,252 字节，SHA-256 `16d60b4ba3b38b76bbbdf2acf63f8636632faebcabc1815b82e8ade5cb5e86f9`）。本版由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同；旧版客户端会按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.29 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.29-backup-20261218-143327`。当前 `main` 的本机修复中心改动将随 1.9.31 发布。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
