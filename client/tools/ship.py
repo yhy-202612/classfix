@@ -287,7 +287,13 @@ def publish(args):
     built = next((item for item in assets if item["name"] == recipe["name"]), None)
     if not built or built["size"] != recipe["size"] or built["digest"] != "sha256:" + recipe["sha256"]:
         raise SystemExit("远程完整包与本地校验值不一致。")
-    if api("GET", f"/git/ref/tags/{tag}") is None:
+    try:
+        existing_tag = api("GET", f"/git/ref/tags/{tag}")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        existing_tag = None
+    if existing_tag is None:
         api("POST", "/git/refs", {"ref": f"refs/tags/{tag}", "sha": commit["sha"]})
     api("PATCH", f"/releases/{release['id']}", {"draft": False, "prerelease": False, "make_latest": "true"})
     visible = api("GET", f"/releases/tags/{tag}")

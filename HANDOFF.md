@@ -4,9 +4,9 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.28](https://github.com/yhy-202612/classfix/releases/tag/v1.9.28)，发布提交 `e56133c`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.30**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准；最近正式发布仍为 1.9.28，1.9.30 正在本地发布准备中。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
-- 本次原生文件传输开发基于本地 `EveTech-LAN` 工作副本（基线为该快照提交 `a4e357c`，无上游 Git 元数据）；上传/发布前先比对最新 `main`。1.9.29 已做本地构建并安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，完整包位于 `_build\classfix-startup-install-2293466\release-1.9.29\EveTech-1.9.29-Windows-x64.zip`（SHA-256 `1d6e6502f2218f1ea8b4704896ed8e1372367bf34dedd2a97d73ff8bcd5a9a2f`）；未推送、未发布到 GitHub。该本地包由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同，后续如需增量发布要先按运行时指纹处理，未生成增量包。1.9.30 将包含「课件搬运包」「选择 PPT 并加载…」、WPS 兼容和声音测试音乐改动；本版发布仍在准备中，完成后同步更新为正式版和校验值。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.30](https://github.com/yhy-202612/classfix/releases/tag/v1.9.30)，发布提交 `8671e4a`。此处记录发布基线，后续文档提交不会改变软件版本。
+- 源码版本 **1.9.30**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 1.9.30 已发布完整包（105,913,808 字节，SHA-256 `b134700c9b9ad2bd7ef5df8ea7228f9f7b96770804d2188c8fa326f0464399a6`）和 1.9.28→1.9.30 增量包（41,828,252 字节，SHA-256 `16d60b4ba3b38b76bbbdf2acf63f8636632faebcabc1815b82e8ade5cb5e86f9`）。本版由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同；旧版客户端会按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.29 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.29-backup-20261218-143327`。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
@@ -67,7 +67,7 @@ $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid()
 & $py main.py
 ```
 
-- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后 `test_native_transfer.py` 12 项通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。
+- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后 `test_native_transfer.py` 12 项通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
 - 修改玻璃前端时，在 `client/` 用 Bash 执行 `bash examples/build.sh`，需要 Node.js、npm 和网络。检查并一起提交生成的 HTML 与相关许可。桌鹅助手需要 .NET Framework 4 的 C# 编译器和 v0.31 原版 SDK。
 - 正式构建选空目标目录。构建脚本会拒绝覆盖已有的 `dist/EveTech`。Windows 组件下载需要网络或对应缓存。全新环境曾因缺少 `comtypes.gen` 导致打包版启动失败，保留脚本里的预导入和 PyInstaller 隐式导入。
 
@@ -97,7 +97,6 @@ Get-Content .\quick.json
 2. **排查学校网络更新。** `update.py` 仅在主清单失败时回退到 [备用清单](https://aiclass.openplays.cn/classfix/update.json)。交接时备用仍为 1.9.23，可能使旧版在 GitHub 不通时显示无更新。优先验证两条链路，考虑显示实际来源和失败原因，协调站点维护者同步清单。
 3. **补齐实机回归。** 原生局域网传输需在同 Wi-Fi 的 iPhone/Android 相机扫码，验证文字与中文/大文件上传下载、接收目录、重名处理、防火墙提示、退出/隐藏后端口释放和校园网客户端隔离提示；本轮仅完成离屏 Qt 与本地回环 HTTP 自动化，不代表实机验收。微信真实扫码收发和保存文件、Lively 下载应用、原生键盘与桌鹅在大屏上的行为仍需实测。对话框模拟、Wine 和离屏 Qt 测试不能替代真实 Office、微信或 Windows 桌面。
 4. **WPS 实机验收。** 在只装 WPS 的教室机验证 WPS 保存的 `.pptx` 的打开测试、放映监视尝试、声音会话、内存跳过、加载 PPT 和课件搬运包；不同 WPS 版本对 `SlideShowWindows` 等自动化接口支持不同，未真机验证前不要宣称自动放映监视可用。WPS 原生 `.dps`/`.dpt` 目前需在 WPS 中另存为 `.pptx`。
-5. **1.9.30 冻结版启动冒烟复核通过。** 之前冻结版没有报告，是冒烟报告路径使用 PowerShell 创建的系统 TEMP 目录、Python 子进程写入受限；改用工作区临时目录后，源码版和冻结版都生成报告，冻结版约 35.6 秒退出。不是 1.9.30 启动回归，发布继续。
 
 ## 后续维护
 
