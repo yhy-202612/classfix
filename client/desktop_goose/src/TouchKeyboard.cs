@@ -109,6 +109,7 @@ namespace ClassroomGoose
         private void ControlPane()
         {
             using (var pane = new InputPane())
+            using (var bar = new SpeechBar())
             using (var dispatcher = new System.Windows.Forms.Control())
             using (var timer = new System.Windows.Forms.Timer { Interval = 40 })
             {
@@ -123,6 +124,7 @@ namespace ClassroomGoose
                         FollowFocus(pane);
                         Rectangle area = enabled && !stopping ? pane.Bounds : Rectangle.Empty;
                         lock (paneLock) paneBounds = area;
+                        bar.Place(area);
                     }
                     catch (ExternalException) { }
                     catch (EntryPointNotFoundException) { }

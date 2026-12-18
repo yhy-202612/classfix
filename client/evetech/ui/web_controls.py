@@ -82,6 +82,7 @@ class SettingsBridge(QObject):
             item.installEventFilter(self)
         for item in (g.goose_progress, *(c for c, scale in g.goose_motion.values())):
             item.valueChanged.connect(self.schedule)
+        p.update_progress.valueChanged.connect(self.schedule)
         g.goose_folder.textChanged.connect(self.schedule)
         p.path.textChanged.connect(self.schedule)
         # The native module's own availability timer only runs when it is on screen.
@@ -153,6 +154,8 @@ class SettingsBridge(QObject):
             "auto": p.auto_check.isChecked(), "updateLabel": p.update_current.text(),
             "updateStatus": p.update_status.text(), "updateAction": p.update_button.text(),
             "updating": not p.update_button.isEnabled(),
+            "updateDownloading": not p.update_progress.isHidden(),
+            "updateProgress": p.update_progress.value(), "updateProgressMax": p.update_progress.maximum(),
             "goose": g.goose_enabled.isChecked(), "weekends": g.goose_weekends.isChecked(),
             "debug": g.goose_debug.isChecked(), "keyboard": g.touch_keyboard.isChecked(),
             "stock": g.goose_stock_stop.isChecked(), "folder": g.goose_folder.text(),

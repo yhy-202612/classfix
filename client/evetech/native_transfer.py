@@ -33,12 +33,14 @@ DEFAULT_MAX_PARALLEL_UPLOADS = 2
 DEFAULT_IDLE_SECONDS = 30 * 60
 COOKIE_NAME = "evetech_transfer"
 MAX_FILENAME_CHARS = 200
+DOWNLOAD_TRACKING_SECONDS = 30
 _RESERVED_NAMES = {
     "CON", "PRN", "AUX", "NUL",
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
 }
 _SAFE_ID = re.compile(r"[0-9a-f]{16}\Z")
+_DOWNLOAD_TOKEN = re.compile(r"[0-9a-f]{16,64}\Z")
 
 
 class TransferRequestError(Exception):
@@ -162,9 +164,11 @@ main{max-width:680px;margin:0 auto;padding:20px 16px 36px}h1{font-size:25px;marg
 button,.pick{appearance:none;border:1px solid var(--accent);border-radius:10px;padding:11px 16px;font:inherit;font-weight:650;background:var(--accent);color:#fff;cursor:pointer}
 button:active,.pick:active{background:var(--accent2)}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#fff;color:var(--accent)}
 .badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;background:#e4efff;color:var(--accent2);font-weight:650}
-.list{list-style:none;padding:0;margin:10px 0 0}.list li{display:flex;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
+.list{list-style:none;padding:0;margin:10px 0 0}.list li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
 .name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}.meta{color:var(--muted);font-size:13px;white-space:nowrap}
 a.dl{text-decoration:none;background:#fff;border:1px solid var(--accent);color:var(--accent);border-radius:9px;padding:7px 12px;font-weight:650;white-space:nowrap}
+a.dl[aria-disabled=true]{opacity:.5;pointer-events:none}
+.dl-track{display:flex;flex:1 0 100%;min-width:0;align-items:center;gap:10px}.dl-track progress{flex:1;min-width:80px}.dl-track .meta{white-space:normal}
 .note{padding:12px 14px;border-radius:12px;background:#fff7e8;color:var(--warn);border:1px solid #f2d8a4;font-size:14px}
 .err{padding:12px 14px;border-radius:12px;background:#fff0f0;color:var(--bad);border:1px solid #f2c3c3;font-size:14px}
 progress{width:100%;height:8px;accent-color:var(--accent)}.hidden{display:none!important}
@@ -204,6 +208,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
   if (pairing) history.replaceState(null, "", location.pathname);
   let csrf = "";
   let files = [];
+  const downloads = new Map();
+  let downloadPoll = 0;
+  let downloadPolling = false;
   const $ = id => document.getElementById(id);
   const fmt = n => {
     if (!Number.isFinite(n)) return "";
@@ -256,20 +263,142 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       meta.textContent = fmt(item.size);
       li.appendChild(meta);
       if (kind === "outgoing") {
+        li.dataset.id = item.id;
         const link = document.createElement("a");
         link.className = "dl";
         link.textContent = "下载";
         link.href = "/api/file/" + encodeURIComponent(item.id);
+        link.download = item.name;
+        link.dataset.id = item.id;
         li.appendChild(link);
+        const track = document.createElement("div");
+        track.className = "dl-track hidden";
+        const bar = document.createElement("progress");
+        bar.max = 100;
+        bar.value = 0;
+        bar.setAttribute("aria-label", "下载进度：" + item.name);
+        const detail = document.createElement("span");
+        detail.className = "meta";
+        track.append(bar, detail);
+        li.appendChild(track);
       }
       element.appendChild(li);
     }
+  }
+  function renderDownloadStates() {
+    for (const item of files) renderDownloadState(item.id);
+  }
+  function syncDownloadPolling() {
+    const active = [...downloads.values()].some(entry => entry.state === "awaiting" || entry.state === "downloading");
+    if (active && !downloadPoll) downloadPoll = setInterval(pollDownloads, 300);
+    if (!active && downloadPoll) { clearInterval(downloadPoll); downloadPoll = 0; }
+  }
+  async function pollDownloads() {
+    if (downloadPolling) return;
+    downloadPolling = true;
+    try {
+      const state = await api("/api/state");
+      if (state.csrf) csrf = state.csrf;
+      const tracked = new Map((state.downloads || []).map(item => [item.token, item]));
+      for (const [id, entry] of downloads) {
+        if (entry.state !== "awaiting" && entry.state !== "downloading") continue;
+        const wire = tracked.get(entry.token);
+        if (wire) {
+          entry.loaded = Math.max(0, Number(wire.sent) || 0);
+          entry.total = Math.max(0, Number(wire.size) || entry.total);
+          entry.state = ["done", "stopped"].includes(wire.state) ? wire.state : "downloading";
+          entry.failures = 0;
+        } else if (entry.state === "awaiting" && Date.now() - entry.started > 30000) {
+          entry.state = "error";
+          entry.error = "下载没有开始，请重新点击下载。";
+        } else if (entry.state === "downloading" && Date.now() - entry.started > 3000) {
+          entry.state = "error";
+          entry.error = "下载已中断，可重新点击下载。";
+        }
+        renderDownloadState(id);
+      }
+      syncDownloadPolling();
+    } catch (error) {
+      for (const [id, entry] of downloads) {
+        if (entry.state !== "awaiting" && entry.state !== "downloading") continue;
+        if (++entry.failures >= 3) {
+          entry.state = "error";
+          entry.error = "无法读取下载进度，请检查连接后重新下载。";
+          renderDownloadState(id);
+        }
+      }
+      syncDownloadPolling();
+    } finally {
+      downloadPolling = false;
+    }
+  }
+  function renderDownloadState(id) {
+    const row = Array.from($("files").children).find(li => li.dataset.id === id);
+    if (!row) return;
+    const track = row.querySelector(".dl-track");
+    const bar = track.querySelector("progress");
+    const detail = track.querySelector(".meta");
+    const link = row.querySelector("a.dl");
+    const entry = downloads.get(id);
+    if (!entry) {
+      track.classList.add("hidden");
+      link.removeAttribute("aria-disabled");
+      return;
+    }
+    track.classList.remove("hidden");
+    detail.style.color = "";
+    const total = entry.total || entry.size || 0;
+    const percent = total ? Math.min(100, Math.floor(entry.loaded * 100 / total)) : 0;
+    const active = entry.state === "awaiting" || entry.state === "downloading";
+    link.setAttribute("aria-disabled", active ? "true" : "false");
+    if (entry.state === "awaiting") {
+      bar.removeAttribute("value");
+      detail.textContent = "准备下载…";
+    } else if (entry.state === "downloading") {
+      bar.value = percent;
+      detail.textContent = "下载中 " + percent + "% · " + fmt(entry.loaded) + " / " + fmt(total);
+    } else if (entry.state === "done") {
+      bar.value = 100;
+      detail.textContent = "下载完成 · 100%";
+      detail.style.color = "var(--ok)";
+    } else if (entry.state === "stopped") {
+      bar.value = percent;
+      detail.textContent = "下载已取消或中断，可重新点击下载。";
+      detail.style.color = "var(--warn)";
+    } else {
+      bar.value = percent;
+      detail.textContent = entry.error || "下载失败，可重新点击下载。";
+      detail.style.color = "var(--bad)";
+    }
+  }
+  function startDownload(item) {
+    const current = downloads.get(item.id);
+    if (current && (current.state === "awaiting" || current.state === "downloading")) return;
+    const random = new Uint32Array(4);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(random);
+    else for (let i = 0; i < random.length; i++) random[i] = Math.floor(Math.random() * 0x100000000);
+    const token = Array.from(random, value => value.toString(16).padStart(8, "0")).join("");
+    downloads.set(item.id, {
+      token, name: item.name, size: item.size, total: item.size, loaded: 0,
+      state: "awaiting", error: "", failures: 0, started: Date.now(),
+    });
+    renderDownloadState(item.id);
+    const link = document.createElement("a");
+    link.href = "/api/file/" + encodeURIComponent(item.id) + "?track=" + token;
+    link.download = item.name;
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    syncDownloadPolling();
+    pollDownloads();
   }
   async function refresh() {
     const state = await api("/api/state");
     if (state.csrf) csrf = state.csrf;
     files = state.outgoing || [];
     renderList($("files"), files, "outgoing");
+    renderDownloadStates();
     renderList($("received"), state.incoming || [], "incoming");
     $("receivedCard").classList.toggle("hidden", !(state.incoming || []).length);
     $("quota").textContent = "剩余配额 " + fmt(Math.max(0, state.max_session_bytes - state.used_bytes));
@@ -337,6 +466,13 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
   });
   $("refresh").addEventListener("click", () => {
     refresh().catch(error => { $("uploadStatus").textContent = error.message; });
+  });
+  $("files").addEventListener("click", event => {
+    const link = event.target && event.target.closest ? event.target.closest("a.dl") : null;
+    if (!link) return;
+    event.preventDefault();
+    const item = files.find(file => file.id === link.dataset.id);
+    if (item) startDownload(item);
   });
   (async () => {
     try {
@@ -492,7 +628,8 @@ class _TransferHandler(BaseHTTPRequestHandler):
                 record = self.session.get_outgoing(file_id)
                 if record is None:
                     raise TransferRequestError(404, "not_found")
-                self._send_file(record)
+                track = (parse_qs(urlsplit(self.path).query).get("track") or [""])[0]
+                self._send_file(record, track)
                 return
             raise TransferRequestError(404, "not_found")
         except TransferRequestError as error:
@@ -504,7 +641,7 @@ class _TransferHandler(BaseHTTPRequestHandler):
             if not self._response_started:
                 self._send_json(500, {"error": "internal"})
 
-    def _send_file(self, record):
+    def _send_file(self, record, track=""):
         path = Path(record["path"])
         try:
             handle = path.open("rb")
@@ -519,15 +656,22 @@ class _TransferHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", _disposition(record["name"]))
             self.end_headers()
+            track = self.session.begin_download(record["name"], size, track)
             remaining = size
-            while remaining > 0 and not self.session.closed:
-                chunk = handle.read(min(256 * 1024, remaining))
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                remaining -= len(chunk)
-            if remaining:
-                self.close_connection = True
+            completed = False
+            try:
+                while remaining > 0 and not self.session.closed:
+                    chunk = handle.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+                    self.session.progress_download(track, size - remaining)
+                completed = remaining == 0
+            finally:
+                self.session.finish_download(track, completed)
+                if remaining:
+                    self.close_connection = True
 
     def do_POST(self):
         self._response_started = False
@@ -685,6 +829,7 @@ class NativeTransferSession:
         self._outgoing = {}
         self._incoming = []
         self._active = {}
+        self._downloads = {}
         self._received_bytes = 0
         self._pair_token = secrets.token_urlsafe(24)
         self._device_token = None
@@ -796,6 +941,7 @@ class NativeTransferSession:
             self._device_token = None
             self._csrf = None
             self._paired = False
+            self._downloads.clear()
         if server is not None:
             try:
                 server.shutdown()
@@ -882,9 +1028,11 @@ class NativeTransferSession:
 
     def state_payload(self):
         with self._lock:
+            self._prune_downloads()
             return {
                 "outgoing": [{"id": r["id"], "name": r["name"], "size": r["size"]} for r in self._outgoing.values()],
                 "incoming": [dict(r) for r in self._incoming],
+                "downloads": [dict(r) for r in self._downloads.values()],
                 "max_file_bytes": self.max_file_bytes,
                 "max_session_bytes": self.max_session_bytes,
                 "used_bytes": self._received_bytes,
@@ -893,6 +1041,7 @@ class NativeTransferSession:
 
     def snapshot(self):
         with self._lock:
+            self._prune_downloads()
             return {
                 "running": self._server is not None and not self._closed,
                 "paired": self._paired,
@@ -903,6 +1052,8 @@ class NativeTransferSession:
                 "incoming": [dict(r) for r in self._incoming],
                 "active_uploads": [{"id": r["id"], "name": r["name"], "received": r["received"],
                                     "length": r["length"]} for r in self._active.values()],
+                "active_downloads": [dict(r) for r in self._downloads.values()
+                                     if r["state"] == "downloading"],
                 "paired_address": self._paired_address,
                 "expired": self.expired,
             }
@@ -978,6 +1129,38 @@ class NativeTransferSession:
             if record is not None:
                 record["received"] = int(received)
                 self._last_activity = self._clock()
+
+    def _prune_downloads(self):
+        cutoff = self._clock() - DOWNLOAD_TRACKING_SECONDS
+        for token, record in list(self._downloads.items()):
+            if record["state"] != "downloading" and (record.get("finished_at") or 0) < cutoff:
+                self._downloads.pop(token, None)
+
+    def begin_download(self, name, size, track=""):
+        """Track bytes sent for the phone's in-page progress, without buffering the file."""
+        with self._lock:
+            self._prune_downloads()
+            if not isinstance(track, str) or not _DOWNLOAD_TOKEN.fullmatch(track):
+                track = secrets.token_hex(16)
+            record = {"token": track, "name": name, "size": int(size), "sent": 0,
+                      "state": "downloading", "finished_at": None}
+            self._downloads[track] = record
+            return track
+
+    def progress_download(self, track, sent):
+        with self._lock:
+            record = self._downloads.get(track)
+            if record is not None and record["state"] == "downloading":
+                record["sent"] = min(max(0, int(sent)), record["size"])
+
+    def finish_download(self, track, completed):
+        with self._lock:
+            record = self._downloads.get(track)
+            if record is not None and record["state"] == "downloading":
+                if completed:
+                    record["sent"] = record["size"]
+                record["state"] = "done" if completed else "stopped"
+                record["finished_at"] = self._clock()
 
     def finish_upload(self, upload_id):
         with self._lock:

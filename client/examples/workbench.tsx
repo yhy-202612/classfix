@@ -14,7 +14,7 @@ type Fader = Control & {kind:'fader',min:number,max:number,value:number,hz?:numb
 type ResponseData = {kind:'response',values:number[],low:number,high:number}
 type ImageData = {kind:'image',data:string,mime?:string,width:number,height:number}
 type Block = {grow?:boolean} & (Group | ResponseData | ImageData | Fader | {kind:'curve',bands:Fader[]} | {kind:'text', role:string, text:string, status?:string} |
-  {kind:'icon',name:string} | {kind:'rule'} | {kind:'progress',value:number,max:number} | (Control & (
+  {kind:'icon',name:string} | {kind:'rule'} | {kind:'progress',value:number,max:number,label?:string} | (Control & (
   {kind:'button',role:string,text:string} | {kind:'switch',text:string,checked:boolean} |
   {kind:'select',value:number,choices:string[]} | {kind:'list',value:number,choices:Item[]} |
   {kind:'field',name:string})))
@@ -335,7 +335,11 @@ function PageBody({route,page,host,color,webgl}:{
           data-grow={b.grow}>{b.text}</div>
       case 'icon':return <Icon key={key} name={b.name}/>
       case 'rule':return <hr key={key}/>
-      case 'progress':return <progress key={key} value={b.value} max={b.max}/>
+      case 'progress': {
+        const indeterminate = b.max <= 0
+        return <progress key={key} aria-label={b.label || '进度'}
+          value={indeterminate ? undefined : b.value} max={indeterminate ? undefined : b.max}/>
+      }
       case 'response':return <FrequencyResponse key={key} data={b}/>
       case 'curve':return <Curve key={key} bands={b.bands} commit={(item,n)=>host.interact(route,item.id,'adjust',String(n),()=>{})}/>
       case 'fader':return <div className="range eq-range" key={key} inert={b.disabled} aria-disabled={b.disabled}>

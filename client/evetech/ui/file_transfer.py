@@ -182,6 +182,15 @@ class FileTransferPage(QWidget):
         self.native_files.setMinimumHeight(180)
         self.native_files.setAlternatingRowColors(False)
         content.addWidget(self.native_files)
+        self.native_download_status = label("", "small")
+        self.native_download_status.hide()
+        content.addWidget(self.native_download_status)
+        self.native_download_progress = QProgressBar()
+        self.native_download_progress.setAccessibleName("手机下载进度")
+        self.native_download_progress.setTextVisible(False)
+        self.native_download_progress.setRange(0, 100)
+        self.native_download_progress.hide()
+        content.addWidget(self.native_download_progress)
         layout.addWidget(card)
         layout.addStretch(1)
         scroll = QScrollArea()
@@ -330,6 +339,8 @@ class FileTransferPage(QWidget):
         self.open_folder_button.setEnabled(bool(self._last_native_dir and Path(self._last_native_dir).is_dir()))
         self.native_folder.setText("")
         self.native_feedback.clear()
+        self.native_download_status.hide()
+        self.native_download_progress.hide()
 
     def _native_error(self, title, hint):
         self.qr_label.clear()
@@ -347,6 +358,8 @@ class FileTransferPage(QWidget):
         self.native_stop.setVisible(False)
         self.add_files_button.setEnabled(False)
         self.native_feedback.clear()
+        self.native_download_status.hide()
+        self.native_download_progress.hide()
         self.poll_timer.stop()
 
     def _fill_addresses(self, addresses):
@@ -496,6 +509,27 @@ class FileTransferPage(QWidget):
                     item = QListWidgetItem(text)
                     item.setToolTip(name)
                     self.native_files.addItem(item)
+        self._render_native_downloads(snap)
+
+    def _render_native_downloads(self, snap):
+        active = snap.get("active_downloads") or []
+        if not active:
+            self.native_download_status.hide()
+            self.native_download_progress.hide()
+            return
+        total = sum(max(0, int(item.get("size") or 0)) for item in active)
+        sent = sum(max(0, int(item.get("sent") or 0)) for item in active)
+        percent = min(100, sent * 100 // total) if total else 0
+        if len(active) == 1:
+            item = active[0]
+            title = f"手机正在下载：{item.get('name', '文件')} · {size_text(sent)} / {size_text(total)}"
+        else:
+            title = f"手机正在下载 {len(active)} 个文件 · {size_text(sent)} / {size_text(total)}"
+        self.native_download_status.setText(f"{title} · {percent}%")
+        self.native_download_progress.setRange(0, 100)
+        self.native_download_progress.setValue(percent)
+        self.native_download_status.show()
+        self.native_download_progress.show()
 
     def copy_native_url(self):
         if self.native is not None and self.native.pair_url:

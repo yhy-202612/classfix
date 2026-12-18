@@ -81,6 +81,7 @@ class DesktopGooseTest(unittest.TestCase):
                 self.assertFalse(page.goose_progress.isHidden())
                 page.paint_goose_progress("download", 25, 100)
                 self.assertEqual((page.goose_progress.value(), page.goose_progress.maximum()), (25, 100))
+                self.assertIn("25%", page.goose_status.text())
                 page.paint_goose_progress("install", 0, 0)
                 self.assertEqual(page.goose_progress.maximum(), 0)
                 job.call_args.args[1]((directory, ""))

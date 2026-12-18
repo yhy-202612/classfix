@@ -5,8 +5,8 @@ import sys
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QSpinBox,
-                               QVBoxLayout, QWidget)
+                               QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea,
+                               QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
 from .. import cloud
@@ -443,6 +443,11 @@ class SettingsPage(QWidget):
         content.addLayout(row)
         self.update_status = label("", "muted")
         content.addWidget(self.update_status)
+        self.update_progress = QProgressBar()
+        self.update_progress.setAccessibleName("软件更新下载进度")
+        self.update_progress.setTextVisible(False)
+        self.update_progress.hide()
+        content.addWidget(self.update_progress)
         self.auto_check = GlassSwitch("启动时自动检查更新（每天一次）")
         self.auto_check.setChecked(settings.get("update_check", "1") != "0")
         content.addWidget(self.auto_check)
@@ -474,6 +479,7 @@ class SettingsPage(QWidget):
         if text:
             self.update_status.setText(text)
         if not active:
+            self.update_progress.hide()
             self.refresh_update_button()
 
     def guarded(self, operation):
@@ -519,7 +525,9 @@ class SettingsPage(QWidget):
         else:
             self.update_status.setText("已跳过 %s。" % manifest["version"])
 
-    def start_download(self, manifest, force_full=False, plan=None):
+    def start_download(self, manifest, force_full=False, plan=None, fallback_reason=""):
+        if not force_full:
+            self.used_fallback = False
         if plan is None:
             if force_full:
                 plan = {"mode": "full", "reason": "", "full_size": int(manifest["size"]),
@@ -532,16 +540,26 @@ class SettingsPage(QWidget):
         self.pending_manifest = manifest
         if plan["mode"] == "full":
             self.used_fallback = bool(force_full)
+        if fallback_reason:
+            self.download_prefix = "%s 已改为下载完整包，正在下载…" % fallback_reason
+        elif plan["mode"] == "patch":
+            self.download_prefix = "正在下载增量更新…"
+        else:
+            self.download_prefix = "正在下载…"
         if plan["mode"] == "patch":
             name = "EveTech-%s-to-%s.patch.zip" % (plan["entry"].get("from") or "old", manifest["version"])
             self.progress.update(done=0, total=entry["size"])
             self.ticker.start()
-            self.busy(True, "正在下载增量更新…")
+            self.busy(True, self.download_prefix)
         else:
             name = "EveTech-%s-Windows-x64.zip" % manifest["version"]
             self.progress.update(done=0, total=entry["size"])
             self.ticker.start()
-            self.busy(True, "正在下载…")
+            self.busy(True, self.download_prefix)
+        total = max(0, int(entry.get("size") or 0))
+        self.update_progress.setRange(0, total)
+        self.update_progress.setValue(0)
+        self.update_progress.show()
         target = update_cache_directory() / name
 
         def operation():
@@ -555,11 +573,16 @@ class SettingsPage(QWidget):
     def paint_progress(self):
         done = self.progress["done"]
         total = self.progress["total"] or 0
+        prefix = getattr(self, "download_prefix", "正在下载…")
         if total:
-            self.update_status.setText("正在下载… %d%% · %.1f / %.1f MB"
-                                       % (min(100, done * 100 // total), done / 1048576.0, total / 1048576.0))
+            self.update_progress.setRange(0, total)
+            self.update_progress.setValue(min(done, total))
+            self.update_status.setText("%s %d%% · %.1f / %.1f MB"
+                                       % (prefix, min(100, done * 100 // total),
+                                          done / 1048576.0, total / 1048576.0))
         else:
-            self.update_status.setText("正在下载… %.1f MB" % (done / 1048576.0))
+            self.update_progress.setRange(0, 0)
+            self.update_status.setText("%s %.1f MB" % (prefix, done / 1048576.0))
 
     def download_ready(self, manifest, plan, result):
         self.ticker.stop()
@@ -567,8 +590,7 @@ class SettingsPage(QWidget):
         if isinstance(result, dict) and "error" in result:
             if plan.get("mode") == "patch":
                 self.used_fallback = True
-                self.update_status.setText("%s 已改为下载完整包，请稍候…" % result["error"])
-                self.start_download(manifest, force_full=True)
+                self.start_download(manifest, force_full=True, fallback_reason=str(result["error"]))
                 return
             self.update_status.setText(result["error"])
             return
@@ -593,8 +615,7 @@ class SettingsPage(QWidget):
             manifest = getattr(self, "pending_manifest", None)
             if plan.get("mode") == "patch" and manifest and not getattr(self, "used_fallback", False):
                 self.used_fallback = True
-                self.update_status.setText("%s 已改为下载完整包，请稍候…" % result["error"])
-                self.start_download(manifest, force_full=True)
+                self.start_download(manifest, force_full=True, fallback_reason=str(result["error"]))
                 return
             self.update_status.setText(result["error"])
             return

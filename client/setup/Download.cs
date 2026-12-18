@@ -115,8 +115,8 @@ namespace EveTechSetup
             catch (InvalidOperationException) { return false; }
         }
 
-        internal static string Install(string parent, string local, bool goose, Action<int, string> progress,
-            CancellationToken cancel, out bool gooseReady)
+        internal static string Install(string parent, string local, bool goose, bool lightweight,
+            Action<int, string> progress, CancellationToken cancel, out bool gooseReady)
         {
             gooseReady = false;
             parent = Path.GetFullPath(parent);
@@ -133,14 +133,30 @@ namespace EveTechSetup
                 }
                 Extract(local, stage, progress, cancel);
                 string app = Path.Combine(stage, "EveTech");
-                foreach (var relative in new[] { "EveTech.exe", "tools/EveTechGooseMod.dll", "tools/EveTechGoose.exe",
-                                                "tools/" + Release.Installer, "tools/ffprobe.exe" })
-                    if (!File.Exists(Path.Combine(app, relative))) throw new InvalidDataException("文件缺失：" + relative);
-                cancel.ThrowIfCancellationRequested();
-                if (goose)
+                if (lightweight)
                 {
-                    progress(94, "正在从 itch.io 下载并校验 Desktop Goose");
+                    foreach (var relative in new[] { "examples", "wallpapers" })
+                    {
+                        string path = Path.Combine(app, relative);
+                        if (Directory.Exists(path)) Directory.Delete(path, true);
+                    }
+                    foreach (var relative in new[] { "tools/EveTechGoose.exe", "tools/EveTechGooseMod.dll" })
+                    {
+                        string path = Path.Combine(app, relative.Replace('/', Path.DirectorySeparatorChar));
+                        if (File.Exists(path)) File.Delete(path);
+                    }
+                }
+                foreach (var relative in new[] { "EveTech.exe", "tools/" + Release.Installer, "tools/ffprobe.exe" })
+                    if (!File.Exists(Path.Combine(app, relative))) throw new InvalidDataException("文件缺失：" + relative);
+                if (!lightweight)
+                    foreach (var relative in new[] { "tools/EveTechGooseMod.dll", "tools/EveTechGoose.exe" })
+                        if (!File.Exists(Path.Combine(app, relative))) throw new InvalidDataException("文件缺失：" + relative);
+                cancel.ThrowIfCancellationRequested();
+                if (goose && !lightweight)
+                {
+                    progress(-1, "正在从 itch.io 下载并校验 Desktop Goose");
                     gooseReady = PrepareGoose(app, cancel);
+                    progress(94, "正在完成 Desktop Goose 配置");
                 }
                 cancel.ThrowIfCancellationRequested();
                 Directory.Move(app, destination);

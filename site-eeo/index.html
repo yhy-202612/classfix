@@ -502,6 +502,34 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
   .arrow{animation:none}
   .cur{transition:none}
 }
+
+/* 下载进度：两个下载入口共用，滚动到任意一屏都可见 */
+.download-dock{position:fixed;z-index:100;right:max(18px,env(safe-area-inset-right));
+  bottom:max(22px,env(safe-area-inset-bottom));width:min(360px,calc(100vw - 32px));
+  padding:14px 16px 13px;border-radius:15px;background:#0f1e3d;color:#f4f8ff;
+  border:1px solid rgba(147,197,253,.24);box-shadow:0 24px 60px -24px rgba(3,8,20,.8);
+  font-size:13px;line-height:1.45;text-align:left}
+.download-dock[hidden]{display:none}
+.download-dock-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.download-dock-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.download-dock-action{flex:0 0 auto;border:1px solid rgba(191,219,254,.35);border-radius:8px;
+  padding:3px 10px;color:#dbeafe;font-size:12px;background:transparent;cursor:pointer}
+.download-dock-action:hover{background:rgba(255,255,255,.1);color:#fff}
+.download-dock progress{display:block;width:100%;height:8px;border:0;border-radius:999px;
+  appearance:none;-webkit-appearance:none;background:rgba(255,255,255,.16);overflow:hidden}
+.download-dock progress[hidden]{display:none}
+.download-dock progress::-webkit-progress-bar{background:rgba(255,255,255,.16);border-radius:999px}
+.download-dock progress::-webkit-progress-value{background:linear-gradient(90deg,#60a5fa,#93c5fd);
+  border-radius:999px;transition:width .15s linear}
+.download-dock progress::-moz-progress-bar{background:linear-gradient(90deg,#60a5fa,#93c5fd);
+  border-radius:999px}
+.download-dock-detail{display:flex;justify-content:space-between;gap:10px;margin-top:7px;
+  color:#b7c9e5;font-size:12px;font-variant-numeric:tabular-nums}
+.download-dock-detail span:first-child{min-width:0;overflow-wrap:anywhere}
+.download-dock-detail span:last-child{white-space:nowrap}
+@media(max-width:860px){
+  .download-dock{right:16px;bottom:calc(68px + env(safe-area-inset-bottom))}
+}
 </style>
 </head>
 <body class="on-s1">
@@ -776,6 +804,18 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
   <button data-go="2" title="使用动画" aria-label="第 3 屏"></button>
   <button data-go="3" title="更新报告" aria-label="第 4 屏"></button>
 </div>
+
+<section class="download-dock" id="downloadDock" aria-label="下载进度" role="region" hidden>
+  <div class="download-dock-head">
+    <span class="download-dock-name" id="downloadDockName">准备下载</span>
+    <button type="button" class="download-dock-action" id="downloadDockAction">取消</button>
+  </div>
+  <progress id="downloadDockBar" max="100" aria-label="下载进度"></progress>
+  <div class="download-dock-detail">
+    <span id="downloadDockDetail" role="status" aria-live="polite"></span>
+    <span id="downloadDockAmount"></span>
+  </div>
+</section>
 
 <script>
 (function(){
@@ -1150,27 +1190,311 @@ html.js .in .up,html.js .up.in{opacity:1;transform:none}
   (function(){
     var framed = false;
     try { framed = window.top !== window.self; } catch(err){ framed = true; }
-    if (!framed) return;                          /* 独立打开（静态站/本地）：浏览器原生 a[download] 直接下载 */
-    document.addEventListener("click", function(e){
-      var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-      if (!a) return;
+
+    function isDownloadLink(a){
+      if (!a) return false;
       var href = a.getAttribute("href") || "";
-      if (!href || href.charAt(0) === "#") return;
-      var abs = a.href;
-      var raw = abs.split("#")[0].split("?")[0];
-      var isFile = a.hasAttribute("download") || /\.(zip|exe|msi|dmg|7z|rar|patch)$/i.test(raw);
-      if (!isFile){                               /* 普通外链：新窗口打开 */
-        e.preventDefault();
-        var w = null;
-        try { w = window.open(abs, "_blank", "noopener"); } catch(err){}
-        if (!w){ try { location.href = abs; } catch(err2){} }
+      if (!href || href.charAt(0) === "#") return false;
+      var raw = a.href.split("#")[0].split("?")[0];
+      return a.hasAttribute("download") || a.hasAttribute("data-download") ||
+        a.classList.contains("file") || /\.(zip|exe|msi|dmg|7z|rar|patch)$/i.test(raw);
+    }
+
+    if (framed){
+      /* 课件 iframe 未开 allow-downloads：文件仍按原方式触发，同时复制链接兜底。 */
+      document.addEventListener("click", function(e){
+        var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+        if (!a) return;
+        var href = a.getAttribute("href") || "";
+        if (!href || href.charAt(0) === "#") return;
+        var abs = a.href;
+        var raw = abs.split("#")[0].split("?")[0];
+        if (!isDownloadLink(a)){                    /* 普通外链：新窗口打开 */
+          e.preventDefault();
+          var w = null;
+          try { w = window.open(abs, "_blank", "noopener"); } catch(err){}
+          if (!w){ try { location.href = abs; } catch(err2){} }
+          return;
+        }
+        var name = raw.split("/").pop() || "文件";
+        copyText(abs);
+        frameHint("正在下载 " + name + "；若几秒后没有开始，下载链接已复制——长按下面的「下载」按钮也能复制，粘到浏览器地址栏打开即可");
+      }, true);
+      return;
+    }
+
+    var dock = document.getElementById("downloadDock");
+    if (!dock) return;
+    var dockName = document.getElementById("downloadDockName");
+    var dockAction = document.getElementById("downloadDockAction");
+    var dockBar = document.getElementById("downloadDockBar");
+    var dockDetail = document.getElementById("downloadDockDetail");
+    var dockAmount = document.getElementById("downloadDockAmount");
+    var active = null, lastRetry = null, hideTimer = 0, bypass = false;
+
+    function fmt(n){
+      if (!isFinite(n)) return "";
+      var units = ["B", "KB", "MB", "GB", "TB"], i = 0;
+      while (n >= 1024 && i < units.length - 1){ n /= 1024; i++; }
+      return (i ? n.toFixed(1) : String(Math.round(n))) + " " + units[i];
+    }
+    function safeName(name){
+      var value = String(name || "").split(/[\\/]/).pop();
+      value = value.replace(/[\u0000-\u001f<>:"|?*]/g, "_").trim().replace(/[. ]+$/g, "");
+      return value.slice(0, 180);
+    }
+    function fromDisposition(value){
+      if (!value) return "";
+      var star = /filename\*\s*=\s*([^;]+)/i.exec(value);
+      if (star){
+        var raw = star[1].trim().replace(/^["']|["']$/g, "");
+        var at = raw.indexOf("''");
+        if (at >= 0) raw = raw.slice(at + 2);
+        try { return decodeURIComponent(raw); } catch(err){}
+      }
+      var plain = /filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(value);
+      return plain ? (plain[1] || plain[2] || "").trim() : "";
+    }
+    function fromUrl(url){
+      try {
+        var part = new URL(url, location.href).pathname.split("/").pop() || "";
+        part = safeName(decodeURIComponent(part));
+        return part.indexOf(".") >= 0 ? part : "";
+      } catch(err){ return ""; }
+    }
+    function linkLabel(link){
+      var text = (link.querySelector("b") || link).textContent || "";
+      return safeName(text.replace(/\s+/g, " ").trim()).slice(0, 80);
+    }
+    function moveDockToTopLayer(){
+      var dialog = document.querySelector("dialog[open]");
+      var parent = dialog || document.body;
+      if (dock.parentNode !== parent) parent.appendChild(dock);
+    }
+    window.__eveMoveDownloadDock = moveDockToTopLayer;
+
+    function hideDock(){
+      clearTimeout(hideTimer);
+      hideTimer = 0;
+      lastRetry = null;
+      dock.hidden = true;
+    }
+    function scheduleHide(ms){
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideDock, ms);
+    }
+    function setAction(text){
+      dockAction.textContent = text;
+      dockAction.disabled = false;
+    }
+    function resetBar(){
+      dockBar.hidden = false;
+      dockBar.max = 100;
+      dockBar.value = 0;
+    }
+    function cancelOrClose(){
+      if (active && active.controller && !active.controller.signal.aborted){
+        active.cancelRequested = true;
+        dockAction.disabled = true;
+        dockDetail.textContent = "正在取消下载…";
+        active.controller.abort();
         return;
       }
-      /* 文件：先按原生方式触发下载（课件沙箱允许就直接落盘），同时把链接复制到剪贴板兜底。
-         注：课件 iframe 若未开 allow-downloads，浏览器会静默拦掉下载，所以必须给提示与可复制的链接。 */
-      var name = raw.split("/").pop() || "文件";
-      copyText(abs);
-      frameHint("正在下载 " + name + "；若几秒后没有开始，下载链接已复制——长按下面的「下载」按钮也能复制，粘到浏览器地址栏打开即可");
+      if (lastRetry){ var retry = lastRetry; lastRetry = null; retry(); return; }
+      hideDock();
+    }
+    dockAction.addEventListener("click", cancelOrClose);
+
+    function fallbackDownload(mine){
+      if (mine.link && mine.link.isConnected){
+        bypass = true;
+        try { mine.link.click(); } finally { bypass = false; }
+        return;
+      }
+      var a = document.createElement("a");
+      a.href = mine.href;
+      if (mine.name) a.download = mine.name;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    function showBrowserFallback(mine){
+      active = null;
+      lastRetry = null;
+      dock.hidden = false;
+      moveDockToTopLayer();
+      dockName.textContent = mine.name || "EveTech 下载";
+      dockBar.hidden = true;
+      dockDetail.textContent = "已交给浏览器下载，可在浏览器下载列表中查看进度。";
+      dockAmount.textContent = "";
+      setAction("关闭");
+      scheduleHide(5000);
+    }
+    function startDownload(link){
+      var href = link.href;
+      if (active && active.controller) active.controller.abort();
+      clearTimeout(hideTimer);
+      hideTimer = 0;
+      lastRetry = null;
+      moveDockToTopLayer();
+      resetBar();
+      dock.hidden = false;
+      dockAction.disabled = false;
+      var explicit = safeName(link.getAttribute("download") || "") ||
+        safeName(link.getAttribute("data-download-name") || "");
+      var mine = {
+        controller: window.AbortController ? new AbortController() : null,
+        link: link, href: href, explicit: explicit,
+        name: explicit || linkLabel(link) || "EveTech 下载文件",
+        loaded: 0, cancelRequested: false, objectUrl: null
+      };
+      active = mine;
+      dockName.textContent = mine.name;
+      dockBar.removeAttribute("value");
+      dockDetail.textContent = "正在连接…";
+      dockAmount.textContent = "";
+      setAction("取消");
+
+      if (!window.fetch || !mine.controller){
+        active = null;
+        fallbackDownload(mine);
+        showBrowserFallback(mine);
+        return;
+      }
+      fetch(href, {credentials: "same-origin", cache: "no-store", signal: mine.controller.signal})
+        .then(function(response){
+          if (active !== mine) return null;
+          if (!response.ok){
+            var denied = new Error("HTTP " + response.status);
+            denied.httpStatus = response.status;
+            throw denied;
+          }
+          if (!response.body || !response.body.getReader){
+            var unsupported = new Error("stream unsupported");
+            unsupported.unsupported = true;
+            throw unsupported;
+          }
+          var total = Number(response.headers.get("Content-Length") || 0);
+          if (!isFinite(total) || total < 0) total = 0;
+          if (total > 512 * 1024 * 1024){
+            try {
+              var cancelBody = response.body.cancel();
+              if (cancelBody && cancelBody.catch) cancelBody.catch(function(){});
+            } catch(err){}
+            active = null;
+            fallbackDownload(mine);
+            showBrowserFallback(mine);
+            return null;
+          }
+          var name = mine.explicit || safeName(fromDisposition(response.headers.get("Content-Disposition"))) ||
+            fromUrl(response.url || href) || mine.name;
+          mine.name = name;
+          dockName.textContent = name;
+          if (total > 0){
+            dockBar.max = total;
+            dockBar.value = 0;
+            dockAmount.textContent = fmt(0) + " / " + fmt(total) + " · 0%";
+          } else {
+            dockBar.removeAttribute("value");
+            dockAmount.textContent = "0 B";
+          }
+          dockDetail.textContent = "正在下载…";
+          var reader = response.body.getReader(), chunks = [], loaded = 0;
+          function pump(){
+            return reader.read().then(function(part){
+              if (active !== mine){ try { reader.cancel(); } catch(err){} return; }
+              if (part.done) return;
+              if (part.value){
+                chunks.push(part.value);
+                loaded += part.value.byteLength;
+                mine.loaded = loaded;
+              }
+              if (total > 0){
+                var bounded = Math.min(loaded, total);
+                dockBar.max = total;
+                dockBar.value = bounded;
+                dockAmount.textContent = fmt(bounded) + " / " + fmt(total) + " · " +
+                  Math.min(100, Math.floor(bounded * 100 / total)) + "%";
+              } else {
+                dockBar.removeAttribute("value");
+                dockAmount.textContent = fmt(loaded);
+              }
+              return pump();
+            });
+          }
+          return pump().then(function(){
+            if (active !== mine) return;
+            var type = response.headers.get("Content-Type") || "application/octet-stream";
+            var blob = new Blob(chunks, {type: type});
+            chunks = null;
+            var objectUrl = URL.createObjectURL(blob);
+            mine.objectUrl = objectUrl;
+            var anchor = document.createElement("a");
+            anchor.href = objectUrl;
+            anchor.download = name;
+            anchor.style.display = "none";
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(function(){
+              if (mine.objectUrl === objectUrl){ URL.revokeObjectURL(objectUrl); mine.objectUrl = null; }
+            }, 60000);
+            active = null;
+            lastRetry = null;
+            resetBar();
+            dockBar.max = 100;
+            dockBar.value = 100;
+            dockDetail.textContent = "下载完成，已交给浏览器保存。";
+            dockAmount.textContent = "100% · " + fmt(blob.size);
+            setAction("关闭");
+            scheduleHide(6000);
+          });
+        })
+        .catch(function(error){
+          if (active !== mine) return;
+          if (error && error.name === "AbortError"){
+            active = null;
+            lastRetry = null;
+            resetBar();
+            dockDetail.textContent = mine.cancelRequested ? "已取消下载。" : "下载已取消。";
+            dockAmount.textContent = "";
+            setAction("关闭");
+            scheduleHide(3000);
+            return;
+          }
+          if (error && error.httpStatus){
+            active = null;
+            lastRetry = function(){ startDownload(link); };
+            resetBar();
+            dockDetail.textContent = "下载失败（HTTP " + error.httpStatus + "），请重试。";
+            dockAmount.textContent = "";
+            setAction("重试");
+            scheduleHide(12000);
+            return;
+          }
+          if ((error && error.unsupported) || (error && error.name === "TypeError" && !mine.loaded)){
+            active = null;
+            fallbackDownload(mine);
+            showBrowserFallback(mine);
+            return;
+          }
+          active = null;
+          lastRetry = function(){ startDownload(link); };
+          resetBar();
+          dockDetail.textContent = "下载中断，请检查网络后重试。";
+          dockAmount.textContent = "";
+          setAction("重试");
+          scheduleHide(12000);
+        });
+    }
+
+    document.addEventListener("click", function(e){
+      if (bypass || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a || !isDownloadLink(a)) return;
+      e.preventDefault();
+      startDownload(a);
     }, true);
   })();
 

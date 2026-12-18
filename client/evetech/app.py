@@ -24,7 +24,7 @@ from .performance import MemoryPressure
 from .preflight import inspect_preflight, probe_presentation_api
 from .startup import set_startup, startup_enabled
 from .storage import Store, data_directory
-from .update import cleanup_scripts, cleanup_staging, fetch_manifest, is_newer, last_update_failure
+from .update import cleanup_scripts, cleanup_staging, fetch_manifest, install_root, is_newer, last_update_failure
 from .ui.device import DevicePage, open_settings
 from .ui.goose import GoosePage
 from .ui.ppt_track import PptTrackPage
@@ -224,6 +224,11 @@ def create_window(directory=None, *, offline=False):
     except (OSError, sqlite3.Error):
         store = None
         window.statusBar().showMessage("本地数据库暂不可用。本次仍可进行检测。")
+
+    if not (install_root() / "examples").is_dir():
+        # 轻量版安装会删除 examples/（液态玻璃前端资源）：按经典界面启动，
+        # 不创建 WebView2，也不让旧的 ui_material=glass 设置把界面卡在空白页。
+        settings["ui_material"] = "classic"
 
     use_portable_goose(settings)
 

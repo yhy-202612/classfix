@@ -33,6 +33,16 @@ namespace ClassroomGoose
 
             CheckKeyboardActivation();
             CheckBlink();
+            using (var nest = new NestArt())
+            {
+                Check(nest.Back.Width == NestArt.Size.Width && nest.Back.Height == NestArt.Size.Height,
+                      "nest back resource is 165x114");
+                Check(nest.Front.Width == NestArt.Size.Width && nest.Front.Height == NestArt.Size.Height,
+                      "nest front resource is 165x114");
+                Check(nest.Back.GetPixel(0, 0).A == 0, "nest back keeps transparent corners");
+                Check(nest.Front.GetPixel(0, 0).A == 0, "nest front keeps transparent corners");
+            }
+            Console.WriteLine("Nest resources passed");
 
             Reply reply = DeepSeek.ParseReply("{\"choices\":[{\"message\":{\"content\":\"中文回答\"},\"finish_reason\":\"stop\"}]}");
             Check(reply.CanDeliver && reply.Text == "中文回答", "completed safe reply");

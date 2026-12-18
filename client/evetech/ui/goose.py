@@ -251,11 +251,15 @@ class GoosePage(Page):
         if not self.goose_busy:
             return
         if phase == "download" and total > 0:
+            done = max(0, min(done, total))
             self.goose_progress.setRange(0, total)
             self.goose_progress.setValue(done)
             self.goose_progress.setFormat("下载中 · %p%")
-        else:
-            self.goose_progress.setRange(0, 0)
+            self.goose_status.setText(
+                "正在从 itch.io 下载桌鹅… %d%% · %.1f / %.1f MB"
+                % (min(100, done * 100 // total), done / 1048576.0, total / 1048576.0))
+            return
+        self.goose_progress.setRange(0, 0)
         self.goose_status.setText({"download": "正在从 itch.io 下载桌鹅…", "verify": "正在校验官方 ZIP…",
                                    "install": "正在解压并安装桌鹅…"}[phase])
 

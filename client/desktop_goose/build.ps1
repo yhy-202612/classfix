@@ -19,14 +19,27 @@ $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows
 $refs = @($refs | ForEach-Object { '/r:' + (Join-Path $framework $_) })
 $refs += @('UIAutomationClient.dll', 'UIAutomationTypes.dll', 'WindowsBase.dll') | ForEach-Object { '/r:' + (Join-Path $wpf $_) }
 $refs += '/r:' + $gooseApi
+# System.Speech lives in the GAC on current .NET Framework 4 installs.
+$speech = Join-Path $framework 'System.Speech.dll'
+if (-not (Test-Path -LiteralPath $speech -PathType Leaf)) {
+    $speech = Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\System.Speech') -Recurse -Filter 'System.Speech.dll' -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $speech) { throw 'System.Speech.dll was not found; install the .NET Framework 4 speech component.' }
+$refs += '/r:' + $speech
+$resources = @()
+foreach ($asset in @('nest-back.png', 'nest-front.png')) {
+    $file = Join-Path $PSScriptRoot ('assets\' + $asset)
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw ('Missing desktop goose asset: ' + $asset) }
+    $resources += '/resource:' + $file
+}
 $source = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File | ForEach-Object { $_.FullName })
 $app = Join-Path $dist 'EveTechGoose.exe'
 $mod = Join-Path $dist 'EveTechGooseMod.dll'
 $smoke = Join-Path $dist 'Smoke.exe'
 # Keep the TabTip helper native x64. The mod also runs inside the 32-bit stock host.
-& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$app" @refs @source
+& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$app" @refs @resources @source
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
-& $csc /nologo /langversion:5 /optimize+ /target:library "/out:$mod" @refs @source
+& $csc /nologo /langversion:5 /optimize+ /target:library "/out:$mod" @refs @resources @source
 if ($LASTEXITCODE -ne 0) { throw 'Desktop Goose Mod build failed.' }
-& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:exe /main:ClassroomGoose.Smoke "/out:$smoke" @refs @source (Join-Path $PSScriptRoot 'tests\Smoke.cs')
+& $csc /nologo /langversion:5 /optimize+ /platform:x64 /target:exe /main:ClassroomGoose.Smoke "/out:$smoke" @refs @resources @source (Join-Path $PSScriptRoot 'tests\Smoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Smoke test build failed.' }

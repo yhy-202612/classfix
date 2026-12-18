@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
@@ -109,6 +110,16 @@ namespace ClassroomGoose
         private Point pressCursor;
         private Point pressPosition;
         private Point origin;
+        private readonly System.Windows.Forms.Timer dragTimer = new System.Windows.Forms.Timer { Interval = 30 };
+        private readonly Stopwatch dragClock = new Stopwatch();
+        private Point dragLastCursor;
+        private Vector2 dragDirection = Vector2.zero;
+        private float dragSpeed;
+        private float dragPhase;
+        private float dragLastSample;
+        private float dragTickSample;
+        private float dragLastMove;
+        private bool resting;
         public event Action<Point> Tapped;
         public event Action Frame;
 
@@ -144,6 +155,7 @@ namespace ClassroomGoose
             canvas.MouseMove += Drag;
             canvas.MouseUp += Release;
             canvas.MouseCaptureChanged += CaptureChanged;
+            dragTimer.Tick += DragTick;
             desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
@@ -214,6 +226,9 @@ namespace ClassroomGoose
             blink.Stop();
             pressed = false;
             dragging = false;
+            resting = false;
+            dragTimer.Stop();
+            dragSpeed = 0f;
             canvas.Capture = false;
             goose.velocity = Vector2.zero;
             SetClickThrough(true);
@@ -226,6 +241,9 @@ namespace ClassroomGoose
             desktopWindow.ChatOpen = !value;
             if (!value)
             {
+                // Finish the stop in a standing pose instead of freezing the
+                // stock foot solver halfway through a step.
+                SettleToStand();
                 // The stock idle handler raises the full-screen canvas on every pass.
                 Application.Idle -= stockIdle;
                 // Exclude the time spent chatting from stock task and footstep timers.
@@ -237,6 +255,7 @@ namespace ClassroomGoose
             form.Enabled = value;
             if (value)
             {
+                resting = false;
                 Time.timeStopwatch.Start();
                 Application.Idle += stockIdle;
             }
@@ -257,7 +276,7 @@ namespace ClassroomGoose
         {
             // Windows can still repaint the canvas while the chat owns input.
             if (!allowClicks) return;
-            if (pressed && dragging) return;
+            if (resting || (pressed && dragging)) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
         }
@@ -271,9 +290,88 @@ namespace ClassroomGoose
             }
         }
 
+        private void SettleToStand()
+        {
+            dragTimer.Stop();
+            pressed = false;
+            dragging = false;
+            canvas.Capture = false;
+            dragSpeed = 0f;
+            dragDirection = Vector2.zero;
+            goose.velocity = Vector2.zero;
+            goose.targetPos = goose.position;
+            goose.rig.feets.lFootPos = goose.position;
+            goose.rig.feets.rFootPos = goose.position;
+            goose.updateRig(goose.rig, goose.position, goose.direction);
+            if (shown)
+            {
+                canvas.Invalidate();
+                canvas.Update();
+            }
+        }
+
+        private void UpdateDragFeet(float dt)
+        {
+            float now = (float)dragClock.Elapsed.TotalSeconds;
+            if (now - dragLastMove > 0.18f) dragSpeed = 0f;
+            ProceduralFeets feet = goose.rig.feets;
+            if (dragSpeed > 30f && (dragDirection.x != 0f || dragDirection.y != 0f))
+            {
+                float rate = 8f + Math.Min(14f, dragSpeed / 90f);
+                dragPhase += dt * rate;
+                float amplitude = 8f + Math.Min(22f, dragSpeed * 0.03f);
+                float wave = (float)Math.Sin(dragPhase);
+                float px = -dragDirection.y;
+                float py = dragDirection.x;
+                float left = amplitude * (0.55f + 0.45f * wave);
+                float right = amplitude * (0.55f - 0.45f * wave);
+                feet.lFootPos = goose.position + new Vector2(
+                    dragDirection.x * left + px * 4f, dragDirection.y * left + py * 4f);
+                feet.rFootPos = goose.position + new Vector2(
+                    dragDirection.x * right - px * 4f, dragDirection.y * right - py * 4f);
+            }
+            else
+            {
+                feet.lFootPos = goose.position;
+                feet.rFootPos = goose.position;
+            }
+            goose.velocity = Vector2.zero;
+            goose.updateRig(goose.rig, goose.position, goose.direction);
+            canvas.Invalidate();
+        }
+
+        private void DragTick(object sender, EventArgs e)
+        {
+            if (!dragging)
+            {
+                dragTimer.Stop();
+                return;
+            }
+            float now = (float)dragClock.Elapsed.TotalSeconds;
+            float dt = Math.Max(0.01f, Math.Min(0.1f, now - dragTickSample));
+            dragTickSample = now;
+            UpdateDragFeet(dt);
+            if (dragSpeed <= 30f && now - dragLastMove > 0.25f) dragTimer.Stop();
+        }
+
         private void Click(object sender, MouseEventArgs e)
         {
-            if (!allowClicks || !shown || clickThrough || e.Button != MouseButtons.Left) return;
+            if (!allowClicks || !shown || clickThrough) return;
+            if (e.Button == MouseButtons.Right)
+            {
+                if (resting)
+                {
+                    resting = false;
+                    Wander();
+                }
+                else
+                {
+                    resting = true;
+                    SettleToStand();
+                }
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
             pressed = true;
             dragging = false;
             pressCursor = Cursor.Position;
@@ -289,10 +387,49 @@ namespace ClassroomGoose
             int dy = cursor.Y - pressCursor.Y;
             if (!dragging && Math.Abs(dx) < SystemInformation.DragSize.Width / 2 &&
                 Math.Abs(dy) < SystemInformation.DragSize.Height / 2) return;
-            dragging = true;
+            if (!dragging)
+            {
+                dragging = true;
+                resting = false;
+                dragPhase = 0f;
+                dragSpeed = 0f;
+                dragDirection = Vector2.zero;
+                dragClock.Restart();
+                dragLastSample = 0f;
+                dragTickSample = 0f;
+                dragLastMove = 0f;
+                dragLastCursor = cursor;
+                dragTimer.Start();
+            }
             Rectangle area = form.Bounds;
-            Relocate(new Point(Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
-                Math.Max(area.Top + 50, Math.Min(area.Bottom - 10, pressPosition.Y + dy))));
+            Point next = new Point(
+                Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
+                Math.Max(area.Top + 50, Math.Min(area.Bottom - 10, pressPosition.Y + dy)));
+            float now = (float)dragClock.Elapsed.TotalSeconds;
+            float elapsed = now - dragLastSample;
+            if (elapsed > 0.002f &&
+                (cursor.X != dragLastCursor.X || cursor.Y != dragLastCursor.Y))
+            {
+                float vx = (cursor.X - dragLastCursor.X) / elapsed;
+                float vy = (cursor.Y - dragLastCursor.Y) / elapsed;
+                float speed = (float)Math.Sqrt(vx * vx + vy * vy);
+                if (speed > 1f)
+                {
+                    dragSpeed = Math.Min(2400f, speed);
+                    dragDirection = new Vector2(-vx / speed, -vy / speed);
+                    dragLastMove = now;
+                }
+                dragLastSample = now;
+                dragLastCursor = cursor;
+            }
+            goose.position = LocalPoint(next);
+            goose.velocity = Vector2.zero;
+            if (!dragTimer.Enabled)
+            {
+                dragTickSample = now;
+                dragTimer.Start();
+            }
+            canvas.Invalidate();
         }
 
         private void Release(object sender, MouseEventArgs e)
@@ -302,7 +439,11 @@ namespace ClassroomGoose
             pressed = false;
             canvas.Capture = false;
             dragging = false;
-            if (wasDragging) return;
+            if (wasDragging)
+            {
+                SettleToStand();
+                return;
+            }
             Point beak = Beak;
             form.BeginInvoke(new MethodInvoker(delegate
             {
@@ -312,7 +453,12 @@ namespace ClassroomGoose
 
         private void CaptureChanged(object sender, EventArgs e)
         {
-            if (!canvas.Capture) { pressed = false; dragging = false; }
+            if (!canvas.Capture)
+            {
+                if (dragging) SettleToStand();
+                pressed = false;
+                dragging = false;
+            }
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
@@ -391,6 +537,9 @@ namespace ClassroomGoose
         {
             AllowClicks(true);
             CloseNotepad();
+            dragTimer.Stop();
+            dragTimer.Tick -= DragTick;
+            dragTimer.Dispose();
             blink.Dispose();
             goose.render = draw;
             goose.tick = stockTick;

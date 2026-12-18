@@ -289,6 +289,26 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.assertTrue(numeric, "停步参数应投影为数值字段")
         self.assertFalse(view.perform("goose", numeric[0]["id"], "input", "2"))
 
+    def test_missing_examples_falls_back_to_classic_without_webview(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        Store(root).update_settings({"ui_material": "glass"})
+        with patch("evetech.app.install_root", return_value=root), \
+                patch("evetech.ui.preferences.install_root", return_value=root), \
+                patch("evetech.ui.preferences.load_settings_controls",
+                      side_effect=AssertionError("缺少 examples 时不应初始化 WebView2")) as loader:
+            window = create_window(root)
+            self.addCleanup(window.close)
+            self.app.processEvents()
+            QTest.qWait(20)
+            page = window.pages["settings"][0]
+            self.assertEqual(window.settings_values.get("ui_material"), "classic")
+            self.assertEqual(page.values.get("ui_material"), "classic")
+            self.assertEqual(page.material.currentData(), "classic")
+            self.assertIsNone(page.controls_view)
+            self.assertEqual(loader.call_count, 0)
+            page.open_section("appearance")
+            self.assertTrue(page.buttons["appearance"].isChecked())
+
     def test_classic_theme_previews_follow_the_selected_palette(self):
         p = self.page
         p.material.setCurrentIndex(p.material.findData("classic"))

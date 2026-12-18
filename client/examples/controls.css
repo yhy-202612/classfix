@@ -46,6 +46,7 @@ p, code, .location { color: var(--ev-muted); font-size: 13px; overflow-wrap: any
 .range > .max-w-md { max-width: none; }
 .range > .max-w-md > div:first-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .range input[type=range], progress { width:100%; }
+.sheet > progress { height: 8px; accent-color: var(--ev-solid); }
 .plain { display: inline-flex; align-items: center; gap: 10px; }
 .plain input { height: 19px; width: 19px; }
 .sheet > .proof { align-self: stretch; }

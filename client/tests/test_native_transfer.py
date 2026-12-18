@@ -99,6 +99,37 @@ class NativeTransferHttpTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/file/" + record["id"])[0], 401)
         self.assertEqual(self.request("GET", "/api/file/..%2f..", cookie=cookie)[0], 404)
 
+    def test_tracked_download_reports_progress_and_completion(self):
+        cookie, _csrf = self.pair()
+        shared = Path(self.tmp.name) / "下载进度.bin"
+        shared.write_bytes(b"x" * 4096)
+        record = self.session.add_file(shared)
+        token = "ab" * 16
+        status, body, _headers = self.request(
+            "GET", f"/api/file/{record['id']}?track={token}", cookie=cookie,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, shared.read_bytes())
+        tracked = self.session.state_payload()["downloads"]
+        item = next(entry for entry in tracked if entry["token"] == token)
+        self.assertEqual((item["state"], item["sent"], item["size"]), ("done", 4096, 4096))
+        self.assertEqual(self.session.snapshot()["active_downloads"], [])
+
+    def test_download_progress_clamps_bytes_and_clears_active_list(self):
+        token = "cd" * 16
+        self.session.begin_download("课件.bin", 1000, token)
+        self.session.progress_download(token, 250)
+        active = self.session.snapshot()["active_downloads"]
+        self.assertEqual(len(active), 1)
+        self.assertEqual((active[0]["token"], active[0]["sent"], active[0]["size"]),
+                         (token, 250, 1000))
+        self.assertEqual(self.session.state_payload()["downloads"][0]["sent"], 250)
+        self.session.progress_download(token, 99999)
+        self.assertEqual(self.session.snapshot()["active_downloads"][0]["sent"], 1000)
+        self.session.finish_download(token, False)
+        self.assertEqual(self.session.snapshot()["active_downloads"], [])
+        self.assertEqual(self.session.state_payload()["downloads"][0]["state"], "stopped")
+
     def test_upload_rejects_bad_names_traversal_csrf_and_limits(self):
         cookie, csrf = self.pair()
         for name in ("../evil.txt", "a/b.txt", "a\\b.txt", "C:\\evil.txt", "NUL.txt",
@@ -243,6 +274,7 @@ class FakeNativeSession:
         self.uploads = False
         self.paired = False
         self.added = []
+        self.downloads = []
         self._pair_url = f"http://{bind_address}:43210/#test-token"
         FakeNativeSession.instances.append(self)
 
@@ -274,6 +306,7 @@ class FakeNativeSession:
             "outgoing": [],
             "incoming": [],
             "active_uploads": [],
+            "active_downloads": list(self.downloads),
             "paired_address": "",
             "expired": False,
         }
@@ -375,3 +408,21 @@ class TransferPageModeTest(unittest.TestCase):
         self.assertFalse(native.stopped)
         self.assertFalse(self.wechat)
 
+    def test_native_panel_shows_phone_download_progress(self):
+        self.win.navigate("transfer")
+        self.pump()
+        native = FakeNativeSession.instances[0]
+        native.downloads = [{"token": "ab" * 16, "name": "课件.zip", "size": 1000,
+                             "sent": 250, "state": "downloading"}]
+        self.page._render_native()
+        self.assertFalse(self.page.native_download_progress.isHidden())
+        self.assertEqual(self.page.native_download_progress.value(), 25)
+        self.assertIn("课件.zip", self.page.native_download_status.text())
+        self.assertIn("25%", self.page.native_download_status.text())
+        native.downloads = [{"token": "ab" * 16, "name": "课件.zip", "size": 1000,
+                             "sent": 650, "state": "downloading"}]
+        self.page._render_native()
+        self.assertEqual(self.page.native_download_progress.value(), 65)
+        native.downloads = []
+        self.page._render_native()
+        self.assertTrue(self.page.native_download_progress.isHidden())

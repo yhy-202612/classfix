@@ -1,17 +1,21 @@
 """A Windows system-output equalizer. No playback, recording or driver installation."""
 
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QGridLayout, QMessageBox, QSizePolicy, QVBoxLayout, QWidget,
+    QCheckBox, QFileDialog, QGridLayout, QMessageBox, QProgressDialog, QSizePolicy,
+    QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
 from .. import apo
+from ..calibrate import (CalibrationError, Cancelled, SAMPLE_RATE, analyze_calibration,
+                         record_calibration)
 from ..components import open_apo_installer
-from ..equalizer import PRESETS, Profile
+from ..equalizer import FREQUENCIES, PRESETS, Profile
 from .glass import GlassComboBox, GlassSwitch
 from .jobs import run_job
 from .tuner_controls import Equalizer, Fader, Response, number
@@ -44,6 +48,42 @@ def row(parent, *children):
     return layout
 
 
+class CalibrationThread(QThread):
+    """Play test tones, record the microphone and analyse away the UI."""
+
+    progress = Signal(int, int, int)
+    result = Signal(object)
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cancel_event = threading.Event()
+
+    def cancel(self):
+        self.cancel_event.set()
+
+    def run(self):
+        try:
+            samples = record_calibration(
+                progress=lambda index, total, freq: self.progress.emit(index, total, freq),
+                cancel=self.cancel_event, freqs=FREQUENCIES, sr=SAMPLE_RATE)
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
+            gains = analyze_calibration(samples, SAMPLE_RATE, FREQUENCIES)
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
+            self.result.emit(gains)
+        except Cancelled:
+            self.cancelled.emit()
+        except (CalibrationError, ValueError) as error:
+            self.failed.emit(str(error))
+        except Exception as error:  # pragma: no cover - unexpected hardware failure
+            self.failed.emit("校准失败：" + (str(error) or type(error).__name__))
+
+
 class Tuner(QWidget):
     """One set of Qt controls, also exposed by the existing glass workspace."""
 
@@ -56,6 +96,8 @@ class Tuner(QWidget):
         self.online = set()
         self.guid = None
         self.loading = False
+        self.calibration_thread = None
+        self.calibration_progress = None
         self.sync = QTimer(self, singleShot=True, interval=450)
         self.sync.timeout.connect(self._sync)
         self._layout()
@@ -88,7 +130,10 @@ class Tuner(QWidget):
         self.lock = GlassSwitch("锁定曲线")
         self.lock.toggled.connect(self._lock)
         self.flat = button("重置", lambda: self.preset("平直"), "link")
-        row(content, label("12 段均衡器", "strong", False), self.preset_box, None, self.lock, self.flat)
+        self.calibrate_button = button("一键校准", self.calibrate)
+        self.calibrate_button.setAccessibleName("一键校准")
+        row(content, label("12 段均衡器", "strong", False), self.preset_box, None, self.lock,
+            self.calibrate_button, self.flat)
         self.eq = Equalizer()
         content.addWidget(self.eq)
         content.addWidget(label("拖动圆点调整频段，双击单点归零。左右平衡仅影响双声道。", "small"))
@@ -139,7 +184,7 @@ class Tuner(QWidget):
         self.bass_on.toggled.connect(self.changed)
 
     def _lock(self, locked):
-        for w in (self.eq, self.flat, self.import_button, self.preset_box):
+        for w in (self.eq, self.flat, self.import_button, self.preset_box, self.calibrate_button):
             w.setEnabled(not locked)
 
     def profile(self):
@@ -359,6 +404,110 @@ class Tuner(QWidget):
         current = self.profile()
         if current.protect and self.saved() != current:
             self._write(current)
+
+    # ------------------------------------------------------------ 一键校准
+    def calibrate(self):
+        if self.calibration_thread is not None or self.lock.isChecked():
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("一键校准")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("把电脑音量调到平时使用的大小，环境尽量安静，麦克风对着电脑，约 40 秒。")
+        box.setInformativeText("将依次播放 12 个频点的测试音并录音，自动写入均衡器。"
+                               "取消或失败不会修改当前参数；校准后仍需点「应用到整机」才会生效。")
+        start = box.addButton("开始校准", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not start:
+            return
+        self.stop_sync()
+        self.calibration_progress = QProgressDialog(
+            "正在准备麦克风…", "取消", 0, len(FREQUENCIES), self)
+        self.calibration_progress.setWindowTitle("一键校准")
+        self.calibration_progress.setWindowModality(Qt.WindowModality.WindowModal)
+        self.calibration_progress.setMinimumDuration(0)
+        self.calibration_progress.setAutoClose(False)
+        self.calibration_progress.setAutoReset(False)
+        self.calibration_progress.setValue(0)
+        self.calibration_progress.canceled.connect(self._cancel_calibration)
+        self.calibrate_button.setEnabled(False)
+        self.apply_button.setEnabled(False)
+        thread = CalibrationThread(self)
+        self.calibration_thread = thread
+        thread.progress.connect(self._calibration_progress)
+        thread.result.connect(self._calibration_done)
+        thread.failed.connect(self._calibration_failed)
+        thread.cancelled.connect(self._calibration_cancelled)
+        thread.finished.connect(self._calibration_thread_finished)
+        self.calibration_progress.show()
+        thread.start()
+
+    def _calibration_progress(self, index, total, freq):
+        if self.calibration_progress is not None:
+            self.calibration_progress.setRange(0, total)
+            self.calibration_progress.setValue(index)
+            self.calibration_progress.setLabelText(f"正在测 第 {index}/{total} 个频点（{freq} Hz）")
+
+    def _cancel_calibration(self):
+        thread = self.calibration_thread
+        if thread is not None:
+            thread.cancel()
+            if self.calibration_progress is not None and self.calibration_progress.isVisible():
+                self.calibration_progress.setLabelText("正在取消…")
+
+    def _close_calibration_progress(self):
+        if self.calibration_progress is not None:
+            self.calibration_progress.close()
+            self.calibration_progress.deleteLater()
+            self.calibration_progress = None
+        self.calibrate_button.setEnabled(not self.lock.isChecked())
+        self._status()
+
+    def _calibration_done(self, gains):
+        self._close_calibration_progress()
+        current = self.profile()
+        try:
+            profile = Profile(tuple(gains), current.bass_on, current.bass, current.balance,
+                              current.gain, current.protect)
+        except ValueError:
+            QMessageBox.warning(self, "校准未完成", "校准结果超出均衡器允许范围，当前均衡器参数未更改。")
+            return
+        self.load(profile)
+        self._notify("校准完成（已写入均衡器，点「应用到整机」后生效）")
+
+    def _calibration_failed(self, message):
+        self._close_calibration_progress()
+        QMessageBox.warning(self, "校准未完成", message + "\n\n当前均衡器参数未更改。")
+
+    def _calibration_cancelled(self):
+        self._close_calibration_progress()
+        self._notify("已取消校准，均衡器参数未更改。")
+
+    def _calibration_thread_finished(self):
+        thread = self.calibration_thread
+        self.calibration_thread = None
+        if thread is not None:
+            thread.deleteLater()
+
+    def _notify(self, text):
+        window = self.window()
+        status_bar = getattr(window, "statusBar", None)
+        if callable(status_bar):
+            try:
+                status_bar().showMessage(text, 12000)
+            except (AttributeError, RuntimeError):
+                pass
+        self.note.setText(text)
+
+    def closeEvent(self, event):
+        thread = self.calibration_thread
+        if thread is not None:
+            thread.cancel()
+            thread.wait(3000)
+        super().closeEvent(event)
 
     def hideEvent(self, event):
         self.stop_sync()

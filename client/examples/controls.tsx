@@ -60,6 +60,7 @@ type State = {
   startup:boolean, eventLog:string, path:string, detected:string, provider:string, url:string, model:string,
   ollama:string, ollamaModel:string, models:Option[], aiStatus:string, localStatus:string, readingModels:boolean,
   auto:boolean, updateLabel:string, updateStatus:string, updateAction:string, updating:boolean,
+  updateDownloading:boolean, updateProgress:number, updateProgressMax:number,
   goose:boolean, weekends:boolean, debug:boolean, keyboard:boolean, stock:boolean, folder:string,
   motion:Record<string,Motion>, gooseStatus:string, availability:string, motionStatus:string,
   installed:boolean, canInstall:boolean, installing:boolean, progress:number, total:number,
@@ -110,8 +111,8 @@ function Panel({title,children}:{title:string,children:ReactNode}) {
   return <section className="sheet"><h2>{title}</h2>{children}</section>
 }
 
-function Notice({text}:{text:string}) {
-  return text ? <p role="status">{text}</p> : null
+function Notice({text,live=true}:{text:string,live?:boolean}) {
+  return text ? <p role={live ? 'status' : undefined}>{text}</p> : null
 }
 
 // A live colour proof, drawn from the five actual Qt palettes.
@@ -273,7 +274,10 @@ function Workspace({host}:{host:Bridge}) {
       case 'updates': return <Panel title={'EveTech  '+s.version}>
         <Notice text={s.updateLabel}/>
         <div className="line wrap">{act('check',s.updateAction,s.updating)}{act('local','从文件更新…',s.updating)}</div>
-        <Notice text={s.updateStatus}/>
+        {s.updateDownloading && <progress aria-label="软件更新下载进度"
+          max={s.updateProgressMax > 0 ? s.updateProgressMax : undefined}
+          value={s.updateProgressMax > 0 ? s.updateProgress : undefined}/>}
+        <Notice text={s.updateStatus} live={!s.updateDownloading}/>
         <Toggle label="启动时自动检查更新（每天一次）" color={accent} value={s.auto}
           change={v=>host.saveUpdates(v,ok=>toast(ok?'更新偏好已保存':'保存失败'))}/>
       </Panel>

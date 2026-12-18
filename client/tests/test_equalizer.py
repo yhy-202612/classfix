@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from evetech import apo
 from evetech.audio import AudioState, Endpoint
+from evetech.calibrate import CalibrationError
 from evetech.equalizer import FREQUENCIES, PRESETS, Profile
 from evetech.ui.device import DevicePage
 from evetech.ui.workspace import Workspace
@@ -147,7 +148,9 @@ class TunerTest(unittest.TestCase):
         self.assertEqual(t.preset_box.currentText(), "自定义")
         t.lock.click()
         self.assertFalse(f.isEnabled())
+        self.assertFalse(t.calibrate_button.isEnabled())
         t.lock.click()
+        self.assertTrue(t.calibrate_button.isEnabled())
         t.bass_on.click()
         t.protect.click()
         t.gain.setValue(32)
@@ -183,6 +186,47 @@ class TunerTest(unittest.TestCase):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             t.restore()
         self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def _run_calibration(self, **patches):
+        from PySide6.QtWidgets import QMessageBox as Box
+
+        def start(box):
+            next(b for b in box.buttons() if b.text() == "开始校准").click()
+
+        with patch.object(Box, "exec", start):
+            self.t.calibrate_button.click()
+            for _ in range(250):
+                self.app.processEvents()
+                QTest.qWait(20)
+                if self.t.calibration_thread is None:
+                    break
+
+    def test_calibration_flow_writes_bands_but_does_not_apply(self):
+        t = self.t
+        before = t.profile()
+        with patch("evetech.ui.tuner.record_calibration", return_value=b"raw") as record, \
+                patch("evetech.ui.tuner.analyze_calibration", return_value=(1.5,) * 12) as analyze, \
+                patch.object(QMessageBox, "warning") as warning:
+            self._run_calibration()
+        self.assertTrue(record.called and analyze.called)
+        self.assertEqual(t.profile().bands, (1.5,) * 12)
+        self.assertEqual(t.profile().bass_on, before.bass_on)
+        self.assertEqual(t.profile().balance, before.balance)
+        self.assertEqual(t.profile().gain, before.gain)
+        self.assertEqual(t.note.text(), "校准完成（已写入均衡器，点「应用到整机」后生效）")
+        self.assertFalse(warning.called)
+        self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def test_calibration_failure_keeps_the_current_profile(self):
+        t = self.t
+        before = t.profile()
+        with patch("evetech.ui.tuner.record_calibration", side_effect=CalibrationError("测试失败")), \
+                patch.object(QMessageBox, "warning") as warning:
+            self._run_calibration()
+        self.assertEqual(t.profile(), before)
+        self.assertTrue(warning.called)
+        self.assertIn("测试失败", warning.call_args.args[2])
+        self.assertIn("当前均衡器参数未更改", warning.call_args.args[2])
 
     def test_projected_commands_are_bounded_and_lockable(self):
         class Host:

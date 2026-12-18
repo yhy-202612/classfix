@@ -157,7 +157,8 @@ class Workspace:
         if w.objectName() == "Rule":
             return {"kind": "rule"}
         if isinstance(w, QProgressBar):
-            return {"kind": "progress", "value": w.value(), "max": w.maximum()}
+            return {"kind": "progress", "value": w.value(), "max": w.maximum(),
+                    "label": w.accessibleName()}
         if isinstance(w, Response):
             return {"kind": "response", **w.plot}
         if isinstance(w, Equalizer):

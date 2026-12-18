@@ -4,10 +4,11 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.31](https://github.com/yhy-202612/classfix/releases/tag/v1.9.31)，发布提交 `07b3446`。此处记录发布基线，后续文档提交不会改变软件版本。
+- **本工作区是没有 `.git` 的源码快照。** 未执行分支、工作区和上游提交核对；快照携带的分支与发布信息沿用既有记录，未重新核实。当前源码版本为 **1.9.31**；1.9.32 的开发改动（下载器轻量版、音频平衡器一键校准）已在此快照中，但**版本号、安装包、更新清单和部署站点都没有更新**，尚未打包发布。
+- 快照记录的仓库为 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，开发分支 `main`，跟踪 `origin/main`。最近记录的正式版为 [v1.9.31](https://github.com/yhy-202612/classfix/releases/tag/v1.9.31)，发布提交 `07b3446`。此处记录发布基线，后续文档提交不会改变软件版本。
 - 源码版本 **1.9.31**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。最近正式发布为 1.9.31。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.31 已发布完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）和 1.9.30→1.9.31 增量包（3,968,766 字节，SHA-256 `4f9c1bef1175a2bc9c414bd929f13056153d4e0c5d4e43579991ef64392b8bfd`）。本版由 Python 3.11.4 构建；旧版客户端按运行时指纹选择增量或完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.30 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.30-backup-20261218-165155`。
-- 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
+- 在带 `.git` 的完整 checkout 中接手时，先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改；本快照没有 `.git`，无法执行这些核对。
 
 ## 代码入口与职责
 
@@ -27,7 +28,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 | `evetech/repairs.py`、`ui/repair_center.py`、`storage.py` | 本机修复记录、安全恢复、同一视频批量重链与修复中心页面；记录保存在原有 SQLite 的 `repairs` 表，不写入诊断记录。 |
 | `evetech/native_transfer.py`、`ui/file_transfer.py`、`ui/qr.py`、`qrcodegen.py` | 原生局域网传输服务、手机浏览器页、二维码生成；`FileTransferPage` 同时承载默认原生模式与可切换的微信模式。 |
 | `evetech/transfer.py`、`wallpaper.py`、`wallpaper_online.py` | 微信文件传输 WebView2 会话、壁纸预览、下载进度、校验和应用。内置极光资源位于仓库根目录 `wallpapers/`。 |
-| `evetech/update.py`、`delta.py`、`tools/`、`setup/` | 更新源、补丁选择与暂存、打包校验、统一下载器。 |
+| `evetech/update.py`、`delta.py`、`tools/`、`setup/`、`goose_setup.py` | 更新源、补丁选择与暂存、打包校验、统一下载器和独立桌鹅下载器。 |
 
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
@@ -44,8 +45,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ### 界面、桌鹅及系统功能
 
-- 在线壁纸在经典和液态玻璃模式下均可从卡片直接应用。「完整壁纸」含 Rain、Fluids 和 12 段 ESO 视频。「Lively 动图」播放官网 GIF，不提供原作的实时交互。构建时须带上 `wallpapers/lively` 的本地目录和 93 张封面，网络刷新失败时仍能浏览。基于 1.9.31 源码在 Linux 离屏运行 `test_wallpaper`、`test_wallpaper_online`、`test_glass_workspace` 共 46 项通过，Wine 下同一组也通过。实测从网络获取 Rain、Fluids 和 ASCII Bloom GIF，目录含 91 个动图项目。仍需在 Windows 大屏上检查离线封面和 Lively 实际换壁纸。
-
+- 在线壁纸在经典和液态玻璃模式下均可从卡片直接应用。「完整壁纸」含 Rain、Fluids 和 12 段 ESO 视频。「Lively 动图」播放官网 GIF，不提供原作的实时交互。构建时须带上 `wallpapers/lively` 的本地目录和 93 张封面，网络刷新失败时仍能浏览。
 - 经典和液态玻璃共用 Qt 业务状态。玻璃页只向当前页面开放已登记操作，页面切换后旧控件请求应失效。修改导航或主题时检查连续跨页切换、滑块先行、阴影丢帧和下拉菜单边界。修改 `examples/` 源文件后同步生成 HTML，否则安装包仍会加载旧页面。
 - 通知从底部进入并把旧通知向上推。报错有可配置的停留时间，音量和内存提醒手动关闭。内存清理使用短时提权进程，PowerPoint 运行或进程检查失败时有保护。评估清理效果看整机可用内存和课堂流畅度。
 - 桌鹅使用原版 v0.31 和官方 Mod API。预览无需 AI 服务。保留课表、全屏入窝、拖动、唤醒、文字便签及圈屏。直接清零速度曾造成急停，改动驻足时需保留补步并检查转角抖动。截图层、任务栏缩略图不应触发入窝。1.9.26 增加自动眨眼，未修改制动参数。
@@ -56,6 +56,27 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 声音诊断会收集 WPS 演示相关进程的音频会话；内存优化遇到 PowerPoint 或 WPS 演示进程会跳过；短时媒体追踪允许 WPS 演示进程目标。WPS 原生 `.dps`/`.dpt` 暂不直接解析，需在 WPS 中另存为 `.pptx`。
 - 声音测试默认播放 `client/assets/sound-test-music.wav`（RADIO HUMMINGBIRD《true feelings》开头 10 秒，CC0，来源和许可见同目录 `sound-test-music.txt`），带淡入淡出；也可用环境变量 `EVETECH_SOUND_TEST_MUSIC` 或界面「选择音频文件…」覆盖。资产缺失时回退生成的提示音。`build-exe.ps1` 会把 `assets` 目录复制进发布包。
 - AI 服务按地址隔离配置，诊断只发送用户确认的允许字段。课件、原始日志和私人部署文件留在本机。源码、发布目录和增量包均不得混入个人配置或凭据。
+
+### 下载进度（1.9.31 已发布，仍是容易回归的点）
+
+本轮给软件更新、桌鹅、原生局域网传输、两个静态下载页和独立桌鹅下载器补了下载进度。共同约定：**有总长用确定进度，未知总长用不定进度；失败、取消、中断要看得见且可重试；已有进度 UI 不重做。** 下面各条里的路径和控件名是容易回归的点。
+
+- **软件更新（原生 + 液态玻璃）。** `ui/preferences.py` 新增 `QProgressBar` `update_progress`（可访问名「软件更新下载进度」），默认隐藏。`start_download` 开始后显示并按 `entry["size"]` 设 `0..total`；`paint_progress` 同步 value/max，保留百分比与 MB 的状态文字，总长为 0 时 `setRange(0, 0)`；`busy(False)` 在完成、失败或切换完整包前隐藏它。`download_prefix` 在刷新中保留「正在下载增量更新…」或「补丁失败原因 已改为下载完整包…」，新的非回退尝试会重置 `used_fallback`。`ui/web_controls.py` 的 `SettingsBridge` 新增 `updateDownloading`、`updateProgress`、`updateProgressMax` 并监听 `update_progress.valueChanged`，`examples/controls.tsx` 用原生 `<progress aria-label="软件更新下载进度">` 显示，`updateProgressMax <= 0` 时省略 `value`/`max` 走不定进度。改过 `controls.tsx` 必须重新生成 `controls.html`。
+- **桌鹅（Qt 页与玻璃投影）。** `GoosePage.goose_progress` 是原有控件，不动；`paint_goose_progress` 在 `download` 且有总长时 `setRange(0, total)`、`setFormat("下载中 · %p%")`，状态文字补上百分比与 MB；总长未知以及 `verify`/`install` 阶段仍为不定进度。`ui/workspace.py` 的 `progress` 节点新增 `label`（取 `QProgressBar.accessibleName()`，桌鹅为「桌宠安装进度」）；`examples/workbench.tsx` 把 `label` 用作 `aria-label`，`max <= 0` 时不写 `value`/`max`，让 `<progress>` 真正 indeterminate（玻璃端桌鹅进度由 `Workspace` 快照驱动，不走 `SettingsBridge` 的 `progress/total` 字段）。改过 `workbench.tsx` 必须重新生成 `examples/index.html`。
+- **原生局域网传输。** 手机页每个共享文件行新增 `<progress>`（`aria-label="下载进度：<文件名>"`）和状态文字。点「下载」时 `startDownload(item)` 生成 32 位十六进制随机令牌，把下载地址写成 `/api/file/<id>?track=…` 再触发浏览器下载，同时每 300ms 轮询 `/api/state` 的 `downloads` 并 `renderDownloadState`：准备中、下载中（百分比 + 已发/总量）、`下载完成 · 100%`、取消/中断、失败。活动期间该行链接禁用重复点击，结束后可重下，完成状态保留在行内；`awaiting` 阶段轮询最多等 30 秒让浏览器/服务端完成建连，避免排队或迟到的请求被 3 秒误判中断。服务端 `_send_file` 仍按 256 KB 分块流式发送，不缓存整文件，每块调 `progress_download` 把 `sent` 钳在 `[0, size]`；`begin_download` 只接受 16–64 位十六进制 track（不合法就另生成），`finish_download` 跑完记 `done`、提前断开记 `stopped`，已结束记录在 `DOWNLOAD_TRACKING_SECONDS = 30` 后清理，下载中的不清理。`state_payload()` 新增 `downloads`，`snapshot()` 新增仅含 `state == "downloading"` 的 `active_downloads`；电脑端 `ui/file_transfer.py` 新增 `native_download_progress`（可访问名「手机下载进度」）和 `native_download_status`，按活动下载聚合显示「手机正在下载…」、百分比与已发/总量，无活动下载时隐藏。`track` 只用于进度查询，不改变 `/api/file`、`/api/state` 的配对会话鉴权。
+- **静态下载页。** `site/index.html` 与 `site-eeo/index.html` 各自内置同一套 `#downloadDock` 浮层（`<progress id="downloadDockBar" aria-label="下载进度">`，含文件名、状态、已下载/总量/百分比和取消/重试按钮）。点击事件对 `download`、`data-download`、`.file` 以及 zip/exe/msi/dmg/7z/rar/patch 链接统一拦截后走 `startDownload(link)`，修饰键和中键点击保持浏览器默认。下载用 `fetch` + `response.body.getReader()` 流式读取，有 `Content-Length` 时确定进度，无则不定；读完整块后 `Blob` + `URL.createObjectURL` 保存（`new Blob` 后立即清掉分块引用，60 秒后回收 URL），成功显示「下载完成，已交给浏览器保存。」。已知超过 512 MB 的大文件不读进 JS 内存，直接回退浏览器原生下载。`AbortController` 支持取消；HTTP 非 2xx 与读取中断可点「重试」，错误浮层 12 秒后自动收起。下载在 `<dialog>` 里发起时，`__eveMoveDownloadDock()` 会把浮层移入打开的 dialog 顶层（否则原生模态层会盖住），关闭后再移回 `body`。iframe 内不接管：仍按原链接下载，并复制绝对链接、给提示；浏览器缺少 `fetch`/流式读取/`AbortController`，或读取前就抛 `TypeError` 时，`fallbackDownload` + `showBrowserFallback` 回退原生下载并提示去浏览器下载列表看进度，不画假进度。两页代码独立，改动要同步；跨域下载要读进度需目标站允许 CORS，否则会回退原生下载。
+- **独立桌鹅下载器。** `client/goose_setup.py`（`build-exe.ps1` 打包成控制台版 `EveTechGooseSetup.exe`）只在真正从 itch.io 下载时把 `console_progress` 作为 `on_progress` 传给 `install_goose`，用 `\r` 单行刷新 28 格文本条、百分比和 MB；`--archive` 导入 ZIP 不挂进度，校验/安装阶段只打印阶段文字，结束后补换行。`client/setup/Download.cs` 的 `Install` 在桌鹅阶段先 `progress(-1, "正在从 itch.io 下载并校验 Desktop Goose")`，随后回到 94；`client/setup/Setup.cs` 收到 `percent < 0` 时把 `meter.Style` 设为 `ProgressBarStyle.Marquee`，收到确定百分比时切回 `Continuous`，成功后置 100，取消/异常时恢复 `Continuous` 和 0。这一步没有字节级总长，继续用 marquee，不要改成假的 0–100 确定进度。
+- **那一轮没有重做的进度 UI。** 壁纸 `SceneDialog`、Lively 安装对话框和 `EveTechSetup` 主下载进度条是之前就有的，不要算成新增；微信文件传输的下载仍由 WebView2 自带下载 UI 显示，那一轮没有在宿主里另造进度条。
+
+### 1.9.32 开发中（本轮，未发布）
+
+- **下载器轻量版。** `client/setup/Setup.cs` 新增「轻量版（不装液态玻璃界面 / 桌鹅 / 桌面壁纸）」复选框：勾选时自动取消并禁用「同时下载 Desktop Goose」，并显示约少装 4.5 MB 的提示。`client/setup/Download.cs` 的 `Install` 新增 `lightweight` 参数：解压和 SHA-256 校验通过后删除 `examples/`、`wallpapers/`、`tools/EveTechGoose.exe`、`tools/EveTechGooseMod.dll`，不调用 `--fetch-desktop-goose`；必需项仍逐个校验。已用 .NET Framework `csc` + stub `Release.cs` 编译通过（exit 0）；**未实际运行安装器，也未验证轻量版安装后的升级路径**。
+- **缺少玻璃资源时启动兜底。** `evetech/app.py` 的 `create_window` 在加载设置后判断 `install_root()/examples` 是否存在；不存在时在内存中把 `ui_material` 视为 `classic`，不创建设置页的 WebView2，避免轻量版或手动删除 examples 后仍加载玻璃前端。测试在 `tests/test_glass_workspace.py` 的 `test_missing_examples_falls_back_to_classic_without_webview`。
+- **音频平衡器一键校准。** 新增 `evetech/calibrate.py`（纯 Python 分析 + QtMultimedia 录音）及 `ui/tuner.py` 的按钮、确认框、进度、取消流程。`analyze_calibration(samples, sr, freqs, ref_freq=1000, max_boost=9.0, max_cut=9.0)` 用 Goertzel 测 12 个 1 s 窗口，以 1 kHz 为 0 dB 参照；增益限制 ±9 dB（31/63 Hz 为 ±6 dB），四舍五入到 0.5 dB；全静音/缺少参照抛出中文 `ValueError`。录音按 12×(1.2 s 正弦 + 0.3 s 静音) 播放；默认请求 48 kHz 单声道 16 位，设备不支持时（本机默认麦克风只报告 48 kHz 立体声 Float）改用受支持的 48 kHz 格式并在内存中转换为单声道 16 位再分析。校准只写入当前 `Profile.bands`，不自动应用；取消/失败不改参数；成功提示走窗口状态栏与 `note`（不是弹窗）。**未用真实扬声器/麦克风做端到端录音，未验证 Windows 麦克风权限提示、蓝牙/独占设备的 48 kHz 支持与声学效果**。
+- **本轮验证（2026-12-18）。** 在 Python 3.12.2 / PySide6 6.8.3 / PyInstaller 6.22.3、`QT_QPA_PLATFORM=offscreen` 下运行 `tests.test_calibrate tests.test_equalizer tests.test_glass_workspace tests.test_settings_layout`：`Ran 37 tests in 280.628s / OK`；`tools/quick_check.py` 通过（4.78 s）。`client/setup/*.cs` 用 stub `Release.cs` 编译通过。未打包、未运行 PyInstaller 构建、未发布。
+- **触控键盘语音入口（③）。** 新增 `client/desktop_goose/src/SpeechBar.cs`：在 `TouchKeyboard.ControlPane` 同一 STA 线程创建无激活置顶条（`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW`，拦截 `WM_MOUSEACTIVATE`），`TouchKeyboard` 每次 tick 用 `pane.Bounds` 把它放到键盘上沿上方；键盘隐藏时隐藏并停止识别。点击优先用 `System.Speech.Recognition.SpeechRecognitionEngine` + `DictationGrammar`（优先 zh-CN）；结果用 `SendInput` 的 `KEYEVENTF_UNICODE` 送入原焦点，并恢复原焦点窗口；无可用识别器/麦克风或启动失败时回退模拟 Win+H。再次点击/隐藏/30 秒超时会停止。`build.ps1` 三处 csc 命令都加 `/r:System.Speech.dll`（从 GAC 探测）。本机 `InstalledRecognizers()` 有 1 个 zh-CN `MS-2052-80-DESK`，引擎+语法构造通过；**真实说话识别、SendInput 注入和 Win+H 回退未实际触发**。
+- **桌鹅拖动/停步/草窝（④）。** `StockGoose.cs`：拖动时不再调用 `Relocate()` 重建 `feets`，改为保留同一实例、按 30 ms 计时器把两脚朝拖动反方向交替扑腾（幅度随速度），速度≈0 时收成站姿；拖动期间主动 `Invalidate()`。原代码没有右键路径；现新增右键=站姿停住/再右键=继续（走同一个 `SettleToStand()`），并在呼出对话（`AllowClicks(false)`）前先把两脚落到站立位、`updateRig` 并刷新画面后冻结，避免步态定格。`NestArt.cs` 不再用 GDI+ 绘制，改为从嵌入资源 `nest-back.png` / `nest-front.png` 读取 Bitmap（保留 `Size=165×114`、`Seat=(83,80)` 和 `Dispose`）；素材位于 `client/desktop_goose/assets/`，由 `build.ps1` 三处 csc 加 `/resource:` 嵌入。资源名已在 exe/mod/Smoke 中核对为 `nest-back.png,nest-front.png`。
+- **③④ 验证（2026-12-18）。** 用 `client/desktop_goose/build.ps1 -DesktopGooseFolder D:\work\cf-172\goose-v031-official` 构建 x64 `EveTechGoose.exe`、`EveTechGooseMod.dll`、`Smoke.exe`，exit 0；`Smoke.exe` 输出含 `Schedule boundaries passed`、`Touch keyboard activation passed`、`Goose blink cycle passed`、`Nest resources passed`、`DeepSeek reply safety passed`、`Persistent Goose history... passed`、`Provider chat relay passed`（exit 0）。**未进行桌鹅真实窗口拖动/右键/聊天的视觉验证，未截图/录屏；触控键盘未在真机弹出验证语音条位置与识别注入。**
 
 ## 构建与测试
 
@@ -71,7 +92,16 @@ $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid()
 & $py main.py
 ```
 
-- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后 `test_native_transfer.py` 12 项通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）；本机修复中心、恢复保护与批量重链由 `test_repairs.py` 覆盖。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
+- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后曾测得 `test_native_transfer.py` 12 项通过，本轮文件增至 15 项并随下方 79 项回归通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）；本机修复中心、恢复保护与批量重链由 `test_repairs.py` 覆盖。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
+- **下载进度（本轮）回归。** 在 `client/` 下用离屏 Qt 运行以下 7 个测试模块，当前针对性结果为 `Ran 81 tests ... OK`：
+
+```powershell
+Set-Location client
+$env:QT_QPA_PLATFORM = "offscreen"
+.\.venv\Scripts\python.exe -X utf8 -m unittest tests.test_download_progress tests.test_native_transfer tests.test_desktop_goose tests.test_glass_workspace tests.test_update_wiring tests.test_wallpaper tests.test_wallpaper_online -v
+```
+
+- 上述回归中，`test_download_progress.py` 为本轮新建，覆盖软件更新原生条与玻璃 state、补丁回退提示保留与 `used_fallback` 重置、桌鹅百分比文案和 Workspace 投影、手机页进度行标记、静态两页的 dock、生成后的 controls 与独立下载器控制台进度；`test_native_transfer.py` 补充 tracked 下载完成/字节钳制/停止清理断言，`test_desktop_goose.py` 补充百分比文案与不定进度断言。另用 Chrome 无头验证了 `site/` 的下载中/完成/取消/HTTP 404 重试/弹窗内层级、EEO 页，以及原生传输手机页 8 MB 文件的下载进度、服务端状态和落盘大小一致；`client/setup/*.cs` 用 .NET Framework `csc` 配合 stub `Release.cs` 编译通过（exit 0），Python 语法检查通过。补齐测试依赖后，全量 `unittest discover` 跑出 `Ran 577 tests in 244.811s / OK (skipped=5)`（当时尚未包含最后新增的补丁回退测试）；最终代码又重跑 `test_update`、`test_download_progress`、`test_update_wiring` 共 42 项通过，其中 `test_download_progress` 7 项全过。
 - 修改玻璃前端时，在 `client/` 用 Bash 执行 `bash examples/build.sh`，需要 Node.js、npm 和网络。检查并一起提交生成的 HTML 与相关许可。桌鹅助手需要 .NET Framework 4 的 C# 编译器和 v0.31 原版 SDK。
 - 正式构建选空目标目录。构建脚本会拒绝覆盖已有的 `dist/EveTech`。Windows 组件下载需要网络或对应缓存。全新环境曾因缺少 `comtypes.gen` 导致打包版启动失败，保留脚本里的预导入和 PyInstaller 隐式导入。
 
@@ -99,8 +129,10 @@ Get-Content .\quick.json
 
 1. **Windows 真机复现 PPT 修复失败。** 上一轮 Wine 下 27 项针对性测试通过，扩大范围后 52 项中通过 51 项，`test_per_user_startup_shortcut_can_be_added_and_removed` 在缺少 PowerShell 的环境失败。先在 Windows 重跑，再分别验证无课件、编辑、修复失败、全屏、退出和重启后查日志。若仍漏报，记录 Office 版本、错误出现时间及脱敏日志，区分进程识别、取词与持久化问题。
 2. **排查学校网络更新。** `update.py` 仅在主清单失败时回退到 [备用清单](https://aiclass.openplays.cn/classfix/update.json)。交接时备用仍为 1.9.23，可能使旧版在 GitHub 不通时显示无更新。优先验证两条链路，考虑显示实际来源和失败原因，协调站点维护者同步清单。
-3. **补齐实机回归。** 原生局域网传输需在同 Wi-Fi 的 iPhone/Android 相机扫码，验证文字与中文/大文件上传下载、接收目录、重名处理、防火墙提示、退出/隐藏后端口释放和校园网客户端隔离提示；本轮仅完成离屏 Qt 与本地回环 HTTP 自动化，不代表实机验收。微信真实扫码收发和保存文件、Lively 下载应用、原生键盘与桌鹅在大屏上的行为仍需实测。对话框模拟、Wine 和离屏 Qt 测试不能替代真实 Office、微信或 Windows 桌面。
-4. **WPS 实机验收。** 在只装 WPS 的教室机验证 WPS 保存的 `.pptx` 的打开测试、放映监视尝试、声音会话、内存跳过、加载 PPT 和课件搬运包；不同 WPS 版本对 `SlideShowWindows` 等自动化接口支持不同，未真机验证前不要宣称自动放映监视可用。WPS 原生 `.dps`/`.dpt` 目前需在 WPS 中另存为 `.pptx`。
+3. **补齐实机回归。** 原生局域网传输需在同 Wi-Fi 的 iPhone/Android 相机扫码，验证文字与中文/大文件上传下载、手机页下载进度与取消及切后台行为、接收目录、重名处理、防火墙提示、退出/隐藏后端口释放和校园网客户端隔离提示；目前仅完成离屏 Qt、本地回环 HTTP 与 Chrome 无头页面自动化，不代表实机验收。微信真实扫码收发和保存文件、Lively 下载应用、原生键盘与桌鹅在大屏上的行为仍需实测。对话框模拟、Wine 和离屏 Qt 测试不能替代真实 Office、微信或 Windows 桌面。
+4. **下载进度真机验收。** 本轮只有离屏 Qt、Chrome 无头页面验证和 C# 编译检查，仍需在真机确认：真实 iPhone/Android 浏览器的 Safari/Chrome 下载大文件时的进度、取消、切后台/锁屏、Blob 保存与内存限制；真实部署站点的跨域/CORS、`Content-Length` 可见性、iframe 沙箱降级与原生 `<dialog>` 内浮层层级；真实 Windows 大屏上 WebView2 液态玻璃的软件更新和桌鹅进度条（含 `max <= 0` 不定进度、高 DPI、触屏）；统一下载器 `EveTechSetup.exe` 的桌鹅 marquee 切换、取消和重试；独立控制台下载器 `EveTechGooseSetup.exe` 在真实终端里的单行刷新；微信内置 WebView2 下载 UI。未真机验证前不要宣称这些场景已通过。
+5. **WPS 实机验收。** 在只装 WPS 的教室机验证 WPS 保存的 `.pptx` 的打开测试、放映监视尝试、声音会话、内存跳过、加载 PPT 和课件搬运包；不同 WPS 版本对 `SlideShowWindows` 等自动化接口支持不同，未真机验证前不要宣称自动放映监视可用。WPS 原生 `.dps`/`.dpt` 目前需在 WPS 中另存为 `.pptx`。
+6. **1.9.32 真机验收。** 一键校准需在有麦克风的教室机上实测 12 个频点的录制、静音/权限失败提示、取消后无残留；轻量版安装器需实测完整包下载、删除清单、缺少 `examples` 时的启动与后续升级。触控键盘语音条需在真机验证位置、点击不抢焦点、中文识别结果注入与 Win+H 回退；桌鹅需实测拖动扑腾、右键停/继续、左键呼出对话前的站姿与草窝资源显示（当前只有构建与 `Smoke.exe` 通过）。
 
 ## 后续维护
 
