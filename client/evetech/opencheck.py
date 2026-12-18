@@ -539,7 +539,23 @@ def _com_open_direct(path, expected, watcher):
         folder = Path(tempfile.mkdtemp(prefix=PROBE_PREFIX + "render-"))
         # Office can return the user's existing instance even through DispatchEx.
         # Only the Presentation opened below (a hidden, read-only copy) is ours.
-        app = win32com.client.DispatchEx("PowerPoint.Application")
+        from .preflight import presentation_progids
+
+        app = None
+        dispatch_error = None
+        for progid in presentation_progids():
+            try:
+                app = win32com.client.DispatchEx(progid)
+                break
+            except pythoncom.com_error as error:
+                dispatch_error = error
+        if app is None:
+            if dispatch_error is not None:
+                hresult, message = _com_error_parts(dispatch_error)
+                return ComResult(state="failed", seconds=time.time() - started, hresult=hresult,
+                                 message=message, expected=expected, dialog=watcher.text())
+            return ComResult(state="blocked", expected=expected, dialog=watcher.text(),
+                             message="找不到 PowerPoint 或 WPS 演示的自动化入口。")
         # WPS 也注册 PowerPoint.Application 这个入口；先问清楚应答的是谁，
         # 否则 WPS 打不开某个 PowerPoint 能打开的课件时会被报成「文件损坏」
         try:

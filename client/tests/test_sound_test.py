@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from evetech import sound_test as engine
-from evetech.sound_test import PeakMeter, TonePlayer, generate_tone
+from evetech.sound_test import MUSIC_SECONDS, PeakMeter, TonePlayer, generate_tone, music_path
 from evetech.ui.sound_test import SoundTestDialog
 
 
@@ -50,6 +50,18 @@ class ToneFileTest(unittest.TestCase):
         import winsound
         self.assertEqual(play.call_args.args[1], winsound.SND_PURGE)
 
+class BundledMusicTest(unittest.TestCase):
+    def test_bundled_test_music_is_a_short_pcm_wav(self):
+        path = music_path()
+        self.assertIsNotNone(path)
+        self.assertEqual(path.name, "sound-test-music.wav")
+        with wave.open(str(path), "rb") as stream:
+            self.assertEqual(stream.getsampwidth(), 2)
+            self.assertEqual(stream.getnchannels(), 2)
+            self.assertGreaterEqual(stream.getframerate(), 22050)
+            self.assertAlmostEqual(stream.getnframes() / stream.getframerate(), MUSIC_SECONDS, places=1)
+
+
 class SoundTestDialogTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -72,6 +84,13 @@ class SoundTestDialogTest(unittest.TestCase):
         dialog.player = player
         dialog.clock = lambda: clock[0]
         return dialog, player, clock
+
+    def test_start_without_path_uses_bundled_music(self):
+        dialog, player, _clock = self.dialog([0.5], duration=10.0)
+        self.assertTrue(dialog.music_available)
+        self.assertEqual(dialog.play_button.text(), "播放测试音乐")
+        self.assertTrue(dialog.start())
+        player.play.assert_called_once_with(music_path())
 
     def test_short_or_broken_tone_file_is_regenerated(self):
         from shiboken6 import delete

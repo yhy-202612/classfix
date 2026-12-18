@@ -44,6 +44,9 @@ Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'licenses') -Filter '*.txt' 
 $examples = Join-Path $output 'examples'
 New-Item -ItemType Directory -Path $examples | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\index.html'),(Join-Path $PSScriptRoot 'examples\controls.html'),(Join-Path $PSScriptRoot 'examples\sweep.html'),(Join-Path $PSScriptRoot 'examples\LICENSES.txt') -Destination $examples
+$assets = Join-Path $output 'assets'
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
+Copy-Item -Path (Join-Path $PSScriptRoot 'assets\*') -Destination $assets -Recurse
 $wallpapers = Join-Path $output 'wallpapers'
 New-Item -ItemType Directory -Path $wallpapers | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\wallpapers\aurora-sky') -Destination $wallpapers -Recurse

@@ -1,6 +1,7 @@
 """Software-side speaker test: play a tone and read Windows' output peak meter."""
 
 import math
+import os
 import struct
 import sys
 import tempfile
@@ -8,6 +9,8 @@ import wave
 from pathlib import Path
 
 TONE_SECONDS = 4.0
+MUSIC_SECONDS = 10.0
+MUSIC_FILENAME = "sound-test-music.wav"
 TONE_FREQUENCY = 523.25
 TONE_AMPLITUDE = 0.32
 SAMPLE_RATE = 44100
@@ -15,6 +18,20 @@ SAMPLE_RATE = 44100
 
 def tone_path():
     return Path(tempfile.gettempdir()) / "EveTech-sound-test.wav"
+
+
+def music_path():
+    """Return the bundled CC0 test music, or an explicit local override."""
+    override = os.environ.get("EVETECH_SOUND_TEST_MUSIC")
+    if override:
+        path = Path(override).expanduser()
+        if path.is_file():
+            return path
+    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
+    for candidate in (base / "assets" / MUSIC_FILENAME, base.parent / "assets" / MUSIC_FILENAME):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def generate_tone(path=None, seconds=TONE_SECONDS, frequency=TONE_FREQUENCY,

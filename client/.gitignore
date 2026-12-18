@@ -3,5 +3,7 @@ __pycache__/
 *.pyc
 build/
 dist/
+release/
+delta/
 *.spec
 tools/transfer/

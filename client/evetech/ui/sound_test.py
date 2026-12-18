@@ -5,7 +5,7 @@ from time import monotonic
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFileDialog, QProgressBar, QVBoxLayout
 
-from ..sound_test import TONE_SECONDS, PeakMeter, TonePlayer, generate_tone, tone_path
+from ..sound_test import MUSIC_SECONDS, TONE_SECONDS, PeakMeter, TonePlayer, generate_tone, music_path, tone_path
 from .widgets import button, horizontal, label
 
 AUDIO_FILTER = "音频文件 (*.wav *.mp3 *.m4a *.aac *.flac *.ogg);;所有文件 (*)"
@@ -20,7 +20,8 @@ class SoundTestDialog(QDialog):
         self.meter = None
         self.peak_reader = peak_reader
         self.clock = clock
-        self.duration = TONE_SECONDS if duration is None else duration
+        self.music_available = music_path() is not None
+        self.duration = (MUSIC_SECONDS if self.music_available else TONE_SECONDS) if duration is None else duration
         self.started_at = 0.0
         self.max_peak = 0.0
         self.running = False
@@ -33,8 +34,13 @@ class SoundTestDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
         layout.addWidget(label("声音测试", "heading"))
-        layout.addWidget(label("播放一段测试音，EveTech 会读取 Windows 报告的扬声器输出电平。"
-                               "进度条是软件层面的音量，不是麦克风录音；实际响声仍需人耳确认。", "muted"))
+        if self.music_available:
+            description = ("播放一段测试音乐的开头片段，EveTech 会读取 Windows 报告的扬声器输出电平。"
+                           "进度条是软件层面的音量，不是麦克风录音；实际响声仍需人耳确认。")
+        else:
+            description = ("播放一段测试音，EveTech 会读取 Windows 报告的扬声器输出电平。"
+                           "进度条是软件层面的音量，不是麦克风录音；实际响声仍需人耳确认。")
+        layout.addWidget(label(description, "muted"))
         self.level = QProgressBar()
         self.level.setAccessibleName("扬声器输出电平")
         self.level.setRange(0, 100)
@@ -44,7 +50,7 @@ class SoundTestDialog(QDialog):
         self.peak_label = label("峰值：尚未开始", "small")
         layout.addWidget(self.peak_label)
         row = horizontal()
-        self.play_button = button("播放测试音", self.start)
+        self.play_button = button("播放测试音乐" if self.music_available else "播放测试音", self.start)
         row.addWidget(self.play_button)
         self.file_button = button("选择音频文件…", self.choose_file, "link")
         row.addWidget(self.file_button)
@@ -54,7 +60,10 @@ class SoundTestDialog(QDialog):
         row.addStretch()
         row.addWidget(button("关闭", self.reject))
         layout.addLayout(row)
-        self.status = label("点「播放测试音」开始，约 4 秒后给出本机输出结论。", "muted")
+        if self.music_available:
+            self.status = label(f"点「播放测试音乐」开始，约 {int(MUSIC_SECONDS)} 秒后给出本机输出结论。", "muted")
+        else:
+            self.status = label(f"点「播放测试音」开始，约 {int(TONE_SECONDS)} 秒后给出本机输出结论。", "muted")
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status)
 
@@ -78,11 +87,13 @@ class SoundTestDialog(QDialog):
             self.meter = PeakMeter()
             self.peak_reader = self.meter.read
         if path is None:
-            try:
-                path = self.ensure_tone()
-            except OSError:
-                self.status.setText("无法生成测试音文件，请检查临时目录是否可写。")
-                return False
+            path = music_path()
+            if path is None:
+                try:
+                    path = self.ensure_tone()
+                except OSError:
+                    self.status.setText("无法生成测试音文件，请检查临时目录是否可写。")
+                    return False
         if not self.player.available:
             self.status.setText("当前环境无法播放音频（缺少 Qt Multimedia 或系统播放接口）。")
             return False

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import psutil
 
+from .presentation_names import PRESENTATION_HOST_PROCESSES
+
 ELEVATED_CLEANUP_ARG = "--evetech-elevated-memory-cleanup"
 
 # Operation order follows the former PCL Community Edition MemSwapService.
@@ -48,7 +50,7 @@ class _CleanupBlock(IntEnum):
 
 
 _BLOCK_MESSAGES = {
-    _CleanupBlock.POWERPOINT: "PowerPoint 正在运行，已跳过剩余操作。",
+    _CleanupBlock.POWERPOINT: "PowerPoint / WPS 演示正在运行，已跳过剩余操作。",
     _CleanupBlock.PROCESS_CHECK_FAILED: "无法确认 PowerPoint 状态，已跳过剩余操作。",
     _CleanupBlock.ELEVATION_REQUIRED: "未获得 Windows 管理员权限。",
 }
@@ -137,7 +139,7 @@ def _classroom_block():
         entry.size = ctypes.sizeof(entry)
         found = first(processes, ctypes.byref(entry))
         while found:
-            if entry.exe_name.casefold() == "powerpnt.exe":
+            if entry.exe_name.casefold() in PRESENTATION_HOST_PROCESSES:
                 return _CleanupBlock.POWERPOINT
             found = next_process(processes, ctypes.byref(entry))
         if ctypes.get_last_error() == ERROR_NO_MORE_FILES:

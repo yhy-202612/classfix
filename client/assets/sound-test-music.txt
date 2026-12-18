@@ -1,0 +1,11 @@
+声音测试音乐素材
+
+文件：sound-test-music.wav
+原曲：RADIO HUMMINGBIRD - 161 - true feelings
+作者：¶RADIO HUMMINGBIRD
+来源：https://commons.wikimedia.org/wiki/File:RADIO_HUMMINGBIRD_-_161_-_true_feelings.ogg
+原文件：https://upload.wikimedia.org/wikipedia/commons/e/e9/RADIO_HUMMINGBIRD_-_161_-_true_feelings.ogg
+许可：CC0 1.0 公有领域贡献（Creative Commons Zero）
+
+原音频约 15 秒。EveTech 截取开头 10 秒，加入 0.15 秒淡入和 0.5 秒淡出，并转为 16 位 PCM WAV，供声音测试使用。
+CC0 不要求署名；这里保留来源信息以便核对。

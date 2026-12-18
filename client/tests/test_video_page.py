@@ -36,6 +36,42 @@ class VideoRecoveryTest(unittest.TestCase):
         self.assertFalse(page.busy)
         self.assertNotIn("开始打开测试", self.buttons(page))
 
+    def test_load_ppt_button_uses_the_existing_video_library(self):
+        from unittest.mock import patch
+
+        page = video_module.VideoPage(lambda: "")
+        self.addCleanup(page.close)
+        self.assertIn("选择 PPT 并加载…", self.buttons(page))
+        self.assertIn("选择课件并打包…", self.buttons(page))
+        deck = self.root / "lesson.pptx"
+        build(deck)
+        with patch.object(video_module.QFileDialog, "getOpenFileName",
+                          return_value=(str(deck), "")), \
+                patch.object(video_module, "VideoLibraryDialog") as dialog:
+            self.buttons(page)["选择 PPT 并加载…"].click()
+            self.assertEqual(page.deck_path, deck)
+            dialog.assert_called_once()
+            self.assertEqual(dialog.call_args.args[1], deck)
+
+    def test_pack_deck_button_generates_package_in_background(self):
+        from unittest.mock import patch
+
+        page = video_module.VideoPage(lambda: "")
+        self.addCleanup(page.close)
+        deck = self.root / "lesson.pptx"
+        video = self.root / "clip.mp4"
+        video.write_bytes(b"video")
+        build(deck, target=str(video))
+        with patch.object(video_module.QFileDialog, "getOpenFileName",
+                          return_value=(str(deck), "")), \
+                patch.object(video_module.QFileDialog, "getExistingDirectory",
+                             return_value=str(self.root / "out")):
+            self.buttons(page)["选择课件并打包…"].click()
+        self.assertTrue(self.wait(lambda: page.pack_result is not None and not page.pack_busy))
+        self.assertIn("搬运包", page.pack_message)
+        self.assertTrue(page.pack_result.deck.is_file())
+        self.assertTrue(page.pack_open_button.isEnabled())
+
     def page(self, deck, case="click"):
         page = video_module.VideoPage(lambda: "")
         page.case = case

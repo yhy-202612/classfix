@@ -540,7 +540,7 @@ def create_window(directory=None, *, offline=False):
                                            run_point_analysis, point_analysis_available))
     window.add_page("goose", GoosePage(settings, save_settings, runtime_changed, open_ai_settings))
     window.add_page("wallpaper", WallpaperPage(settings, save_settings, open_startup_settings))
-    window.add_page("transfer", FileTransferPage())
+    window.add_page("transfer", FileTransferPage(settings, save_settings))
     window.add_page("modules", ModulesPage(go, window.rail_quick_modules, window.set_rail_modules, save_settings))
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")

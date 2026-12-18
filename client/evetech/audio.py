@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass, field
 
 from .model import Check, Finding, Report, sort_findings
+from .presentation_names import PRESENTATION_HOST_PROCESSES
 
 
 @dataclass
@@ -113,7 +114,7 @@ def collect_audio(state):
                     session = AudioSession(control.QueryInterface(IAudioSessionControl2))
                     session_state = session.State
                     process = session.Process
-                    if session_state == 2 or not process or process.name().casefold() != "powerpnt.exe":
+                    if session_state == 2 or not process or process.name().casefold() not in PRESENTATION_HOST_PROCESSES:
                         continue
                     simple = session.SimpleAudioVolume
                     state.sessions.append(Session(observed.id, session_state == 1, bool(simple.GetMute()),

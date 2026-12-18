@@ -13,6 +13,8 @@ EveTech 的目录式发布包使用未修改的 Python、PySide6 Essentials / Ad
 - PyInstaller 6.22.3 · [源码与许可证](https://github.com/pyinstaller/pyinstaller)
 - Liquid Glass · 设置首页和随包示例使用上游 React 组件，固定到 `81a9f3aa223391c22fc56289734bfc2e73143d9c`。© 2026 Bilal Abdullah Gürşen。上游采用 [MIT 许可证](licenses/liquid-glass-MIT.txt)，打包依赖署名见 [LICENSES.txt](examples/LICENSES.txt)。 [源代码](https://github.com/bilalgursen/liquid-glass/tree/81a9f3aa223391c22fc56289734bfc2e73143d9c)
 
+- QR Code generator library (Python) · Copyright (c) Project Nayuki · [MIT 许可证与源码](https://github.com/nayuki/QR-Code-generator) · 以 MIT 许可随客户端提供精简后的 `evetech/qrcodegen.py`，用于在本机生成文件传输二维码；不调用第三方二维码服务。
+- 声音测试音乐《true feelings》（RADIO HUMMINGBIRD，文件 `assets/sound-test-music.wav`）· [Wikimedia Commons 来源](https://commons.wikimedia.org/wiki/File:RADIO_HUMMINGBIRD_-_161_-_true_feelings.ogg) · [CC0 1.0 公有领域贡献](https://creativecommons.org/publicdomain/zero/1.0/) · 原音频截取开头 10 秒并做淡入淡出、转为 PCM WAV；来源与许可说明见 `assets/sound-test-music.txt`。
 - FFprobe / FFmpeg · [source and license](https://ffmpeg.org/legal.html) · 是否适用 LGPL 还是 GPL **以实际打包进去的 ffprobe 为准**，判断方式是运行 `tools\ffprobe.exe -L`：本机验证过的 gyan.dev essentials_build 为 `--enable-gpl --enable-version3`，即 GPLv3-or-later，对应发布包内必须附 GPLv3 全文（命名为 `tools\FFmpeg-LICENSE.txt`）。换成不带 `--enable-gpl` 的 LGPL 构建时才改附 LGPL-2.1 全文。
 
 带 `-FFprobeBundle` 构建时，脚本会把 `tools\ffprobe.exe`（及同目录的 `*.dll`）复制进发布包，并在子目录里找到 `LICENSE.txt` 时一并放成 `tools\FFmpeg-LICENSE.txt`。若该目录没有许可文本，构建会打印警告：**对外分发前必须自行补上 FFmpeg 的许可文本**（参考 https://ffmpeg.org/legal.html），否则即违反 LGPL/GPL 的署名与许可要求。

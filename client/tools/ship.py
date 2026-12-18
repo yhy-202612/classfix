@@ -222,8 +222,17 @@ def publish(args):
     parent = api("GET", f"/git/commits/{main}")
     entries = []
     for path in files:
-        text = (repo_root() / path).read_text(encoding="utf-8").replace("\r\n", "\n")
-        entries.append({"path": path, "mode": "100644", "type": "blob", "content": text})
+        data = (repo_root() / path).read_bytes()
+        try:
+            text = data.decode("utf-8").replace("\r\n", "\n")
+        except UnicodeDecodeError:
+            blob = api("POST", "/git/blobs", {
+                "content": base64.b64encode(data).decode("ascii"),
+                "encoding": "base64",
+            })
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        else:
+            entries.append({"path": path, "mode": "100644", "type": "blob", "content": text})
     tree = api("POST", "/git/trees", {"base_tree": parent["tree"]["sha"], "tree": entries})
     commit = api("POST", "/git/commits",
                  {"message": args.message or f"release: EveTech {current}", "tree": tree["sha"], "parents": [main]})

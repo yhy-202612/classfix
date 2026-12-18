@@ -206,6 +206,9 @@ class TransferPageTest(unittest.TestCase):
         self.win = create_window(Path(base), offline=True)
         self.addCleanup(self.win.close)
         self.page = self.win.pages["transfer"][0]
+        # The product default is now the native LAN mode; these tests keep
+        # covering the selectable WeChat backend explicitly.
+        self.page.set_mode("wechat", persist=False, start=False)
         self.win.show()
         self.app.processEvents()
 

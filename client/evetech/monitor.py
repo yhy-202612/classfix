@@ -18,6 +18,7 @@ from .layered import PlaybackFailure
 from .media_trace import powerpoint_target
 from .model import Check
 from .powerpoint_errors import OfficeLabels, read_powerpoint_errors
+from .presentation_names import PRESENTATION_HOST_PROCESSES, PRESENTATION_PROGIDS, WPS_PROGIDS
 from .pptx import find_ffprobe, probe_asset, read_deck
 from .ui.jobs import run_job
 
@@ -182,7 +183,7 @@ def session_powerpoint_pids():
     try:
         candidates = []
         for process in psutil.process_iter(["name"]):
-            if (process.info["name"] or "").casefold() != "powerpnt.exe":
+            if (process.info["name"] or "").casefold() not in PRESENTATION_HOST_PROCESSES:
                 continue
             other = wintypes.DWORD()
             if session_of(process.pid, ctypes.byref(other)) and other.value == own.value:
@@ -190,6 +191,47 @@ def session_powerpoint_pids():
         return tuple(sorted(candidates))
     except (OSError, psutil.Error):
         return None
+
+
+def _active_presentation_application():
+    """Connect to a running PowerPoint or WPS Presentation instance."""
+    from comtypes.client import GetActiveObject
+
+    last_error = None
+    for progid in PRESENTATION_PROGIDS:
+        try:
+            return GetActiveObject(progid, dynamic=True), progid
+        except Exception as error:
+            last_error = error
+    if last_error is not None:
+        raise last_error
+    raise OSError("未找到 PowerPoint 或 WPS 演示的自动化接口")
+
+
+def _presentation_vendor(application, progid):
+    from .preflight import com_server_path, looks_like_wps
+
+    try:
+        path = str(getattr(application, "Path", "") or "")
+    except Exception:
+        path = ""
+    try:
+        server = com_server_path(progid)
+    except Exception:
+        server = None
+    if progid in WPS_PROGIDS or looks_like_wps(path) or (not path and looks_like_wps(server)):
+        return "wps"
+    return "powerpoint" if (path or server is not None) else "unknown"
+
+
+def _active_presentation_path(application):
+    try:
+        active = str(application.ActivePresentation.FullName)
+        if Path(active).is_absolute():
+            return active
+    except Exception:
+        pass
+    return ""
 
 
 class PowerPointWatcher(QObject):
@@ -357,12 +399,18 @@ class PowerPointWatcher(QObject):
             self.status.emit("PowerPoint 打开课件遇到问题，详见诊断记录")
             return
         try:
-            from comtypes.client import GetActiveObject
-            powerpoint = GetActiveObject("PowerPoint.Application", dynamic=True)
+            powerpoint, progid = _active_presentation_application()
         except Exception as exc:
             hr = getattr(exc, "hresult", None)
             detail = f"0x{hr & 0xffffffff:08X}" if isinstance(hr, int) else type(exc).__name__
-            self.status.emit(f"PowerPoint 自动化接口未连接（{detail}）")
+            status = f"PowerPoint 自动化接口未连接（{detail}）"
+            try:
+                from .preflight import wps_running
+                if wps_running():
+                    status = "WPS 演示正在运行，但未连接到其放映自动化接口；请用人工确认画面"
+            except Exception:
+                pass
+            self.status.emit(status)
             self.show_location = 0
             self._set_slideshow(False)
             self._set_presentation("", 0)
@@ -371,17 +419,27 @@ class PowerPointWatcher(QObject):
             self._player_states.clear()
             self._player_page = None
             return
+        vendor = _presentation_vendor(powerpoint, progid)
+        label = "WPS 演示" if vendor == "wps" else "PowerPoint"
         location = 0
-        status = "正在监视 PowerPoint"
+        status = f"正在监视 {label}"
         try:
             location = self._inspect_slide_shows(powerpoint)
         except Exception:
-            status = "PowerPoint 放映状态暂不可读"
+            status = f"{label} 放映状态暂不可读"
+            if vendor == "wps":
+                self._set_slideshow(False)
+                self._set_presentation(_active_presentation_path(powerpoint), 0)
+                self._update_volume(None, 0)
+                self._volume_announced.clear()
+                self._video_announced.clear()
+                self._player_states.clear()
+                self._player_page = None
         try:
             self._queue_open_presentations(powerpoint)
         except Exception:
-            if status == "正在监视 PowerPoint":
-                status = "PowerPoint 课件列表暂不可读"
+            if status == f"正在监视 {label}":
+                status = f"{label} 课件列表暂不可读"
         self.show_location = location
         self.status.emit(status)
 
