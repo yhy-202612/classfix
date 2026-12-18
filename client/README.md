@@ -1,4 +1,4 @@
-# EveTech 1.9.31
+# EveTech 1.9.32
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。支持 Microsoft PowerPoint 与 WPS 演示；WPS 的自动化能力随版本不同，详见下方说明。
 
