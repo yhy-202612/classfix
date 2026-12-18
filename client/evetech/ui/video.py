@@ -6,11 +6,12 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar)
 
-from ..find import repair, reveal, search
+from ..find import reveal, search
 from ..flow import diagnose, questions
 from ..model import RECOVERY, SYMPTOMS
 from ..pptx import read_deck
 from ..recents import load_paths, remember_path
+from ..repairs import repair_one
 from ..transport_package import PackageError, create_transport_package
 from ..video_preview import PreviewError, prepare_player_file
 from .jobs import run_job
@@ -32,13 +33,14 @@ def shorten(text, limit=72):
 
 class VideoPage(Page):
     def __init__(self, ffprobe, audio=None, persist=None, ai=None, open_setting=None,
-                 settings=None, save_values=None):
+                 settings=None, save_values=None, store=None):
         super().__init__("PPT 视频诊断", "选一个症状，定位到具体视频，再检查播放所需条件。")
         self.ffprobe = ffprobe
         self.audio = audio
         self.persist = persist
         self.ai = ai
         self.open_setting = open_setting
+        self.store = store
         self.values = settings if settings is not None else {}
         self.save_values = save_values
         self.case = ""
@@ -557,7 +559,7 @@ class VideoPage(Page):
 
         def operation():
             try:
-                return "ok", repair(Path(deck), media, candidate.path)
+                return "ok", repair_one(self.store, Path(deck), media, candidate.path)
             except ValueError as error:
                 return "error", str(error)
 
@@ -570,16 +572,17 @@ class VideoPage(Page):
             if self.stage == 2:
                 self.render()
             return
-        backup, target = value
+        backup, target, recorded = value
         old = self.media
         self.deck = read_deck(self.deck_path)
         self.media = next((item for item in self.deck.media
                            if item.slide == getattr(old, "slide", 0) and item.location == "linked"
                            and item.availability == "present"), None)
         self.select_automatically = False
+        history = "修复记录已保存到本机修复中心。" if recorded else "本机修复记录未能保存。"
         self.finder = {"state": "done", "result": None,
                        "note": f"已把第 {getattr(old, 'slide', '?')} 页的视频指向 {target}，"
-                               f"原课件备份为 {backup.name}。现在可以点「继续」重新检测，或直接放映验证。",
+                               f"原课件备份为 {backup.name}。{history}现在可以点「继续」重新检测，或直接放映验证。",
                        "error": ""}
         if self.stage == 2:
             self.render()

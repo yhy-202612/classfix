@@ -252,41 +252,50 @@ def _backup_name(deck):
     return candidate
 
 
-def repair(deck, media, found):
-    """Back up the deck, point one external link at `found`, and verify before replacing."""
+def repair_all(deck, media_list, found):
+    """Back up the deck and repoint several external links to one video."""
     deck = Path(deck)
-    if media.location != "linked" or not media.rels_part:
+    media_list = list(media_list)
+    if not media_list:
+        raise ValueError("没有可修复的视频引用。")
+    if any(item.location != "linked" or not item.rels_part for item in media_list):
         raise ValueError("只有外部链接的视频才能改指向；嵌入或关系已损坏的引用需要用原视频重新插入。")
     lock = deck.parent / f"~${deck.name}"
     if lock.exists():
         raise ValueError("课件正在 PowerPoint 中打开。请先保存并关闭，再回来点「指回课件」。")
     target = relative_target(deck, found)
     temporary = deck.with_name(f"{deck.name}.tmp{deck.suffix or '.pptx'}")
-    with ZipFile(deck) as source, ZipFile(temporary, "w") as dest:
-        hit = False
-        for info in source.infolist():
-            data = source.read(info.filename)
-            if info.filename == media.rels_part:
-                data = _rewrite_rels(data, media.target, target)
-                hit = True
-            dest.writestr(info, data)
-    if not hit:
-        temporary.unlink(missing_ok=True)
-        raise ValueError(f"课件里没有 {media.rels_part}")
-    rebuilt = read_deck(temporary)
-    repaired = [item for item in rebuilt.media
-                if item.slide == media.slide and item.location == "linked" and item.availability == "present"]
-    if not repaired:
-        temporary.unlink(missing_ok=True)
-        raise ValueError("改写后仍然找不到目标文件，已放弃，课件未被修改。")
-    backup = _backup_name(deck)
     try:
-        shutil.copy2(deck, backup)
-        os.replace(temporary, deck)
-    except OSError as error:
+        shutil.copy2(deck, temporary)
+        rewrites = {}
+        for item in media_list:
+            rewrites.setdefault(item.rels_part, {})[item.target] = target
+        rewrite_copy_links(temporary, rewrites)
+        rebuilt = read_deck(temporary)
+        if rebuilt.check.status == "problem":
+            raise ValueError("改写后仍然无法读取课件，已放弃，课件未被修改。")
+        for item in media_list:
+            if not any(entry.slide == item.slide and entry.location == "linked"
+                       and entry.availability == "present" and entry.target == target
+                       for entry in rebuilt.media):
+                raise ValueError("改写后仍然找不到目标文件，已放弃，课件未被修改。")
+        backup = _backup_name(deck)
+        try:
+            shutil.copy2(deck, backup)
+            if lock.exists():
+                raise ValueError("课件正在 PowerPoint 中打开。请先保存并关闭，再回来点「指回课件」。")
+            os.replace(temporary, deck)
+        except OSError as error:
+            raise ValueError(f"课件可能正在 PowerPoint 中打开，无法写入（{type(error).__name__}）。") from error
+    except Exception:
         temporary.unlink(missing_ok=True)
-        raise ValueError(f"课件可能正在 PowerPoint 中打开，无法写入（{type(error).__name__}）。") from error
+        raise
     return backup, target
+
+
+def repair(deck, media, found):
+    """Back up the deck, point one external link at `found`, and verify before replacing."""
+    return repair_all(deck, [media], found)
 
 
 def reveal(path):

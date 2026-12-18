@@ -35,6 +35,7 @@ from .ui.account_page import AccountPage
 from .ui.flash import flash_screens
 from .ui.history import HistoryPage
 from .ui.modules import ModulesPage
+from .ui.repair_center import RepairCenterPage
 from .ui.overlay import MediaAlerts, MemoryPopup, VideoOffers, VolumePopup
 from .ui.popup_stack import PopupStack
 from .ui.preferences import AnalysisDialog, SettingsPage
@@ -441,7 +442,7 @@ def create_window(directory=None, *, offline=False):
     window.add_page("home", home)
     window.add_page("video", VideoPage(lambda: settings.get("ffprobe", ""), inspect_audio, persist, analyze_report,
                                          open_setting=lambda key: open_settings(window, key),
-                                         settings=settings, save_values=save_settings))
+                                         settings=settings, save_values=save_settings, store=store))
     window.add_page("audio", DevicePage("声音诊断", "检查 Windows 音频输出、系统音量与 PowerPoint 会话。",
                                          inspect_audio, (("sound", "声音设置"), ("mixer", "音量混合器")),
                                          persist, analyze_report, verification=True, sound_test=True))
@@ -451,6 +452,7 @@ def create_window(directory=None, *, offline=False):
                                                            ("实测放映接口", probe_office))))
     window.add_page("aid", AidPage(lambda case: go("video").begin(case), lambda: go("audio").start(), lambda: go("check").start()))
     window.add_page("history", HistoryPage(records))
+    window.add_page("repairs", RepairCenterPage(store))
     window.add_page("settings", preferences)
 
     def build_track_operations(deck):

@@ -57,7 +57,7 @@ class ModulesTest(unittest.TestCase):
         page = self.modules_page(window)
         opened = [item for item in page.findChildren(QPushButton) if item.text() == "打开"]
         self.assertEqual(len(opened), len(MODULES))
-        self.assertEqual(len(MODULES), 9)
+        self.assertEqual(len(MODULES), 10)
         titles = {item.text() for item in page.findChildren(type(page.status))}
         for _key, title, _description in MODULES:
             self.assertIn(title, titles)

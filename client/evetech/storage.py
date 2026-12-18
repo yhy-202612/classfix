@@ -5,6 +5,7 @@ import os
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from .model import Report
@@ -42,6 +43,13 @@ class Store:
                          id INTEGER PRIMARY KEY, kind TEXT NOT NULL,
                          initial TEXT NOT NULL, latest TEXT NOT NULL, recovery TEXT NOT NULL)""")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS repairs (
+                         id INTEGER PRIMARY KEY, created TEXT NOT NULL,
+                         deck TEXT NOT NULL, backup TEXT NOT NULL,
+                         slide INTEGER NOT NULL, old_target TEXT NOT NULL,
+                         new_target TEXT NOT NULL, source TEXT NOT NULL,
+                         backup_sha256 TEXT NOT NULL, deck_sha256 TEXT NOT NULL,
+                         restored TEXT NOT NULL DEFAULT '')""")
 
     @contextmanager
     def open(self):
@@ -79,3 +87,33 @@ class Store:
         with self.open() as db:
             db.executemany("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                            values.items())
+
+    def record_repair(self, deck, backup, slide, old_target, new_target, source,
+                      backup_sha256, deck_sha256, created=None):
+        created = created or datetime.now().isoformat(timespec="seconds")
+        with self.open() as db:
+            cursor = db.execute(
+                """INSERT INTO repairs(created,deck,backup,slide,old_target,new_target,source,
+                                       backup_sha256,deck_sha256)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (created, str(deck), str(backup), int(slide), old_target, new_target,
+                 str(source), backup_sha256, deck_sha256),
+            )
+            return cursor.lastrowid
+
+    def repairs(self, limit=150, include_restored=True):
+        columns = ("id", "created", "deck", "backup", "slide", "old_target", "new_target",
+                   "source", "backup_sha256", "deck_sha256", "restored")
+        query = "SELECT " + ",".join(columns) + " FROM repairs"
+        if not include_restored:
+            query += " WHERE restored=''"
+        query += " ORDER BY id DESC LIMIT ?"
+        with self.open() as db:
+            return [dict(zip(columns, row)) for row in db.execute(query, (int(limit),))]
+
+    def mark_repair_restored(self, repair_id, when=None):
+        when = when or datetime.now().isoformat(timespec="seconds")
+        with self.open() as db:
+            cursor = db.execute("UPDATE repairs SET restored=? WHERE id=? AND restored=''",
+                                (when, int(repair_id)))
+            return cursor.rowcount > 0

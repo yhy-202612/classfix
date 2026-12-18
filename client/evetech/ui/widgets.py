@@ -16,6 +16,7 @@ ICONS = {
     "audio": '<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m2.5-10.5a9 9 0 0 1 0 13"/>',
     "check": '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 5V3m8 2V3M8 13l3 3 5-6"/>',
     "history": '<path d="M3 12a9 9 0 1 0 3-7M3 4v6h6m3-3v5l3 2"/>',
+    "repairs": '<path d="M14.5 6.5a3.5 3.5 0 0 0-4.9 4.9L4 17l3 3 5.6-5.6a3.5 3.5 0 0 0 4.9-4.9l-2.3 2.3-2-2z"/>',
     "settings": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
     "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     "logo": '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3zM8 21h8m-4-5v5M6 10h3l2-3 2 6 2-3h3"/>',

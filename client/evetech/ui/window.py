@@ -14,6 +14,7 @@ NAV = (
     ("modules", "模块列表"),
     ("home", "设备工作台"),
     ("history", "诊断记录"),
+    ("repairs", "本机修复中心"),
     ("aid", "故障急救"),
     ("video", "PPT 视频诊断"),
     ("audio", "声音诊断"),
@@ -29,6 +30,7 @@ HEADER_ROUTES = {"settings", "modules", "home", "history"}
 MODULES = (
     ("aid", "故障急救", "按课堂症状快速进入对应检查。"),
     ("video", "PPT 视频诊断", "检查课件视频引用、编码，并可直接播放。"),
+    ("repairs", "本机修复中心", "查看已修改课件和备份，恢复原课件或批量重链接视频。"),
     ("audio", "声音诊断", "读取系统音量、输出设备与 PowerPoint 音量。"),
     ("check", "课前巡检", "检查声音、显示、网络和教学设备状态。"),
     ("ppt_track", "PPT 跟踪", "查看 PowerPoint 进程、课件和打开失败的详细日志。"),

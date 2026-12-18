@@ -6,7 +6,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.30](https://github.com/yhy-202612/classfix/releases/tag/v1.9.30)，发布提交 `8671e4a`。此处记录发布基线，后续文档提交不会改变软件版本。
 - 源码版本 **1.9.30**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
-- 1.9.30 已发布完整包（105,913,808 字节，SHA-256 `b134700c9b9ad2bd7ef5df8ea7228f9f7b96770804d2188c8fa326f0464399a6`）和 1.9.28→1.9.30 增量包（41,828,252 字节，SHA-256 `16d60b4ba3b38b76bbbdf2acf63f8636632faebcabc1815b82e8ade5cb5e86f9`）。本版由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同；旧版客户端会按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.29 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.29-backup-20261218-143327`。
+- 1.9.30 已发布完整包（105,913,808 字节，SHA-256 `b134700c9b9ad2bd7ef5df8ea7228f9f7b96770804d2188c8fa326f0464399a6`）和 1.9.28→1.9.30 增量包（41,828,252 字节，SHA-256 `16d60b4ba3b38b76bbbdf2acf63f8636632faebcabc1815b82e8ade5cb5e86f9`）。本版由 Python 3.11.4 构建，运行时指纹与 1.9.28（Python 3.12）不同；旧版客户端会按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.29 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.29-backup-20261218-143327`。当前 `main` 另含尚未发布到新版本的本机修复中心改动。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
@@ -24,6 +24,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 | `evetech/ui/window.py`、`ui/workspace.py`、`ui/web_controls.py`、`ui/weblayer.py`、`examples/` | Qt 页面与导航、面向网页的控件映射、WebView2 宿主、液态玻璃源码和生成的 HTML。 |
 | `evetech/desktop_goose.py`、`goose_install.py`、`desktop_goose/src/` | 安装校验、助手通信、原版桌鹅 Mod、课表、入窝、气泡、便签及触摸键盘。 |
 | `evetech/ai.py`、`providers.py`、`goose_api.py`、`ui/screenshot.py` | 诊断与问答、服务协议、桌鹅请求和圈屏。支持 DeepSeek、MiniMax 等兼容服务及本地 Ollama。 |
+| `evetech/repairs.py`、`ui/repair_center.py`、`storage.py` | 本机修复记录、安全恢复、同一视频批量重链与修复中心页面；记录保存在原有 SQLite 的 `repairs` 表，不写入诊断记录。 |
 | `evetech/native_transfer.py`、`ui/file_transfer.py`、`ui/qr.py`、`qrcodegen.py` | 原生局域网传输服务、手机浏览器页、二维码生成；`FileTransferPage` 同时承载默认原生模式与可切换的微信模式。 |
 | `evetech/transfer.py`、`wallpaper.py`、`wallpaper_online.py` | 微信文件传输 WebView2 会话、壁纸预览、下载进度、校验和应用。内置极光资源位于仓库根目录 `wallpapers/`。 |
 | `evetech/update.py`、`delta.py`、`tools/`、`setup/` | 更新源、补丁选择与暂存、打包校验、统一下载器。 |
@@ -39,6 +40,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 对话框原文、事件、文件检查和推测原因要分开显示。窗口消失太快、控件不公开文本或系统没写事件都可能缺证据。未取得就标明未取得，不推断页码或唯一根因。保持进程外只读监视，验证使用副本，不能关闭教师已有的课件。ETW 只在满足播放异常、进程身份和权限条件时短时启用。
 - 「PPT 视频诊断 → 课件搬运包」会复制课件、把本机可找到的外链视频收集到 `media/`，并改写**课件副本**里的相对链接；原课件不变。未找到、远程或损坏的引用会写入 `manifest.json` 和 `使用说明.txt`，不会假装已打包。首版只处理视频，不打包音频、字体和其他附件。打包结果使用新文件夹名，不覆盖已有包。
 - 「视频播放器」卡片新增「选择 PPT 并加载…」，与选择视频并列，复用现有课件视频清单；不启动 PowerPoint，也不修改课件。`find.rewrite_copy_links` 复用了相对链接写回逻辑，修复了反斜杠路径在正则替换字符串中的转义问题。
+- 「本机修复中心」使用 `evetech.sqlite3` 的新表 `repairs` 记录修复历史，不写入诊断记录或日志。每条记录保存课件、备份、原目标、新目标、替换视频、修复后课件哈希、备份哈希和恢复时间。恢复前会核对备份哈希、课件哈希和 `~$` 锁文件；课件在修复后又被编辑时会拒绝恢复，避免覆盖新内容。批量重链只匹配文件名相同的缺失外链视频，按课件独立备份并记录。
 
 ### 界面、桌鹅及系统功能
 
@@ -67,7 +69,7 @@ $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid()
 & $py main.py
 ```
 
-- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后 `test_native_transfer.py` 12 项通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
+- 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后 `test_native_transfer.py` 12 项通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）；本机修复中心、恢复保护与批量重链由 `test_repairs.py` 覆盖。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
 - 修改玻璃前端时，在 `client/` 用 Bash 执行 `bash examples/build.sh`，需要 Node.js、npm 和网络。检查并一起提交生成的 HTML 与相关许可。桌鹅助手需要 .NET Framework 4 的 C# 编译器和 v0.31 原版 SDK。
 - 正式构建选空目标目录。构建脚本会拒绝覆盖已有的 `dist/EveTech`。Windows 组件下载需要网络或对应缓存。全新环境曾因缺少 `comtypes.gen` 导致打包版启动失败，保留脚本里的预导入和 PyInstaller 隐式导入。
 
