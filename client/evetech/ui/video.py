@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar)
 
@@ -10,11 +11,12 @@ from ..flow import diagnose, questions
 from ..model import RECOVERY, SYMPTOMS
 from ..pptx import read_deck
 from ..recents import load_paths, remember_path
+from ..transport_package import PackageError, create_transport_package
 from ..video_preview import PreviewError, prepare_player_file
 from .jobs import run_job
 from .player import VIDEO_FILTER, launch_player
 from .report import display_comparison, display_report
-from .video_library import VideoLibraryDialog
+from .video_library import DECK_FILTER, VideoLibraryDialog
 from .glass import GlassComboBox
 from .widgets import button, clear, horizontal, label, panel
 from .window import Page
@@ -52,6 +54,9 @@ class VideoPage(Page):
         self.error = ""
         self.finder = None
         self.find_token = None
+        self.pack_result = None
+        self.pack_message = ""
+        self.pack_busy = False
         self.render()
 
     def inspect_open_failure(self):
@@ -186,6 +191,7 @@ class VideoPage(Page):
         content.addWidget(self.video_mode)
         actions = horizontal()
         actions.addWidget(button("选择视频并播放…", self.choose_video, "primary"))
+        actions.addWidget(button("选择 PPT 并加载…", self.choose_ppt, "secondary"))
         actions.addStretch(1)
         content.addLayout(actions)
         content.addWidget(label("最近播放的视频", "small"))
@@ -198,6 +204,25 @@ class VideoPage(Page):
         content.addWidget(self.video_status)
         row.addWidget(player_box, 1)
         self.body.addLayout(row)
+
+        pack_box, pack_content = panel()
+        pack_content.addWidget(label("课件搬运包", "heading"))
+        pack_content.addWidget(label(
+            "把课件和本机找到的外链视频复制到新文件夹，并改写课件副本中的相对链接；原课件不变。"
+            "首版只收集视频，音频、字体和其他附件不在包内。", "muted"))
+        pack_actions = horizontal()
+        self.pack_button = button("选择课件并打包…", self.choose_pack_deck, "primary")
+        self.pack_button.setEnabled(not self.pack_busy)
+        self.pack_open_button = button("打开搬运包", self.open_pack_folder, "secondary")
+        self.pack_open_button.setEnabled(self.pack_result is not None)
+        pack_actions.addWidget(self.pack_button)
+        pack_actions.addWidget(self.pack_open_button)
+        pack_actions.addStretch(1)
+        pack_content.addLayout(pack_actions)
+        self.pack_status = label(self.pack_message or "还没有生成搬运包。", "muted")
+        pack_content.addWidget(self.pack_status)
+        self.body.addWidget(pack_box)
+
         self.render_recent(self.pptx_list, self.recent("recent_pptx_paths"), "还没有查找记录。")
         self.render_recent(self.video_list, self.recent("recent_video_paths"), "还没有播放记录。")
         for index, (key, symptom) in enumerate(SYMPTOMS.items()):
@@ -224,6 +249,69 @@ class VideoPage(Page):
         file, _ = QFileDialog.getOpenFileName(self, "选择视频文件", "", VIDEO_FILTER)
         if file:
             self.play_video(Path(file))
+
+    def choose_ppt(self):
+        file, _ = QFileDialog.getOpenFileName(self, "选择 PowerPoint 课件", "", DECK_FILTER)
+        if file:
+            self.open_deck(Path(file))
+
+    def choose_pack_deck(self):
+        if self.pack_busy:
+            return
+        deck, _ = QFileDialog.getOpenFileName(self, "选择要打包的课件", "", DECK_FILTER)
+        if not deck:
+            return
+        parent = QFileDialog.getExistingDirectory(self, "选择搬运包保存位置",
+                                                  str(Path.home() / "Downloads"))
+        if not parent:
+            return
+        self.pack_busy = True
+        self.pack_message = "正在打包课件和外链视频…"
+        self.pack_button.setEnabled(False)
+        self.pack_status.setText(self.pack_message)
+
+        def work():
+            try:
+                return create_transport_package(Path(deck), Path(parent)), ""
+            except PackageError as error:
+                return None, str(error)
+            except Exception:
+                return None, "打包失败：请检查课件是否被占用，或磁盘空间是否足够。"
+
+        run_job(work, self.pack_finished,
+                lambda _name: self.pack_finished((None, "打包失败：请检查文件权限和磁盘空间。")))
+
+    def pack_finished(self, outcome):
+        result, error = outcome
+        self.pack_busy = False
+        if result is None:
+            self.pack_result = None
+            self.pack_message = error or "打包失败。"
+        else:
+            self.pack_result = result
+            count = len({item["packaged_as"] for item in result.packaged_media})
+            unresolved = len(result.unresolved)
+            if unresolved:
+                self.pack_message = (f"已生成搬运包《{result.directory.name}》：包含 {count} 个外链视频；"
+                                     f"{unresolved} 条引用未打包，请查看包内 manifest.json。")
+            else:
+                self.pack_message = f"已生成搬运包《{result.directory.name}》：包含 {count} 个外链视频。"
+        if self.stage == 0 and not self.busy:
+            self.render()
+        else:
+            try:
+                self.pack_status.setText(self.pack_message)
+                self.pack_button.setEnabled(True)
+                self.pack_open_button.setEnabled(self.pack_result is not None)
+            except RuntimeError:
+                pass
+
+    def open_pack_folder(self):
+        if self.pack_result is None:
+            self.pack_status.setText("还没有可打开的搬运包。")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pack_result.directory))):
+            self.pack_status.setText("无法打开搬运包文件夹，请手动访问保存位置。")
 
     def play_recent_video(self, item):
         path = item.data(Qt.ItemDataRole.UserRole)

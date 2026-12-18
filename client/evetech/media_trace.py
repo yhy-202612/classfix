@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import psutil
 
+from .presentation_names import PRESENTATION_HOST_PROCESSES
 from .windows_events import NS, error_hex, identifier
 
 
@@ -44,7 +45,7 @@ def powerpoint_target(pid):
         return None
     try:
         proc = psutil.Process(pid)
-        if proc.name().casefold() == "powerpnt.exe":
+        if proc.name().casefold() in PRESENTATION_HOST_PROCESSES:
             return PowerPointTarget(pid, proc.create_time())
     except (psutil.Error, OSError):
         pass

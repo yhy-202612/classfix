@@ -205,12 +205,44 @@ def _rewrite_rels(data, old_target, new_target):
         if target.group(1) != wanted:
             return tag
         hits[0] += 1
-        return re.sub(r'\bTarget="[^"]*"', 'Target="%s"' % _escape(new_target), tag, count=1)
+        return re.sub(r'\bTarget="[^"]*"',
+                      lambda _match: 'Target="%s"' % _escape(new_target), tag, count=1)
 
     updated = re.sub(r"<Relationship\b[^>]*>", replace, text)
     if not hits[0]:
         raise ValueError("关系部件里没有指向该视频的链接")
     return updated.encode(encoding, "surrogateescape")
+
+
+def rewrite_copy_links(deck, rewrites):
+    """Rewrite external video/media targets in an already-copied deck.
+
+    ``rewrites`` maps a relationship part name to ``{old_target: new_target}``.
+    The caller is responsible for copying the deck first; this helper never
+    touches the original file.
+    """
+    deck = Path(deck)
+    if not rewrites:
+        return
+    temporary = deck.with_name(f"{deck.name}.links{deck.suffix or '.pptx'}")
+    try:
+        with ZipFile(deck) as source, ZipFile(temporary, "w") as dest:
+            seen = set()
+            for info in source.infolist():
+                data = source.read(info.filename)
+                replacements = rewrites.get(info.filename)
+                if replacements:
+                    for old_target, new_target in replacements.items():
+                        data = _rewrite_rels(data, old_target, new_target)
+                        seen.add(info.filename)
+                dest.writestr(info, data)
+        for part, replacements in rewrites.items():
+            if replacements and part not in seen:
+                raise ValueError(f"课件里没有 {part}")
+        os.replace(temporary, deck)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _backup_name(deck):

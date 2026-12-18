@@ -13,6 +13,10 @@ import psutil
 from .audio import inspect_audio
 from .model import Check, Finding, Report, sort_findings
 from .pnp import present_peripherals
+from .presentation_names import (
+    OFFICE_EXECUTABLE, POWERPOINT_PROGID, PRESENTATION_PROGIDS,
+    WPS_EXECUTABLES, WPS_LAUNCHER, WPS_PROGIDS,
+)
 
 
 class Luid(ct.Structure):
@@ -218,8 +222,9 @@ def network_bits():
         return None
 
 
-OFFICE_EXECUTABLE = "powerpnt.exe"
-POWERPOINT_PROGID = "PowerPoint.Application"
+def presentation_progids():
+    """COM ProgIDs to try for a presentation host, PowerPoint-compatible first."""
+    return PRESENTATION_PROGIDS
 
 
 def _registry_open(root, path):
@@ -342,8 +347,8 @@ def probe_verdict(vendor, version, run_ok, note=""):
                           "自动放映监视同样可用。" % version)
         if vendor == "wps":
             return True, ("放映接口可用（WPS 演示 %s）：刚刚实测能正常启动放映，课件用 WPS 放映没问题。\n\n"
-                          "WPS 没有提供 PowerPoint 的放映窗口接口，EveTech 读不到当前页码与音量提示，"
-                          "放映时请用「人工确认画面」。" % version)
+                          "EveTech 会尝试通过 WPS 的自动化接口读取放映窗口；部分 WPS 版本可能不提供该接口。"
+                          "如果读不到当前页码与音量提示，请用「人工确认画面」。" % version)
         return True, "放映接口可用（%s）：刚刚实测能正常启动放映。" % (version or "未登记的程序")
     if vendor == "powerpoint":
         return False, ("放映接口不可用（Microsoft PowerPoint %s，%s）：没能启动放映，自动放映监视也不可用。"
@@ -373,16 +378,32 @@ def probe_presentation_api():
     comtypes.CoInitialize()
     application = None
     created = False
+    progid = ""
     try:
-        try:
-            application = GetActiveObject(POWERPOINT_PROGID)
-        except (OSError, comtypes.COMError):
-            application = CreateObject(POWERPOINT_PROGID)
-            created = True
+        for candidate in presentation_progids():
+            try:
+                application = GetActiveObject(candidate)
+                progid = candidate
+                break
+            except (OSError, comtypes.COMError):
+                continue
+        if application is None:
+            for candidate in presentation_progids():
+                try:
+                    application = CreateObject(candidate)
+                    progid = candidate
+                    created = True
+                    break
+                except (OSError, comtypes.COMError):
+                    continue
+        if application is None:
+            return False, ("放映接口不可用（找不到 PowerPoint 或 WPS 演示的自动化入口）。"
+                           "请安装 Microsoft PowerPoint 或 WPS 演示后重试。")
         version = str(getattr(application, "Version", "") or "未知版本")
         install = str(getattr(application, "Path", "") or "")
-        server = com_server_path()
-        if _looks_like_wps(install) or (not install and _looks_like_wps(server)):
+        server = com_server_path(progid)
+        if (progid in WPS_PROGIDS or _looks_like_wps(install)
+                or (not install and _looks_like_wps(server))):
             vendor = "wps"
         elif install or server is not None:
             vendor = "powerpoint"
@@ -470,11 +491,6 @@ def office_alternative():
                 if match.is_file():
                     return match
     return None
-
-
-WPS_PROGIDS = ("KWPP.Application", "Kwpp.Application", "WPS.Application")
-WPS_EXECUTABLES = ("wpp.exe", "kwpp.exe")      # WPS 演示本体
-WPS_LAUNCHER = ("wps.exe", "wpsoffice.exe")    # WPS 主程序 / 启动器
 
 
 def wps_path():
@@ -585,10 +601,11 @@ def wps_check():
     detail.append("路径 %s" % path)
     detail.append("当前正在运行" if running else "当前未运行")
     if hijack is not None:
-        detail.append("注意：PowerPoint 放映接口由 WPS 接管（%s），EveTech 的自动放映监视在 WPS 下不可用，"
-                      "请用「人工确认画面」代替。" % hijack.name)
+        detail.append("注意：PowerPoint 放映接口由 WPS 接管（%s）。EveTech 会尝试通过该接口监视 WPS 放映；"
+                      "不同 WPS 版本支持的接口不同，读不到页码或音量时请用「人工确认画面」。" % hijack.name)
     else:
-        detail.append("WPS 可以正常打开 .pptx；放映监视仍以 Microsoft PowerPoint 为准。")
+        detail.append("WPS 可以正常打开 .pptx；EveTech 会尝试连接 WPS 的放映自动化接口，"
+                      "读不到页码或音量时仍以 Microsoft PowerPoint 为准。")
     status = "warning" if (hijack is not None and running) else "ok"
     return Check("wps", title, status, "\n".join(detail))
 

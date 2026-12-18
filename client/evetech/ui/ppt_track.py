@@ -193,11 +193,11 @@ class PptTrackPage(Page):
         elif not self.monitoring:
             self.process.setText("后台监视已关闭，请在设置中启用")
         elif self.pids:
-            self.process.setText("PowerPoint 正在运行 · PID " + ", ".join(map(str, self.pids)))
+            self.process.setText("PowerPoint / WPS 演示正在运行 · PID " + ", ".join(map(str, self.pids)))
         elif self.pids == ():
-            self.process.setText("当前会话未检测到 PowerPoint 进程")
+            self.process.setText("当前会话未检测到 PowerPoint / WPS 演示进程")
         else:
-            self.process.setText("PowerPoint 进程状态尚未确认")
+            self.process.setText("PowerPoint / WPS 演示进程状态尚未确认")
         if not self.enabled:
             self.deck.setText("PPT 跟踪已关闭")
             self.deck_path.setText("")
