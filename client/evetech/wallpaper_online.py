@@ -1,4 +1,4 @@
-"""ESO videos, official Lively previews and two pinned Lively projects."""
+"""Verified ESO videos and Lively projects, plus non-interactive Lively GIFs."""
 from dataclasses import dataclass
 import hashlib
 import json
@@ -29,31 +29,38 @@ class Project:
     release: str = ""
     size: int = 0
     sha256: str = ""
+    revision: str = ""
+
+    @property
+    def asset(self):
+        return f"{self.key}.{self.revision}" if self.revision else self.key
 
     @property
     def cover(self):
-        return self.path(True).with_suffix(".jpg")
+        bundled = wallpaper.wallpaper_assets() / "lively" / (self.asset + ".jpg")
+        return bundled if bundled.is_file() else self.path(True).with_suffix(".jpg")
 
     @property
     def details(self):
-        return f"Lively ZIP  ·  {self.size / 1048576:.1f} MB" if self.repo else "Lively 商店版目录"
+        return f"实时项目  ·  {self.size / 1048576:.1f} MB" if self.repo else "GIF 循环壁纸  ·  无交互"
 
     def url(self, preview):
         if self.repo:
             if preview:
                 return f"https://raw.githubusercontent.com/rocksdanister/{self.repo}/preview.gif"
             return f"https://github.com/rocksdanister/{self.release}"
-        if not preview:
-            raise ValueError("Use the official Lively app")
-        return f"https://cdn.livelywallpaper.net/previews/{self.key}.gif"
+        return f"https://cdn.livelywallpaper.net/previews/{self.asset}.gif"
 
     def path(self, preview=False):
         root = data_directory() / "wallpapers" / "lively"
-        return root / "previews" / (self.key + ".gif") if preview else root / (self.key + ".zip")
+        if preview:
+            return root / "previews" / (self.asset + ".gif")
+        return root / (self.key + ".zip" if self.repo else self.asset + ".gif")
 
     def downloaded(self):
         try:
-            return bool(self.repo) and self.path().stat().st_size == self.size
+            size = self.path().stat().st_size
+            return size == self.size if self.repo else 13 < size <= GIF_LIMIT
         except OSError:
             return False
 
@@ -67,6 +74,31 @@ PROJECTS = (
             "aecabf3d46fcec1233ffc53a9f70058c2b165545587708bd5c2a3c051d785414"),
 )
 
+GIF_LIMIT = 15_000_000
+
+
+def _projects(assets):
+    # A catalog entry can name an asset, never a URL or an arbitrary file path.
+    projects = {}
+    for asset in assets:
+        if not isinstance(asset, str) or not re.fullmatch(r"[a-z0-9-]{1,60}(?:\.[a-z0-9]{1,32})?", asset):
+            continue
+        key, _, revision = asset.partition(".")
+        if key not in projects and key not in ("rain", "fluids"):
+            projects[key] = Project(key, key.replace("-", " ").title(), revision=revision)
+        if len(projects) == 240:
+            break
+    return list(projects.values())
+
+
+def bundled_projects():
+    path = wallpaper.wallpaper_assets() / "lively" / "catalog.json"
+    try:
+        assets = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return _projects(assets) if isinstance(assets, list) else []
+
 
 def official_catalog():
     with urllib.request.build_opener(_NoRedirect()).open(_request(GALLERY), timeout=12) as response:
@@ -74,20 +106,38 @@ def official_catalog():
     keys = re.findall(r'href="/wallpapers/([a-z0-9-]{1,60})/"', page)
     if not keys:
         raise ValueError("Missing catalog")
-    return [Project(k, k.replace("-", " ").title()) for k in dict.fromkeys(keys)][:240]
+    # Some CDN images and GIFs share a revision suffix absent from the page URL.
+    versions = dict(re.findall(
+        r'src="https://cdn\.livelywallpaper\.net/thumbs/([a-z0-9-]{1,60})(\.[a-z0-9]{1,32})\.jpg"', page))
+    return _projects(k + versions.get(k, "") for k in keys)
+
+
+def _valid_gif(data):
+    return (13 < len(data) <= GIF_LIMIT and data[:6] in (b"GIF87a", b"GIF89a")
+            and 0 < int.from_bytes(data[6:8], "little") <= 4096
+            and 0 < int.from_bytes(data[8:10], "little") <= 4096
+            and data[-1:] == b";")
 
 
 def artwork(project, cover, cancel, progress):
-    dest = project.cover if cover else project.path(True)
+    if cancel.is_set():
+        return None
+    # Only the per-user cache is writable, never the installed catalog.
+    dest = project.path(True)
+    if cover:
+        dest = dest.with_suffix(".jpg")
     if dest.is_file():
-        return dest
+        if cover or (dest.stat().st_size <= GIF_LIMIT and _valid_gif(dest.read_bytes())):
+            return dest
     url = project.url(True)
     if cover:
         url = url.replace("/preview.gif", "/thumbnail.jpg").replace("/previews/", "/thumbs/").replace(".gif", ".jpg")
-    cap = 2_000_000 if cover else 15_000_000
+    cap = 2_000_000 if cover else GIF_LIMIT
     dest.parent.mkdir(exist_ok=True, parents=True)
-    with urllib.request.build_opener(_NoRedirect()).open(_request(url), timeout=12) as resp:
+    with urllib.request.build_opener(_NoRedirect()).open(_request(url), timeout=5 if cover else 12) as resp:
         total = int(resp.headers.get("Content-Length", "0"))
+        if total > cap:
+            raise ValueError("Oversize artwork")
         data = bytearray()
         while not cancel.is_set():
             block = resp.read(65536)
@@ -99,11 +149,33 @@ def artwork(project, cover, cancel, progress):
             progress(len(data), total)
     if cancel.is_set():
         return None
-    if (total and total != len(data)) or not data.startswith(b"\xff\xd8" if cover else b"GIF8"):
+    if (total and total != len(data)) or not (data.startswith(b"\xff\xd8") if cover else _valid_gif(data)):
         raise ValueError("Invalid artwork")
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         part = Path(temp) / "image"
         part.write_bytes(data)
+        os.replace(part, dest)
+    return dest
+
+
+def _obtain_loop(project, preview, cancel, progress):
+    """Keep previews out of Downloads until the user explicitly saves or applies."""
+    if cancel.is_set():
+        return None
+    dest = project.path()
+    if project.downloaded() and _valid_gif(dest.read_bytes()):
+        return dest
+    cached = artwork(project, False, cancel, progress)
+    if cached is None or cancel.is_set():
+        return None
+    if preview:
+        return cached
+    # QMovie may still have the preview open on Windows. Publish a separate copy.
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        part = Path(temp) / "loop.gif"
+        part.write_bytes(cached.read_bytes())
+        if cancel.is_set():
+            return None
         os.replace(part, dest)
     return dest
 
@@ -166,8 +238,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def obtain(scene, preview, cancel, progress):
-    """Validate cached bytes too. Publish a file only after the final hash matches."""
+    """Recheck cached media. Verify pinned ZIPs and videos against the catalog."""
     if isinstance(scene, Project):
+        if not scene.repo:
+            return _obtain_loop(scene, preview, cancel, progress)
         if preview:
             return artwork(scene, False, cancel, progress)
         if scene not in PROJECTS:
@@ -217,6 +291,13 @@ def apply(scene):
     if not scene.downloaded():
         raise wallpaper.WallpaperError("壁纸文件不可用，请重新下载。")
     exe, data = wallpaper._lively_host()
+    if isinstance(scene, Project) and not scene.repo:
+        from PySide6.QtGui import QImageReader
+        reader = QImageReader(str(scene.path()), b"gif")
+        if not _valid_gif(scene.path().read_bytes()) or reader.read().isNull() or reader.read().isNull():
+            raise wallpaper.WallpaperError("动图损坏，请重新下载。")
+        wallpaper._launch(exe, "setwp", "--file", scene.path())
+        return f"已请求 Lively 循环播放「{scene.name}」动图。"
     if isinstance(scene, Project):
         if scene not in PROJECTS:
             raise wallpaper.WallpaperError("请在商店版 Lively 中设置这款壁纸。")

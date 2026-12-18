@@ -9,9 +9,16 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QImage
 
 from evetech import wallpaper, wallpaper_online as online
 from evetech.ui.wallpaper_preview import InstallDialog
+from evetech.ui.wallpaper import WallpaperPage
+
+
+# Two 1x1 frames. Tests must not need access to the Lively CDN.
+FRAME = bytes.fromhex("2c0000000001000100000202440100")
+LOOP = bytes.fromhex("47494638396101000100800000000000ffffff") + FRAME * 2 + b";"
 
 
 class OnlineTest(unittest.TestCase):
@@ -51,12 +58,107 @@ class OnlineTest(unittest.TestCase):
                 online.obtain(self.scene, False, Event(), Mock())
         self.assertEqual(list(self.scene.path().parent.iterdir()), [])
 
-    def test_official_links_are_limited_to_slug_and_store_only(self):
-        self.mock_download(b'href="/wallpapers/alpha-2/" href="/wallpapers/../" href="/wallpapers/alpha-2/"')
+    def test_official_links_keep_cdn_revision_but_never_supply_a_host_or_zip(self):
+        self.mock_download(b'href="/wallpapers/alpha-2/" href="/wallpapers/../" href="/wallpapers/alpha-2/" '
+                           b'src="https://cdn.livelywallpaper.net/thumbs/alpha-2.ab123.jpg" '
+                           b'src="https://other.example/thumbs/alpha-2.bad.jpg"')
         items = online.official_catalog()
         self.assertEqual([s.key for s in items], ["alpha-2"])
-        with self.assertRaises(ValueError):
-            online.obtain(items[0], False, Event(), Mock())
+        self.assertEqual(items[0].url(False), "https://cdn.livelywallpaper.net/previews/alpha-2.ab123.gif")
+        self.assertEqual(items[0].path().name, "alpha-2.ab123.gif")
+        self.assertEqual(online._projects(["../a", "a/b", "a.b.c", "a:1", None]), [])
+
+    def test_catalog_has_real_offline_covers(self):
+        items = online.bundled_projects()
+        self.assertTrue(items)
+        for scene in (*online.PROJECTS, *items):
+            image = QImage(str(scene.cover))
+            self.assertFalse(image.isNull(), scene.asset)
+            self.assertGreaterEqual(image.width(), 320)
+
+    def test_apply_loop_reuses_preview_and_reopens_offline(self):
+        scene = online.Project("pond", "Pond")
+        opener = self.mock_download(LOOP)
+        opener.return_value.open.return_value.headers = {"Content-Length": str(len(LOOP))}
+        poster = online.obtain(scene, True, Event(), Mock())
+        self.assertFalse(scene.downloaded())
+        saved = online.obtain(scene, False, Event(), Mock())
+        self.assertNotEqual(saved, poster)
+        self.assertTrue(scene.downloaded())
+        self.assertEqual(online.obtain(scene, True, Event(), Mock()), saved)
+        self.assertEqual(opener.call_count, 1)
+        with patch.object(wallpaper, "_lively_host", return_value=("exe", self.root)), \
+             patch.object(wallpaper, "_launch") as launch:
+            online.apply(scene)
+            launch.assert_called_once_with("exe", "setwp", "--file", saved)
+            saved.write_bytes(LOOP[:19] + FRAME + b";")
+            with self.assertRaises(wallpaper.WallpaperError):
+                online.apply(scene)
+            self.assertEqual(launch.call_count, 1)
+
+    def test_bad_or_cancelled_loop_is_not_published(self):
+        scene = online.Project("pond", "Pond")
+        for data in (b"<html>blocked</html>", LOOP[:-1], LOOP):
+            opener = self.mock_download(data)
+            opener.return_value.open.return_value.headers = {}
+            cancel = Event()
+            if data == LOOP:
+                self.assertIsNone(online.obtain(scene, False, cancel, lambda *_: cancel.set()))
+            else:
+                with self.assertRaises(ValueError):
+                    online.obtain(scene, False, cancel, Mock())
+            self.assertFalse(scene.path().exists())
+            self.assertFalse(scene.path(True).exists())
+
+    def page(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.enterContext(patch.object(wallpaper, "lively_wallpapers", return_value=[]))
+        self.enterContext(patch.object(wallpaper, "dependency_state", side_effect=lambda k: {
+            "name": k, "installed": True, "running": True}))
+        page = WallpaperPage({}, lambda _: True)
+        self.addCleanup(page.close)
+        return page
+
+    def test_offline_cards_render_before_catalog_reply_and_apply_without_preview(self):
+        page = self.page()
+        with patch("evetech.ui.wallpaper.run_job") as jobs, patch.object(page, "open_scene") as select:
+            page.show_library("online")
+            page.online_tiles[0].apply_button.click()
+            select.assert_called_once_with(online.PROJECTS[0], "apply")
+            jobs.assert_not_called()
+            page.select_source("lively")
+            page.turn(12)
+            self.assertTrue(all(not t.preview.pixmap().isNull() for t in page.online_tiles))
+            jobs.assert_called_once()
+            jobs.call_args.args[2]("TimeoutError")
+            self.assertEqual(page.offset, 12)
+            self.assertTrue(page.online_tiles)
+            card = page.online_tiles[0]
+            self.assertEqual(card.apply_button.text(), "应用动图")
+            card.apply_button.click()
+            select.assert_called_with(page.official[12], "apply")
+
+    def test_click_apply_while_preview_pending_does_not_restart_network(self):
+        page = self.page()
+        opener = self.mock_download(LOOP)
+        opener.return_value.open.return_value.headers = {}
+        item = page.official[0]
+        with patch("evetech.ui.wallpaper_preview.run_job") as jobs, \
+             patch.object(page, "run_wallpaper") as run, \
+             patch.object(online, "apply") as apply:
+            page.open_scene(item, "preview")
+            page.dialog.apply.click()
+            jobs.assert_called_once()
+            for i in range(2):
+                operation, done, _ = jobs.call_args_list[i].args
+                done(operation())
+            self.assertEqual(opener.call_count, 1)
+            run.assert_called_once()
+            run.call_args.args[0]()
+            apply.assert_called_once_with(item)
+            self.assertIn(item.name, [card["name"] for card in page.wallpaper_data])
+            self.assertEqual(page.library, "local")
+            self.app.processEvents()
 
     def test_verified_lively_zip_keeps_settings_on_reapply(self):
         f = io.BytesIO()

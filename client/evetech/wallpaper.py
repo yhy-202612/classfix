@@ -115,9 +115,13 @@ def install_wallpaper_dependency(key):
         raise WallpaperError(f"{name} 未装好（WinGet 返回 {result.returncode}）。可重试或使用官方链接。")
 
 
-def aurora_source():
+def wallpaper_assets():
     base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
-    source = base / "wallpapers" / "aurora-sky"
+    return base / "wallpapers"
+
+
+def aurora_source():
+    source = wallpaper_assets() / "aurora-sky"
     if any(not (source / name).is_file() for name in FILES):
         raise WallpaperError("极光资源不完整。请重新解压 EveTech，或在源码仓库内运行。")
     return source

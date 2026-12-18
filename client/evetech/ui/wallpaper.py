@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QL
                                QVBoxLayout, QWidget)
 
 from .. import wallpaper, wallpaper_online as online
-from .wallpaper_preview import InstallDialog, SceneDialog
+from .wallpaper_preview import InstallDialog, SceneDialog, apply_label
 from ..startup import startup_enabled
 from .glass import GlassSwitch
 from .jobs import run_job
@@ -100,7 +100,7 @@ def install_question(key):
 
 class WallpaperPage(Page):
     def __init__(self, settings, save_values, open_startup=None):
-        super().__init__("壁纸管理", "在 EveTech 中静音预览动态壁纸，下载后用 Lively 播放。")
+        super().__init__("壁纸管理", "选择壁纸后直接应用到桌面，由 Lively 播放。")
         self.values = settings
         self.save_values = save_values
         self.open_startup = open_startup
@@ -114,8 +114,9 @@ class WallpaperPage(Page):
         self.online_columns = 0
         self.online_tiles = []
         self.online_state = None
-        self.source = "lively"
-        self.official = []
+        self.source = "full"
+        self.official = online.bundled_projects()
+        self.catalog_checked = False
         self.loading = False
         self.offset = 0
         self.cover_cancel = Event()
@@ -142,8 +143,9 @@ class WallpaperPage(Page):
         self.sources = QWidget()
         switch = QHBoxLayout(self.sources)
         switch.setContentsMargins(0, 0, 0, 0)
-        switch.addWidget(button("Lively 作品", lambda: self.select_source("lively")))
+        switch.addWidget(button("完整壁纸", lambda: self.select_source("full")))
         switch.addWidget(button("ESO 星空", lambda: self.select_source("eso")))
+        switch.addWidget(button("Lively 动图", lambda: self.select_source("lively")))
         switch.addStretch()
         self.prev = button("上一页", lambda: self.turn(-6), "link")
         self.counter = label("", "small", wrap=False)
@@ -264,16 +266,23 @@ class WallpaperPage(Page):
         self.content_changed.emit()
 
     def load_official(self):
-        if self.official or self.loading or self.source != "lively":
+        if self.catalog_checked or self.loading or self.source != "lively":
             return
         self.loading = True
-        self.wallpaper_status.setText("正在获取 Lively 官网目录…")
+        if not self.official:
+            self.wallpaper_status.setText("正在获取 Lively 官网目录…")
 
         def received(items):
             self.loading = False
-            self.official = items
+            self.catalog_checked = bool(items)
+            if items:
+                self.official = items
             if self.library == "online" and self.source == "lively":
-                self.wallpaper_status.setText("官网目录暂时无法连接，点击「Lively 作品」重试。" if not items else "")
+                if not items:
+                    self.wallpaper_status.setText("正在使用本地目录，点击「Lively 动图」重试联网。"
+                                                  if self.official else "目录连接失败，点击「Lively 动图」重试。")
+                elif self.wallpaper_status.text() == "正在获取 Lively 官网目录…":
+                    self.wallpaper_status.setText("")
                 self.refresh_gallery()
 
         run_job(online.official_catalog, received, lambda _: received([]))
@@ -290,7 +299,12 @@ class WallpaperPage(Page):
         self.refresh_gallery()
 
     def refresh_gallery(self):
-        catalog = list(online.PROJECTS) + self.official if self.source == "lively" else self.scenes
+        if self.source == "full":
+            catalog = [*online.PROJECTS, *self.scenes]
+        elif self.source == "lively":
+            catalog = self.official
+        else:
+            catalog = self.scenes
         if not catalog:
             self.cover_cancel.set()
             clear(self.catalog_grid)
@@ -305,7 +319,8 @@ class WallpaperPage(Page):
         self.offset = min(self.offset, (len(catalog)-1)//6 * 6)
         self.prev.setEnabled(self.offset > 0)
         self.next.setEnabled(self.offset + 6 < len(catalog))
-        self.counter.setText(f"{'Lively' if self.source == 'lively' else 'ESO'} · {self.offset//6+1} / {(len(catalog)+5)//6}")
+        title = {"full": "完整壁纸", "lively": "Lively 动图", "eso": "ESO"}[self.source]
+        self.counter.setText(f"{title} · {self.offset//6+1} / {(len(catalog)+5)//6}")
         scenes = catalog[self.offset:self.offset+6]
         saved = [s.downloaded() for s in scenes]
         if self.online_state == (scenes, saved):
@@ -316,13 +331,11 @@ class WallpaperPage(Page):
         clear(self.catalog_grid)
         self.online_tiles = []
         for scene, local in zip(scenes, saved):
-            official = isinstance(scene, online.Project) and not scene.repo
             tile = WallpaperTile({
                 "online": True, "name": scene.name, "thumbnail": scene.cover,
-                "description": scene.details, "action": "官方项目" if official else "应用" if local else "下载并应用",
+                "description": scene.details, "action": apply_label(scene, local),
                 "preview": lambda s=scene: self.open_scene(s, "preview"),
-                "apply": (lambda s=scene: QDesktopServices.openUrl(QUrl(online.GALLERY + s.key + "/")))
-                         if official else (lambda s=scene: self.open_scene(s, "apply")),
+                "apply": lambda s=scene: self.open_scene(s, "apply"),
             })
             self.online_tiles.append(tile)
             if isinstance(scene, online.Project) and not scene.cover.exists():
@@ -340,7 +353,11 @@ class WallpaperPage(Page):
                                                         Qt.TransformationMode.SmoothTransformation))
                     self.content_changed.emit()
 
-        run_job(lambda: online.artwork(scene, True, cancel, lambda *_: None), loaded, lambda _: None)
+        def missing(_):
+            if not cancel.is_set() and tile in self.online_tiles:
+                self.wallpaper_status.setText("部分封面暂时不可用，仍可直接应用壁纸。")
+
+        run_job(lambda: online.artwork(scene, True, cancel, lambda *_: None), loaded, missing)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -398,7 +415,7 @@ class WallpaperPage(Page):
         cards = [{"name": "极光天幕 2.3", "description": "EveTech 内置 · 由 Lively 播放",
                   "thumbnail": wallpaper.aurora_source() / "thumbnail.jpg",
                   "apply": lambda: self.run_wallpaper(wallpaper.apply_aurora)}]
-        for scene in (*online.PROJECTS, *self.scenes):
+        for scene in (*online.PROJECTS, *self.scenes, *self.official):
             if scene.downloaded():
                 cards.append({"name": scene.name, "description": scene.details, "thumbnail": scene.cover,
                               "preview": lambda s=scene: self.open_scene(s, "preview"),

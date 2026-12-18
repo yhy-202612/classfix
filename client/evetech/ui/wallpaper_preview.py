@@ -2,12 +2,18 @@
 from threading import Event
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QMovie, QPixmap
+from PySide6.QtGui import QMovie, QPixmap
 from PySide6.QtWidgets import QDialog, QProgressBar, QStackedWidget, QVBoxLayout, QSizePolicy
 
 from .. import wallpaper_online as online
 from .jobs import run_job
 from .widgets import button, horizontal, label
+
+
+def apply_label(scene, downloaded):
+    if isinstance(scene, online.Project) and not scene.repo:
+        return "应用动图"
+    return "应用" if downloaded else "下载并应用"
 
 
 class InstallDialog(QDialog):
@@ -67,7 +73,8 @@ class SceneDialog(QDialog):
         self.scene = scene
         self.movie = None
         self.project = isinstance(scene, online.Project)
-        self.store_only = self.project and not scene.repo
+        self.loop = self.project and not scene.repo
+        self.pending_action = None
         self.page = page
         self.player = self.task = None
         self.progress.connect(self._progress)
@@ -84,7 +91,10 @@ class SceneDialog(QDialog):
         self.poster = label("")
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.poster.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        self.poster.setPixmap(QPixmap(str(scene.cover)))
+        cover = QPixmap(str(scene.cover))
+        if not cover.isNull():
+            self.poster.setPixmap(cover.scaled(720, 405, Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation))
         self.stage.addWidget(self.poster)
         box.addWidget(self.stage, 1)
         self.status = label("", "muted")
@@ -99,9 +109,7 @@ class SceneDialog(QDialog):
         self.play = button("暂停", self.toggle)
         self.close_button = button("取消", self.reject)
         self.save = button("仅下载", lambda: self.fetch("save"))
-        self.apply = button("打开官方项目" if self.store_only else "应用" if scene.downloaded() else "下载并应用",
-                            lambda: QDesktopServices.openUrl(QUrl(online.GALLERY + scene.key + "/"))
-                            if self.store_only else self.fetch("apply"), "primary")
+        self.apply = button(apply_label(scene, scene.downloaded()), lambda: self.fetch("apply"), "primary")
         row.addWidget(self.play)
         row.addStretch()
         for control in (self.close_button, self.save, self.apply):
@@ -129,12 +137,22 @@ class SceneDialog(QDialog):
             self.status.setText(self.operation + "   " + amount)
 
     def fetch(self, action):
+        # The preview and the loop use identical bytes. Finish the running transfer
+        # instead of starting a second download when Apply is pressed mid-preview.
+        if self.loop and self.task is not None and self.apply.isVisible() and action != "preview":
+            self.pending_action = action
+            self.apply.hide()
+            self.save.hide()
+            self.operation = "下载动图"
+            self.status.setText("下载完成后自动应用动图…" if action == "apply" else "正在保存动图…")
+            return
         self._stop()
+        self.pending_action = None
         self.task = task = Event()
         preview = action == "preview"
         self.stage.setCurrentWidget(self.poster)
         self.play.hide()
-        self.save.setVisible(preview and not self.scene.downloaded() and not self.store_only)
+        self.save.setVisible(preview and not self.scene.downloaded())
         self.apply.setVisible(preview)
         self.bar.setValue(0)
         self.bar.show()
@@ -147,6 +165,9 @@ class SceneDialog(QDialog):
             if task.is_set() or task is not self.task or path is None:
                 return
             self.task = None
+            if self.pending_action:
+                self.fetch(self.pending_action)
+                return
             self.bar.hide()
             self.close_button.setText("关闭")
             if preview:
@@ -170,7 +191,7 @@ class SceneDialog(QDialog):
             self.close_button.setText("关闭")
             self.play.setText("重试")
             self.play.show()
-            self.play.setProperty("retry", action)
+            self.play.setProperty("retry", self.pending_action or action)
 
         run_job(lambda: online.obtain(self.scene, preview, task, lambda n, total: self.progress.emit(task, n, total)),
                 completed, failed)
@@ -190,8 +211,8 @@ class SceneDialog(QDialog):
             self.movie.setScaledSize(self.movie.currentImage().size().scaled(
                 self.stage.size(), Qt.AspectRatioMode.KeepAspectRatio))
             self.movie.start()
-            self.status.setText("官网动图预览 · 请在微软商店版 Lively 中选择同名壁纸。"
-                                if self.store_only else "项目自带动图预览 · 应用后由 Lively 实时渲染。")
+            self.status.setText("官网 GIF · 应用后由 Lively 循环播放，分辨率与动图相同，不含交互。"
+                                if self.loop else "项目自带动图预览 · 应用后由 Lively 实时渲染。")
             return
         from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
 

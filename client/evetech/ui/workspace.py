@@ -6,7 +6,7 @@ requested by the web client.
 """
 
 from itertools import count
-from weakref import WeakSet
+from weakref import WeakKeyDictionary, WeakSet
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout,
@@ -25,6 +25,7 @@ class Workspace:
         self.changed = changed
         self.serial = count(1)
         self.bound = WeakSet()
+        self.wallpaper_images = WeakKeyDictionary()
         self.targets = {}
         self.active = None
         self.crossing = {}
@@ -129,6 +130,10 @@ class Workspace:
             if w.objectName() == "WallpaperPreview":
                 pixmap = w.pixmap()
                 if pixmap is not None and not pixmap.isNull():
+                    # A status change should not recompress every visible thumbnail.
+                    cached = self.wallpaper_images.get(w)
+                    if cached and cached[0] == pixmap.cacheKey():
+                        return cached[1]
                     image = pixmap.toImage().scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                                      Qt.TransformationMode.SmoothTransformation)
                     buffer = QBuffer()
@@ -136,8 +141,10 @@ class Workspace:
                     image.save(buffer, "JPEG", 76)
                     import base64
                     encoded = base64.b64encode(bytes(buffer.data())).decode("ascii")
-                    return {"kind": "image", "data": encoded, "mime": "image/jpeg",
-                            "width": image.width(), "height": image.height()}
+                    result = {"kind": "image", "data": encoded, "mime": "image/jpeg",
+                              "width": image.width(), "height": image.height()}
+                    self.wallpaper_images[w] = (pixmap.cacheKey(), result)
+                    return result
                 return {"kind": "image", "data": "", "width": 0, "height": 0}
             if not preview and isinstance(w, StatusLabel) and w not in self.bound:
                 w.textChanged.connect(self.changed)
