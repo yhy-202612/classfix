@@ -196,8 +196,8 @@ namespace ClassroomGoose
             goose.velocity = Vector2.zero;
             // Clear a step that was in progress before moving between monitors or starting a preview.
             goose.rig.feets = new ProceduralFeets();
-            goose.rig.feets.lFootPos = goose.position;
-            goose.rig.feets.rFootPos = goose.position;
+            wanderPause.Interrupt();
+            WanderStop.Stand(goose.rig.feets, goose.position, goose.direction);
             goose.updateRig(goose.rig, goose.position, goose.direction);
         }
 
@@ -300,8 +300,8 @@ namespace ClassroomGoose
             dragDirection = Vector2.zero;
             goose.velocity = Vector2.zero;
             goose.targetPos = goose.position;
-            goose.rig.feets.lFootPos = goose.position;
-            goose.rig.feets.rFootPos = goose.position;
+            wanderPause.Interrupt();
+            WanderStop.Stand(goose.rig.feets, goose.position, goose.direction);
             goose.updateRig(goose.rig, goose.position, goose.direction);
             if (shown)
             {
@@ -332,8 +332,7 @@ namespace ClassroomGoose
             }
             else
             {
-                feet.lFootPos = goose.position;
-                feet.rFootPos = goose.position;
+                WanderStop.Stand(feet, goose.position, goose.direction);
             }
             goose.velocity = Vector2.zero;
             goose.updateRig(goose.rig, goose.position, goose.direction);
@@ -583,6 +582,7 @@ namespace ClassroomGoose
         private float brakingTime;
         private float activeFalloff;
         private bool settlingFeet;
+        private readonly WanderStop stop = new WanderStop();
         private bool stockStop;
         private float maxBrakingTime = 1.5f;
         private float falloff = 1.45f;
@@ -608,6 +608,13 @@ namespace ClassroomGoose
             return stockStop ? "Mod 已连接 · 原版停步 · 驻足 1–2 秒" :
                 String.Format("Mod 已连接 · EveTech 停步 · 全速减速 {0:0.##} 秒 · 驻足 {1:0.##}–{2:0.##} 秒",
                               maxBrakingTime, restMin, restMax);
+        }
+
+        internal void Interrupt()
+        {
+            brakingTime = 0f;
+            settlingFeet = false;
+            stop.Reset();
         }
 
         internal void Tick(GooseEntity entity, GooseEntity.TickFunction stockTick)
@@ -636,6 +643,7 @@ namespace ClassroomGoose
                 float speedRatio = Math.Min(1f, speed / Math.Max(1f, entity.currentSpeed));
                 brakingTime = speed > 0f ? maxBrakingTime * (2f + speedRatio) / 3f : 0f;
                 activeFalloff = falloff;
+                stop.Reset();
                 settlingFeet = true;
                 float duration = (float)pauseDuration.GetValue(data);
                 if (duration >= 1f && duration <= 2f)
@@ -645,11 +653,10 @@ namespace ClassroomGoose
 
             if (brakingTime > 0f)
             {
-                float remaining = 1f - Math.Max(0f, Time.time - start) / brakingTime;
-                if (remaining > 0f)
+                float elapsed = (Time.time - start) / brakingTime;
+                if (elapsed < 1f)
                 {
-                    // A long tail gives the stock foot solver room to finish the last step.
-                    entity.velocity = arrivalVelocity * (float)Math.Pow(remaining, activeFalloff);
+                    entity.velocity = arrivalVelocity * WanderStop.SpeedRatio(elapsed, activeFalloff);
                     KeepWanderUntil(data, Time.time);
                     BrakeWithStockSteps(entity, stockTick, data, start);
                     return;
@@ -671,8 +678,7 @@ namespace ClassroomGoose
             stockTick(entity);
             if (settlingFeet)
             {
-                ProceduralFeets feet = entity.rig.feets;
-                settlingFeet = feet.lFootMoveTimeStart > 0f || feet.rFootMoveTimeStart > 0f;
+                settlingFeet = !stop.Finish(entity.rig.feets, entity.position, entity.direction, Time.time);
             }
         }
 

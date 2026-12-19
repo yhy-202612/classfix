@@ -5,7 +5,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 ## 当前基线
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.32**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。最近正式发布为 1.9.32。根 README 和构建示例里的版本号可能滞后。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前是基于 `06af9b0` 的 1.9.33 构建，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
@@ -41,6 +41,13 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 「PPT 视频诊断 → 课件搬运包」会复制课件、把本机可找到的外链视频收集到 `media/`，并改写**课件副本**里的相对链接；原课件不变。未找到、远程或损坏的引用会写入 `manifest.json` 和 `使用说明.txt`，不会假装已打包。首版只处理视频，不打包音频、字体和其他附件。打包结果使用新文件夹名，不覆盖已有包。
 - 「视频播放器」卡片新增「选择 PPT 并加载…」，与选择视频并列，复用现有课件视频清单；不启动 PowerPoint，也不修改课件。`find.rewrite_copy_links` 复用了相对链接写回逻辑，修复了反斜杠路径在正则替换字符串中的转义问题。
 - 「本机修复中心」使用 `evetech.sqlite3` 的新表 `repairs` 记录修复历史，不写入诊断记录或日志。每条记录保存课件、备份、原目标、新目标、替换视频、修复后课件哈希、备份哈希和恢复时间。恢复前会核对备份哈希、课件哈希和 `~$` 锁文件；课件在修复后又被编辑时会拒绝恢复，避免覆盖新内容。批量重链只匹配文件名相同的缺失外链视频，按课件独立备份并记录。
+
+### 1.9.33 音效、驻足和打包
+
+- 声音诊断的总开关经 `ui/tuner.py` 和 `apo.Config.set_enabled` 一次写入全部 EveTech 设备段。停用时用注释保存已应用的参数，保留原始 APO 文件内容与备份。重启后按文件恢复，不根据勾选框推断驱动生效。写入冲突时拒绝覆盖。旧版配置须能逐字节复原，外放用 EQ/2 格式。
+- `equalizer.py` 在 48 kHz 预估六段参数滤波，外放模式按合成曲线峰值预留余量。经典和玻璃共用 Qt 控件。使用 Wine 和 Equalizer APO 1.4.2 Benchmark 处理双声道脉冲，外放推荐的 10 个频点与预估相差小于 0.05 dB。总开关关、开后与原始、处理过的 PCM 分别一致。没有实测物理扬声器，仍需在 Realtek 外放和蓝牙耳机间切换验证，特别注意关闭衰减时的响度差。
+- 桌鹅在 EveTech 停步模式下由 `StockWanderPause` 调用 `WanderStop.cs`。原版步态求解会允许脚留在目标附近，等脚步计时归零仍会前后错开。保留来速 20% 的短暂缓行，再减至零，等原版落脚，按 v0.31 的左脚锚点和右脚侧距依次收齐，每只脚约 105 ms。原版停步选项保持不变。独立编译 `WanderStopTest.cs` 与 `WanderStop.cs`，引用原版 SDK，84 组数值检查通过。另以原版脚步求解器和新版 Mod 驱动 96 组停步，均归位。仍需实机观察连续游走、拖动、聊天、入窝与低帧率下的衔接。
+- 构建使用 Windows Python 3.12.2、PySide6 6.8.3 和 PyInstaller 6.22.3。以 1.9.32 正式包补齐运行库与未改动的配套资源，重新编译客户端、x64 桌鹅助手和通用 Mod。Wine 运行 70 项相关测试，69 项通过，跳过 1 项真实音量写入。启动、设置页、传输 SDK 和巡检报告生成通过。增量应用到 1.9.32 完整包后与新版逐文件比对。
 
 ### 界面、桌鹅及系统功能
 
@@ -115,7 +122,7 @@ Get-Content .\quick.json
 
 ## 发布和更新
 
-1. 在 `client/` 更新 `evetech/__init__.py`、对应的 `release-notes-<版本>.md` 和本交接。核实待发布提交、版本和构建内容一致。用干净的发布目录，避免从用户实际运行目录打包。
+1. 每版同步更新根目录 `README.md`、`client/README.md`、`client/evetech/__init__.py`、`client/release-notes-<版本>.md` 和本交接。`write_package_meta.py` 自动将本版发布说明作为 `README.md` 放入完整包和增量包。核实待发布提交、版本和构建内容一致。用干净的发布目录，避免从用户实际运行目录打包。
 2. 运行 `tools/release.py`，指定 `--source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v<版本>/ --notes release-notes-<版本>.md`。必须把占位符替换成实际版本。默认地址仍指向旧站。此步骤会重写包元数据，先生成完整 ZIP 和清单，再做增量。
 3. 每个支持的旧版都解压官方完整包。用同一解释器运行 `tools/make_delta.py --old <旧版EveTech目录> --new dist/EveTech --out delta --update-json release/update.json --patch-url <最终补丁URL>`。将输出 ZIP 按 URL 文件名复制到 `release/`，用 `tools/verify_delta.py --old <旧版EveTech目录> --new dist/EveTech --patch <补丁路径>` 比对还原结果。
 4. 将 `dist/sources/EqualizerAPO-src-1.4.2.zip` 复制到 `release/`，运行 `& $py tools/build_setup.py release` 生成统一下载器 `EveTechSetup.exe`。构建脚本另外生成的 `EveTechGooseSetup.exe` 只用于桌鹅。下载器绑定完整包，重新打包后须重新生成下载器。核对 `sha256.txt`、清单、所有资产的大小和摘要。

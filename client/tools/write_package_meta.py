@@ -48,6 +48,11 @@ def write_meta(directory, notes="", *, preserve_runtime=False):
         "notes": notes,
     }
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Keep the offline guide in both the full build and the generated delta.
+    guide = ROOT / f"release-notes-{VERSION}.md"
+    if not guide.is_file():
+        guide = ROOT / "README.md"
+    (directory / "README.md").write_bytes(guide.read_bytes())
     return target
 
 

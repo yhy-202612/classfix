@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from dataclasses import asdict, dataclass
+from functools import cached_property
 import json
 import math
 import re
@@ -18,6 +19,32 @@ PRESETS = {
 }
 GUID = re.compile(r"\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}", re.I)
 FORMAT = "EveTech.EQ/1"
+SPEAKER_FORMAT = "EveTech.EQ/2"
+SPEAKER_FIELDS = ("speaker", "warmth", "presence")
+PLOT_HZ = tuple(20 * 10**(i/80) for i in range(241))
+
+
+@dataclass(frozen=True)
+class Filter:
+    """One APO parametric stage. Prediction uses the same Fc, Q and dB."""
+    kind: str
+    hz: int
+    q: float
+    gain: float = 0.
+
+    def command(self):
+        gain = "" if self.kind == "HPQ" else f" Gain {self.gain:.1f} dB"
+        return f"Filter: ON {self.kind} Fc {self.hz} Hz{gain} Q {self.q}"
+
+    def response(self, hz):
+        # Bilinear transform of the high pass and peaking biquads at 48 kHz.
+        x2 = (math.tan(math.pi * hz / 48000) / math.tan(math.pi * self.hz / 48000)) ** 2
+        base = (1 - x2)**2
+        damp = x2 / self.q**2
+        if self.kind == "HPQ":
+            return 10 * math.log10(x2*x2 / (base + damp))
+        a2 = 10 ** (self.gain / 20)
+        return 10 * math.log10((base + damp*a2) / (base + damp/a2))
 
 
 @dataclass(frozen=True)
@@ -28,6 +55,9 @@ class Profile:
     balance: int = 0
     gain: float = 0.0
     protect: bool = True
+    speaker: bool = False
+    warmth: float = 3.
+    presence: float = 1.5
 
     def __post_init__(self):
         def within(value, low, high, scale):
@@ -39,11 +69,35 @@ class Profile:
                 or not within(self.bass, 0, 15, 10) or not within(self.gain, -20, 12, 10)
                 or not within(self.balance, -100, 100, 1)
                 or (self.protect and self.gain > 0)
+                or not within(self.warmth, -3, 5, 2)
+                or not within(self.presence, -3, 4, 2)
+                or type(self.speaker) is not bool
                 or type(self.bass_on) is not bool or type(self.protect) is not bool):
             raise ValueError("调节参数超出范围或精度不正确。")
 
-    @property
+    @cached_property
+    def stages(self):
+        if not self.speaker:
+            return ()
+        # Keep excursion out of the sub-bass, add weight to kick/bass harmonics,
+        # tame boxiness and leave room around consonants. No stereo assumptions.
+        return (
+            Filter("HPQ", 88, 0.7071),
+            Filter("PK", 175, 0.95, self.warmth),
+            Filter("PK", 430, 1.15, -2.0),
+            Filter("PK", 2050, 0.85, self.presence),
+            Filter("PK", 4100, 1.45, -1.5),
+            Filter("PK", 9000, 0.85, 1.0),
+        )
+
+    @cached_property
     def headroom(self):
+        if self.speaker:
+            # Evaluate the combined curve, including exact graphic EQ corners.
+            # Peaks in different bands do not sum. Reserve an extra 0.6 dB.
+            peak = max(self._shape(hz) for hz in PLOT_HZ + FREQUENCIES)
+            return max(0, math.ceil(peak * 10 + 6) / 10)
+        # Preserve v1 byte-for-byte: Config.open checks the full generated block.
         boost = max(0, max(self.bands)) + (self.bass if self.bass_on else 0)
         return math.ceil(round(boost * 10, 8)) / 10
 
@@ -51,7 +105,7 @@ class Profile:
     def preamp(self):
         return round(self.gain - self.headroom, 1) if self.protect else self.gain
 
-    def response_db(self, hz):
+    def _shape(self, hz):
         """Estimated mono transfer before balance, for a 48 kHz playback stream."""
         if not 0 < hz < 24000:
             raise ValueError("频率超出可显示范围。")
@@ -68,24 +122,37 @@ class Profile:
             x2 = (math.tan(math.pi * hz / 48000) / math.tan(math.pi * 120 / 48000)) ** 2
             damping = a * x2 / .7071**2
             gain += 10 * math.log10(a*a * ((a-x2)**2 + damping) / ((1-a*x2)**2 + damping))
-        return gain + self.preamp
+        return gain + sum(stage.response(hz) for stage in self.stages)
+
+    def response_db(self, hz):
+        return self._shape(hz) + self.preamp
 
     def response_plot(self):
         # Uniform spacing in log frequency. Both renderers use these exact values.
-        values = [round(self.response_db(20 * 10**(i/80)), 2) for i in range(241)]
+        values = [round(self.response_db(hz), 2) for hz in PLOT_HZ]
         low = min(-12, math.floor(min(values)/6)*6)
         high = max(6, math.ceil(max(values)/6)*6)
         return dict(low=low, high=high, values=values)
 
     def dumps(self):
-        return json.dumps({"format": FORMAT, **asdict(self)}, separators=(",", ":"))
+        fields = asdict(self)
+        legacy = not self.speaker and self.warmth == 3 and self.presence == 1.5
+        if legacy:
+            for name in SPEAKER_FIELDS:
+                fields.pop(name)
+        return json.dumps({"format": FORMAT if legacy else SPEAKER_FORMAT, **fields},
+                          separators=(",", ":"))
 
     @classmethod
     def loads(cls, raw):
         try:
             obj = json.loads(raw)
-            if (not isinstance(obj, dict) or obj.pop("format") != FORMAT
-                    or obj.keys() != cls.__dataclass_fields__.keys() or not isinstance(obj["bands"], list)):
+            version = obj.pop("format") if isinstance(obj, dict) else None
+            keys = cls.__dataclass_fields__.keys()
+            if version == FORMAT:
+                keys = keys - set(SPEAKER_FIELDS)
+            if (version not in (FORMAT, SPEAKER_FORMAT) or obj.keys() != keys
+                    or not isinstance(obj["bands"], list)):
                 raise ValueError
             return cls(**{**obj, "bands": tuple(obj["bands"])})
         except (TypeError, KeyError, ValueError, RecursionError) as exc:
@@ -100,6 +167,7 @@ class Profile:
             lines.append("GraphicEQ: " + "; ".join(points))
         if self.bass_on and self.bass:
             lines.append(f"Filter: ON LSC Fc 120 Hz Gain {self.bass:.1f} dB Q 0.7071")
+        lines.extend(stage.command() for stage in self.stages)
         if self.balance:
             left = 1 - max(0, self.balance) / 100
             right = 1 + min(0, self.balance) / 100

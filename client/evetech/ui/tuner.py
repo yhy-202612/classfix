@@ -1,5 +1,6 @@
-"""A Windows system-output equalizer. No playback, recording or driver installation."""
+"""Windows output tuning, optional microphone calibration and reversible global bypass."""
 
+from dataclasses import replace
 import threading
 from pathlib import Path
 
@@ -96,6 +97,7 @@ class Tuner(QWidget):
         self.online = set()
         self.guid = None
         self.loading = False
+        self.updating_master = False
         self.calibration_thread = None
         self.calibration_progress = None
         self.sync = QTimer(self, singleShot=True, interval=450)
@@ -113,6 +115,11 @@ class Tuner(QWidget):
         self.import_button = button("导入", self.import_profile, "link")
         row(content, label("整机音效", "heading", False), None, self.import_button,
             button("导出", self.export_profile, "link"), button("接入指南", self.guide, "link"))
+        self.master = GlassSwitch("音效总开关")
+        self.master.setAccessibleName("音效总开关")
+        self.master.toggled.connect(self.toggle_master)
+        self.master_status = label("", "small")
+        row(content, self.master, None, self.master_status)
         self.devices = GlassComboBox()
         self.devices.setAccessibleName("播放设备")
         self.devices.setMinimumContentsLength(10)
@@ -123,6 +130,12 @@ class Tuner(QWidget):
         self.status = label("", "small")
         row(content, label("播放设备", "strong", False), self.devices, self.refresh_button).setStretch(1, 1)
         content.addWidget(self.status)
+        self.speaker = GlassSwitch("笔记本外放")
+        self.speaker.setAccessibleName("笔记本外放")
+        self.speaker.toggled.connect(self.changed)
+        self.recommend = button("外放推荐", self.recommend_speaker)
+        row(content, self.speaker, None, self.recommend)
+        content.addWidget(label("外放推荐会重置当前草稿，收住超低频、突出鼓点与人声。耳机和独立音箱可关闭笔记本外放。", "small"))
         self.preset_box = GlassComboBox()
         self.preset_box.setAccessibleName("均衡器预设")
         self.preset_box.addItems([*PRESETS, "自定义"])
@@ -151,9 +164,11 @@ class Tuner(QWidget):
             box.addWidget(slider)
             return slider, value
 
+        self.warmth, self.warmth_value = control(0, "低频厚度", (-6, 10), 6)
+        self.presence, self.presence_value = control(1, "人声清晰度", (-6, 8), 3)
         self.bass_on = GlassSwitch("低音增强")
-        self.bass, self.bass_value = control(0, "低音增强", (0, 150), 40, self.bass_on)
-        self.balance, self.pan_value = control(1, "左右平衡", (-100, 100), 0)
+        self.bass, self.bass_value = control(2, "低音增强", (0, 150), 40, self.bass_on)
+        self.balance, self.pan_value = control(3, "左右平衡", (-100, 100), 0)
         controls.setColumnStretch(0, 1)
         controls.setColumnStretch(1, 1)
 
@@ -170,7 +185,7 @@ class Tuner(QWidget):
             label("20 Hz – 20 kHz  ·  48 kHz  ·  平衡前", "small", False))
         self.response = Response()
         footer.addWidget(self.response)
-        footer.addWidget(label("按均衡曲线、低音增强和前级增益计算。移动指针或触摸图表查看数值。", "small"))
+        footer.addWidget(label("按均衡曲线、外放滤波、低音增强和前级增益计算。移动指针或触摸图表查看数值。", "small"))
         self.note = label("", "muted")
         footer.addWidget(self.note)
         self.stop = button("停止同步", self.stop_sync)
@@ -178,24 +193,28 @@ class Tuner(QWidget):
         self.remove = button("恢复原设置", self.restore)
         self.apply_button = button("应用到整机", self.apply, "primary")
         row(footer, self.remove, None, self.stop, self.apply_button)
-        for slider in [*self.eq.bands, self.bass, self.balance, self.gain]:
+        for slider in [*self.eq.bands, self.bass, self.balance, self.gain, self.warmth, self.presence]:
             slider.valueChanged.connect(self.changed)
         self.protect.toggled.connect(self.protection)
         self.bass_on.toggled.connect(self.changed)
 
     def _lock(self, locked):
-        for w in (self.eq, self.flat, self.import_button, self.preset_box, self.calibrate_button):
+        for w in (self.eq, self.flat, self.import_button, self.preset_box, self.calibrate_button, self.recommend):
             w.setEnabled(not locked)
 
     def profile(self):
         return Profile(tuple(w.value()/2 for w in self.eq.bands), self.bass_on.isChecked(),
                        self.bass.value()/10, self.balance.value(),
-                       self.gain.value()/10, self.protect.isChecked())
+                       self.gain.value()/10, self.protect.isChecked(), self.speaker.isChecked(),
+                       self.warmth.value()/2, self.presence.value()/2)
 
     def load(self, profile):
         self.loading = True
         for fader, value in zip(self.eq.bands, profile.bands):
             fader.setValue(round(value * 2))
+        self.speaker.setChecked(profile.speaker)
+        self.warmth.setValue(round(profile.warmth * 2))
+        self.presence.setValue(round(profile.presence * 2))
         self.bass_on.setChecked(profile.bass_on)
         self.bass.setValue(round(profile.bass*10))
         self.balance.setValue(int(profile.balance))
@@ -203,6 +222,12 @@ class Tuner(QWidget):
         self.gain.setValue(round(profile.gain*10))
         self.loading = False
         self.changed()
+
+    def recommend_speaker(self):
+        self.stop_sync()
+        self.load(Profile(speaker=True, balance=self.balance.value(),
+                          gain=min(0, self.gain.value()/10)))
+        self.note.setText("外放推荐已载入草稿。确认输出为扬声器后点「应用到整机」。")
 
     def preset(self, name):
         if name not in PRESETS:
@@ -226,6 +251,10 @@ class Tuner(QWidget):
         self.preset_box.blockSignals(True)
         self.preset_box.setCurrentText(title)
         self.preset_box.blockSignals(False)
+        for slider, display, value in ((self.warmth, self.warmth_value, profile.warmth),
+                                       (self.presence, self.presence_value, profile.presence)):
+            slider.setEnabled(profile.speaker)
+            display.setText(f"{number(value)} dB" if profile.speaker else "关闭")
         self.bass.setEnabled(profile.bass_on)
         self.bass_value.setText(f"+{profile.bass:.1f} dB" if profile.bass_on else "关闭")
         side = "左" if profile.balance < 0 else "右"
@@ -251,6 +280,7 @@ class Tuner(QWidget):
         self.stop_sync()
         if self.guid and self.saved() != self.profile():
             self.drafts[self.guid] = self.profile()
+        self.master.setEnabled(False)
         self.refresh_button.setEnabled(False)
         self.devices.setEnabled(False)
         self.apply_button.setEnabled(False)
@@ -316,16 +346,53 @@ class Tuner(QWidget):
     def saved(self):
         return self.config.profiles.get(self.guid) if self.config else None
 
+    def toggle_master(self, enabled):
+        if self.updating_master:
+            return
+        self.stop_sync()
+        if not self.config or not self.config.profiles:
+            if enabled:
+                self.apply()
+        elif enabled == self.config.paused:
+            action = "重新开启" if enabled else "关闭"
+            notice = (f"{action}全部 {len(self.config.profiles)} 台已配置设备的 EveTech 音效？"
+                      "请先调低音量。保留各设备已保存的参数，未应用的调节仍是草稿。")
+            answer = QMessageBox.question(self, "音效总开关", notice,
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer == QMessageBox.StandardButton.Yes:
+                self._write(None, enabled=enabled)
+        self._status()
+
     def _status(self):
         if not self.refresh_button.isEnabled():
             return
         active = self.saved()
         self.remove.setEnabled(active is not None)
-        self.apply_button.setEnabled(self.stop.isHidden() and not (self.config and self.guid not in self.online))
+        count = len(self.config.profiles) if self.config else 0
+        paused = bool(self.config and self.config.paused)
+        can_edit = self.calibration_progress is None
+        self.updating_master = True
+        try:
+            self.master.setChecked(bool(count and not paused))
+        finally:
+            self.updating_master = False
+        self.master.setEnabled(can_edit and not self.problem and bool(count or self.guid))
+        if not count:
+            summary = "尚未应用"
+        elif paused:
+            summary = f"已关闭 · 保留 {count} 台设备配置"
+        else:
+            summary = f"已开启 · {count} 台设备" + (" · 当前设备未配置" if not active else "")
+        self.master_status.setText(summary if not self.problem else "状态未知")
+        self.apply_button.setEnabled(can_edit and not paused and self.stop.isHidden()
+                                     and not (self.config and self.guid not in self.online))
         if self.problem:
             message = "配置不可用，点「应用到整机」查看原因。"
         elif not self.config:
             message = "当前仅编辑配置，接入 Equalizer APO 后可应用到整机。"
+        elif paused:
+            message = "总开关已关闭。重新开启将恢复上次保存的音效，再点「应用到整机」可写入当前草稿。"
         elif self.guid not in self.online:
             message = "请连接播放设备后刷新。"
         elif self.registration in ("missing", "disabled"):
@@ -360,6 +427,8 @@ class Tuner(QWidget):
             QDesktopServices.openUrl(QUrl("https://sourceforge.net/projects/equalizerapo/"))
 
     def apply(self):
+        if self.calibration_thread is not None or (self.config and self.config.paused):
+            return
         if self.problem:
             QMessageBox.warning(self, "配置不可用", self.problem)
             return
@@ -402,7 +471,7 @@ class Tuner(QWidget):
             self.sync.start()
             return
         current = self.profile()
-        if current.protect and self.saved() != current:
+        if self.config and not self.config.paused and current.protect and self.saved() != current:
             self._write(current)
 
     # ------------------------------------------------------------ 一键校准
@@ -433,6 +502,7 @@ class Tuner(QWidget):
         self.calibration_progress.setAutoReset(False)
         self.calibration_progress.setValue(0)
         self.calibration_progress.canceled.connect(self._cancel_calibration)
+        self.master.setEnabled(False)
         self.calibrate_button.setEnabled(False)
         self.apply_button.setEnabled(False)
         thread = CalibrationThread(self)
@@ -470,8 +540,7 @@ class Tuner(QWidget):
         self._close_calibration_progress()
         current = self.profile()
         try:
-            profile = Profile(tuple(gains), current.bass_on, current.bass, current.balance,
-                              current.gain, current.protect)
+            profile = replace(current, bands=tuple(gains))
         except ValueError:
             QMessageBox.warning(self, "校准未完成", "校准结果超出均衡器允许范围，当前均衡器参数未更改。")
             return
@@ -525,11 +594,14 @@ class Tuner(QWidget):
         if answer == QMessageBox.StandardButton.Yes and self._write(None):
             self.note.setText("已移除此设备的 EveTech 音效，当前参数保留为草稿。")
 
-    def _write(self, profile):
+    def _write(self, profile, *, enabled=None):
         try:
             if self.config.path != apo.config_file():
                 raise ValueError("APO 配置位置已更改，请刷新。")
-            self.config = self.config.update(self.guid, profile)
+            if enabled is not None:
+                self.config = self.config.set_enabled(enabled)
+            else:
+                self.config = self.config.update(self.guid, profile)
         except (OSError, ValueError) as error:
             self.stop_sync()
             QMessageBox.warning(self, "未写入配置", f"{error}\n\n请检查文件权限，或关闭其他配置编辑器后刷新。")

@@ -72,13 +72,15 @@ def device_status(guid):
 
 
 _BEGIN = b"# EveTech EQ BEGIN "
+_PAUSED = b"# EveTech EQ PAUSED\r\n"
 _END = b"# EveTech EQ END"
 _LIMIT = 2 * 1024 * 1024
 
 
-def _section(guid, profile):
+def _section(guid, profile, paused):
     header = _BEGIN + guid.encode("ascii") + b" " + profile.dumps().encode("ascii")
-    return header + b"\r\n" + profile.filters(guid).encode("ascii") + _END + b"\r\n"
+    filters = b"" if paused else profile.filters(guid).encode("ascii")
+    return header + b"\r\n" + filters + _END + b"\r\n"
 
 
 def _parse(raw):
@@ -87,21 +89,23 @@ def _parse(raw):
     if b"\0" in raw:
         raise ValueError("不支持该 APO 文件编码，请先在配置编辑器中另存为 UTF-8。")
     body = raw.removeprefix(codecs.BOM_UTF8)
+    paused = body.startswith(_PAUSED)
+    body = body.removeprefix(_PAUSED)
     profiles = {}
     try:
         while body.startswith(_BEGIN):
             guid, data = body[len(_BEGIN):].split(b"\n", 1)[0].decode("ascii").split(" ", 1)
             profile = Profile.loads(data)
-            section = _section(guid, profile)
+            section = _section(guid, profile, paused)
             if guid in profiles or not body.startswith(section):
                 raise ValueError
             profiles[guid] = profile
             body = body[len(section):]
-        if _BEGIN in body or _END in body:
+        if _BEGIN in body or _END in body or _PAUSED in body or (paused and not profiles):
             raise ValueError
     except ValueError as exc:
         raise ValueError("EveTech 配置段已被外部修改。已停止写入，请在 APO 配置编辑器中检查。") from exc
-    return profiles, body
+    return profiles, body, paused
 
 
 def _read(path):
@@ -120,6 +124,7 @@ class Config:
     raw: bytes
     profiles: dict
     original: bytes
+    paused: bool = False
 
     @classmethod
     def open(cls, path):
@@ -135,8 +140,18 @@ class Config:
             profiles.pop(guid, None)
         else:
             profiles[guid] = profile
+        return self._commit(profiles, self.paused and bool(profiles))
+
+    def set_enabled(self, enabled):
+        """Bypass all EveTech outputs together, retaining settings as comments."""
+        if not self.profiles:
+            raise ValueError("请先应用一份音效配置。")
+        return self._commit(self.profiles, not enabled)
+
+    def _commit(self, profiles, paused):
         bom = codecs.BOM_UTF8 if self.raw.startswith(codecs.BOM_UTF8) else b""
-        data = bom + b"".join(_section(k, p) for k, p in profiles.items()) + self.original
+        sections = b"".join(_section(k, p, paused) for k, p in profiles.items())
+        data = bom + (_PAUSED if paused else b"") + sections + self.original
         if len(data) > _LIMIT:
             raise ValueError("写入后配置过大，已取消。")
         if _read(self.path) != self.raw:
@@ -165,4 +180,4 @@ class Config:
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
-        return Config(self.path, data, profiles, self.original)
+        return Config(self.path, data, profiles, self.original, paused)

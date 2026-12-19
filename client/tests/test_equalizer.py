@@ -85,6 +85,41 @@ class ConfigTest(unittest.TestCase):
         apo.Config.open(self.path).update(B, None)
         self.assertEqual(self.path.read_bytes(), self.original + b"\n# added elsewhere")
 
+    def test_bypass_retains_all_devices_and_native_text_after_restart(self):
+        speaker = Profile(speaker=True)
+        self.assertEqual(Profile.loads(speaker.dumps()), speaker)
+        enabled = apo.Config.open(self.path).update(A, speaker).update(B, SPEECH)
+        paused = enabled.set_enabled(False)
+        self.assertTrue(apo.Config.open(self.path).paused)
+        self.assertEqual(paused.profiles, {A: speaker, B: SPEECH})
+        block = paused.raw[3:-len(self.original[3:])]
+        self.assertTrue(all(line.startswith(b"#") for line in block.splitlines()))
+        self.assertEqual(apo.Config.open(self.path).set_enabled(True).raw, enabled.raw)
+        paused = apo.Config.open(self.path).set_enabled(False).update(A, None)
+        self.assertTrue(paused.paused)
+        self.assertEqual(paused.profiles, {B: SPEECH})
+        self.assertEqual(paused.update(B, None).raw, self.original)
+        self.assertFalse(apo.Config.open(self.path).paused)
+
+    def test_speaker_filters_and_combined_headroom(self):
+        p = Profile(speaker=True)
+        self.assertIn("HPQ Fc 88 Hz Q 0.7071", p.filters(A))
+        self.assertLess(p.response_db(31), -16)
+        self.assertGreater(p.response_db(175) - p.response_db(430), 3)
+        self.assertGreater(p.response_db(2050), p.response_db(4100))
+        for warmth, presence in [(-3, -3), (3, 1.5), (5, 4)]:
+            for boost in (0, 4, 15):
+                profile = Profile(PRESETS["清晰人声"], bool(boost), boost, speaker=True,
+                                  warmth=warmth, presence=presence)
+                self.assertLess(max(profile.response_db(20 * 1000 ** (i / 1000))
+                                    for i in range(1001)), 0)
+        for invalid in (dict(speaker=1), dict(warmth=15), dict(presence=float("inf"))):
+            with self.assertRaises(ValueError):
+                Profile(**invalid)
+        # A 1.9.32 entry must remain byte-compatible with the canonical parser.
+        self.assertIn('"format":"EveTech.EQ/1"', SPEECH.dumps())
+        self.assertNotIn('speaker', SPEECH.dumps())
+
     def test_external_edits_are_not_overwritten(self):
         state = apo.Config.open(self.path).update(A, SPEECH)
         altered = state.raw.replace(b"31 -5.0", b"31 -9.0")
@@ -186,6 +221,52 @@ class TunerTest(unittest.TestCase):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             t.restore()
         self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def test_master_and_speaker_classic_and_glass(self):
+        t = self.t
+        t.recommend.click()
+        self.assertEqual(t.profile(), Profile(speaker=True))
+        self.assertFalse(t.master.isChecked())
+        self.assertEqual(self.path.read_bytes(), b"# original")
+        with patch.object(QMessageBox, "exec", lambda box: next(
+                b for b in box.buttons() if b.text() == "确认应用").click()):
+            t.master.click()
+        self.assertTrue(t.master.isChecked())
+        saved = self.path.read_bytes()
+        t.warmth.setValue(10)
+        t.stop.show()
+        t.sync.start()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+            t.master.click()
+        self.assertTrue(t.master.isChecked())
+        self.assertEqual(self.path.read_bytes(), saved)
+        class Host:
+            pages = {"audio": (self.page, None)}
+            current_key = "audio"
+        bridge = Workspace.__new__(Workspace)
+        bridge.active, bridge.window = self.page, Host
+        bridge.targets, bridge.changed = {"power": t.master}, lambda: None
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.assertTrue(bridge.perform("audio", "power", "switch", "0"))
+            self.assertFalse(t.sync.isActive())
+            self.assertFalse(t.apply_button.isEnabled())
+            t.refresh()
+            self.assertTrue(t.config.paused)
+            self.assertEqual(t.profile().warmth, 5)
+            self.assertTrue(bridge.perform("audio", "power", "switch", "1"))
+        self.assertTrue(t.master.isChecked())
+        self.assertEqual(self.path.read_bytes(), saved)
+
+    def test_master_failure_keeps_previous_state(self):
+        t = self.t
+        t._write(SPEECH)
+        self.path.write_bytes(b"# external")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(QMessageBox, "warning") as warning:
+            t.master.click()
+        self.assertTrue(warning.called)
+        self.assertTrue(t.master.isChecked())
+        self.assertEqual(self.path.read_bytes(), b"# external")
 
     def _run_calibration(self, **patches):
         from PySide6.QtWidgets import QMessageBox as Box
