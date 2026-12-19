@@ -4,8 +4,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前是基于 `06af9b0` 的 1.9.33 构建，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，本次开发分支 `audio-dsp-1934`，基于 `origin/main` 的 `15945cc`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
+- 源码版本 **1.9.34**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。1.9.34 为增量测试版，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
@@ -41,6 +41,15 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 「PPT 视频诊断 → 课件搬运包」会复制课件、把本机可找到的外链视频收集到 `media/`，并改写**课件副本**里的相对链接；原课件不变。未找到、远程或损坏的引用会写入 `manifest.json` 和 `使用说明.txt`，不会假装已打包。首版只处理视频，不打包音频、字体和其他附件。打包结果使用新文件夹名，不覆盖已有包。
 - 「视频播放器」卡片新增「选择 PPT 并加载…」，与选择视频并列，复用现有课件视频清单；不启动 PowerPoint，也不修改课件。`find.rewrite_copy_links` 复用了相对链接写回逻辑，修复了反斜杠路径在正则替换字符串中的转义问题。
 - 「本机修复中心」使用 `evetech.sqlite3` 的新表 `repairs` 记录修复历史，不写入诊断记录或日志。每条记录保存课件、备份、原目标、新目标、替换视频、修复后课件哈希、备份哈希和恢复时间。恢复前会核对备份哈希、课件哈希和 `~$` 锁文件；课件在修复后又被编辑时会拒绝恢复，避免覆盖新内容。批量重链只匹配文件名相同的缺失外链视频，按课件独立备份并记录。
+
+### 1.9.34 双声道实时音效
+
+- `client/dsp/processor.h` 负责低频谐波、随输入变化的咬字增强、三频段动态平衡和约 1.5 ms 的联动前瞻限峰。目标是 −1 dBFS 采样峰值，不保证下游插件、重采样或实际扬声器的峰值。`plugin.cpp` 提供 64 位 VST2 入口。音频回调不调用 Python，不读写文件。固定音色修正与实时增强同开时省去前置 88 Hz 高通，以保留用于生成谐波的信号。频响图只预估静态部分。
+- 构建增加 x64 MinGW-w64 g++（C++17）。在 `client/` 下执行 `python tools/build_dsp.py`，或使用已接入该步骤的 `build-exe.ps1`。交叉编译传 `--cxx x86_64-w64-mingw32-g++-posix`。生成的 `evetech/_dsp_binary.py` 仅参与本地打包。修改插件实现时注意磁盘上已有的 DLL，当前版本遇到不同内容的同名文件会停止，后续需做文件名版本化并保留旧配置的解析兼容性。
+- 只在确认应用或恢复实时音效时，由 `evetech/dsp.py` 从内嵌数据校验并复制至主机安装目录的 `VSTPlugins`，再写 APO 配置。取消或失败时不覆盖配置。只接受固定的组件名，导入参数不携带路径。总开关关闭和移除配置均不依赖 DLL。EQ/1 和 EQ/2 的旧配置按原样读取，EQ/3 增加实时开关、低音质感、人声清晰、动态平衡。切换实时开关停止同步，首次应用前保留草稿。多声道只用静态滤波。
+- 运行 `g++ -std=c++17 -O2 dsp/test.cpp -o build/dsp-test` 后执行测试程序。32 至 384 kHz 六个采样率通过，包括静音、谐波、分块、极端峰值、非有限数和声道隔离。Wine 加载本次 Windows DLL，通过 Equalizer APO 1.4.2 Benchmark 验证 44.1、48、96 kHz。60 Hz 输入有 120、180 Hz 谐波，右声道无串音，关闭总开关和原声逐样本相同，压力信号采样峰值约 −1 dBFS。已比对打包进 EXE 的 DLL 与实测文件。两种界面的相关测试 `test_equalizer`、`test_realtime_audio` 共 23 项通过。
+- 以 1.9.33 配套资源和运行库补齐新编译的 Windows 目录。1.9.32 及 1.9.33 两份增量均经 `verify_delta.py` 应用并与新目录 418 个文件逐个核对一致。尚未发布 GitHub Release。需在 Windows 实机验证受保护目录首次复制的权限提示、Realtek 驱动实际加载、音量相当时的音乐和人声效果、退出和重启恢复，以及其他增强叠加的影响。
+- Linux 全量首轮有 9 项未通过，涉及 Windows 接口、Qt 多媒体缺失以及前一版也能复现的 FFprobe 用例（`test_real_ffprobe_reads_codecs_for_embedded_and_linked_video` 缺少 video 字段）。Windows Python 在 Wine 下回归 77 项，75 项通过，真实音量写入无设备而跳过，启动快捷方式测试失败。新旧版 EXE 在无显示器的 Wine 中都生成了启动报告，但退出超时。新版生成了课前巡检报告，设置页与传输 SDK 初始化可用，退出仍需真机核查。
 
 ### 1.9.33 音效、驻足和打包
 
