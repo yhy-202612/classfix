@@ -24,13 +24,42 @@ jobs:
           Start-Sleep -Seconds 20
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
-          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          $gfx = [System.Drawing.Graphics]::FromImage($bmp)
-          $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $bmp.Save("$env:GITHUB_WORKSPACE\evetech-main.png")
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Mouse {
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+          }
+          "@
+          function Shot($name) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+            $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bmp.Save("$env:GITHUB_WORKSPACE\$name.png")
+            $bmp.Dispose(); $gfx.Dispose()
+          }
+          function Click($x, $y, $name) {
+            [Mouse]::SetCursorPos($x, $y) | Out-Null
+            Start-Sleep -Milliseconds 400
+            [Mouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+            [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+            Start-Sleep -Seconds 3
+            Shot $name
+          }
+          Shot "01-settings"
+          Click 495 214 "02-monitor"
+          Click 455 62 "03-modules"
+          Click 557 62 "04-device"
+          Click 655 62 "05-history"
+          Click 65 183 "06-rescue"
+          Click 75 237 "07-ppt-video"
+          Click 65 291 "08-sound"
+          Click 65 345 "09-preflight"
+          Click 65 399 "10-ppt-track"
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: evetech-screenshots
-          path: evetech-main.png
+          path: "*.png"
