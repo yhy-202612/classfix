@@ -1,6 +1,10 @@
-# EveTech 1.9.34
+# EveTech 1.9.35
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。支持 Microsoft PowerPoint 与 WPS 演示；WPS 的自动化能力随版本不同，详见下方说明。
+
+## 1.9.35 更新
+
+右键课件可以同时打开 PowerPoint 和跟踪控制台。支持独立版，保留现有默认打开方式。[设置、移除及日志说明](release-notes-1.9.35.md)
 
 ## 1.9.34 更新
 
@@ -59,6 +63,12 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 ```
 
 ## 课堂排障
+
+### 课件右键跟踪
+
+在「PPT 跟踪 → 设置课件右键跟踪」中确认添加，或将独立版 PowerPointTrace.exe 放在固定目录运行并选择 1。右键课件选择「用 PowerPoint 打开并跟踪」，Windows 11 可能需要「显示更多选项」。选择一个入口设置即可，移动文件前先移除。独立版选择 2 可移除菜单。不会修改默认关联。
+
+控制台记录本机观测时间、启动进程、已核实的课件状态和放映页、可读弹窗以及 Windows Application 新事件。红底显示已识别的错误，黄色提示读取失败或警告。未核实的文档关联有单独标记。按 L 查看本地日志，Q 或回车结束跟踪，保留 PowerPoint。日志包含本机路径和原文。窗口轮询可能遗漏瞬时消息，无法还原 PowerPoint 内部没有对外提供的调用链。
 
 ### 后台自动监视
 
@@ -172,6 +182,9 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 「启动 Bing 壁纸」会打开已安装的微软 Bing 壁纸应用，由该应用更新每日图片。可选在 EveTech 随 Windows 登录时启动它。也可从同一页面打开 Windows 的背景设置并启用 Windows 聚焦。
 
 ## 构建 EXE
+
+构建脚本额外生成控制台版 PowerPointTrace.exe，并复制到应用的 tools 目录。仅调试右键入口时也可以直接运行 python ppt_trace.py。集成版与独立版共用 evetech/ppt_menu.py、ppt_trace.py 和 ppt_console.py。注册时会记住当前程序的绝对路径。
+
 
 先安装支持 C++17 的 x64 MinGW-w64，确保 g++ 位于 PATH。构建脚本会先运行 python tools/build_dsp.py 生成音效组件及嵌入模块。源码调试实时增强也需要先执行这一步。
 

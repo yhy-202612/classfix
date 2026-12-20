@@ -4,8 +4,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，本次开发分支 `audio-dsp-1934`，基于 `origin/main` 的 `15945cc`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.34**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。1.9.34 为增量测试版，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，本次开发分支 `ppt-console-1935`，基于 `audio-dsp-1934` 的 `2fdc4f0`，主线核对到 `15945cc`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
+- 源码版本 **1.9.35**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。1.9.35 为增量测试版，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
@@ -32,6 +32,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
 ## 已实现行为和容易回归的地方
+
+### 1.9.35 课件右键跟踪
+
+- `client/ppt_trace.py` 是独立控制台程序入口。直接运行可设置或移除菜单，`--ppt-trace "路径"` 用于资源管理器。集成版在 `ui/ppt_track.py` 使用相同的 `ppt_menu.py`，把 HKCU 的 SystemFileAssociations 下六个扩展名指向 `tools/PowerPointTrace.exe`。仅操作固定的命名项，不改默认关联。独立版和集成版以最后一次设置的路径为准。
+- `evetech/ppt_console.py` 负责彩色输出、每行刷新本机 PowerPointLogs 日志、程序启动与会话结束。启动前先订阅新事件、排除已经显示的对话框。只传绝对路径给 POWERPNT.EXE，不调用 shell、不自动修复，不结束 Office。不要改回从 Qt 窗口版临时分配控制台，Wine 下曾出现 WinError 6。打包使用 `build-exe.ps1` 额外生成的控制台 EXE，两种入口运行相同文件。
+- `evetech/ppt_trace.py` 复用 PowerPoint 静态标签和 UIA 读取、Application 日志订阅。COM 独立线程比对完整路径。只有已确认目标的放映才显示页码。启动进程可能转交已有实例，执行事件的 PID 也可能只属于报告程序。按事件数据中的目标 PID 和创建时间筛选，WER 优先核对报告 ID。进程级证据和无 PID 的 Office 警告保留未确认标记。短暂弹窗、跳页和 Office 未公开的信息可能遗漏。不可把读取失败解释为课件损坏。
+- Windows Python 3.12.2 在隔离 Wine 下运行 `test_ppt_console`、`test_ppt_track`、`test_powerpoint_errors`、`test_track_log`、`test_layered`、`test_opencheck`、`test_opencheck_lifetime`，102 项通过，非 Windows 专用测试跳过 1 项。实测程序设置和移除六项菜单、注册命令含中文和特殊字符的文件路径、缺少 Office 的红底错误、退出及日志。使用 1.9.32、1.9.33、1.9.34 分别演练更新，覆盖后 419 个文件与新目录相同。
+- 下一步需要真实 Windows 11 上的资源管理器和 Office 验收。检查无现有实例、已有其他课件、同名不同路径、受保护视图、修复弹窗、拒绝 COM、放映快速翻页等场景，对照事件查看器及原始对话框。当前环境无 PowerPoint，模拟测试不能作为以上场景已通过的证据。
 
 ### PowerPoint 排障
 

@@ -4,8 +4,12 @@
 
 - 官网/下载页：https://aiclass.openplays.cn/classfix/
 - EEO 风格测试页：https://aiclass.openplays.cn/classfix-eeo/
-- 客户端源码版本：**1.9.34**
+- 客户端源码版本：**1.9.35**
 - 官网下载清单版本：**1.6.3**
+
+## 1.9.35 更新
+
+为当前用户添加「用 PowerPoint 打开并跟踪」右键菜单。可独立使用 PowerPointTrace.exe，也可在 EveTech 的「PPT 跟踪」页设置。启动课件时直接显示控制台，错误高亮，证据保存在本机。[使用步骤与证据范围](client/release-notes-1.9.35.md)
 
 ## 1.9.34 更新
 

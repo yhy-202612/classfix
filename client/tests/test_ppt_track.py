@@ -39,6 +39,22 @@ class PptTrackTest(unittest.TestCase):
         self.app.processEvents()
         return window.pages["ppt_track"][0]
 
+    def test_context_menu_requires_confirmation_and_can_be_removed(self):
+        from PySide6.QtWidgets import QMessageBox
+        _, _, window = self.make_window()
+        page = self.page(window)
+        with patch("evetech.ui.ppt_track.ppt_menu.installed", side_effect=[False, False, True]), \
+                patch("evetech.ui.ppt_track.ppt_menu.configure") as configure, \
+                patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.No,
+                             QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Yes]), \
+                patch.object(QMessageBox, "information"):
+            page.menu_button.click()
+            configure.assert_not_called()
+            page.menu_button.click()
+            configure.assert_called_once_with(True)
+            page.menu_button.click()
+            configure.assert_called_with(False)
+
     def test_module_is_enabled_by_default(self):
         base, _deck, window = self.make_window()
         self.assertIn("ppt_track", window.pages)
