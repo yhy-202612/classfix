@@ -12,7 +12,7 @@ from PySide6.QtNetwork import QLocalServer
 
 from .ai import AIConfig, AIError, ollama_base, validate_config
 from .goose_api import GooseAPI
-from .providers import DEEPSEEK_MODEL, DEEPSEEK_URL, api_address
+from .providers import DEEPSEEK_MODEL, DEEPSEEK_URL, api_address, api_endpoint
 from .goose_install import GooseInstallError, original_goose_available, prepare_classroom_goose
 from .storage import data_directory
 from .update import install_root
@@ -154,8 +154,11 @@ class DesktopGoose(QObject):
             else:
                 try:
                     validate_config(config)
-                    custom = AIConfig(api_address(config.url), config.model, config.token)
-                except AIError:
+                    endpoint = api_endpoint(config.url, config.protocol) if config.protocol else api_address(config.url)
+                    custom = AIConfig(endpoint, config.model, config.token, protocol=config.protocol,
+                                      max_output=config.max_output, image_input=config.image_input,
+                                      reasoning_effort=config.reasoning_effort, retry=config.retry)
+                except (AIError, ValueError):
                     pass
         self.api.configure(custom, packet)
         return packet

@@ -9,17 +9,20 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog,
                                QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
+from .. import ai_profiles
 from .. import cloud
 from .. import delta
 from ..deepseek_shortcut import is_shortcut, resolve_shortcut
-from ..providers import PRESETS, DEEPSEEK_MODEL, DEEPSEEK_URL, LOCAL_HOSTS, api_address, preset_for
+from ..providers import PRESETS, DEEPSEEK_MODEL, DEEPSEEK_URL, LOCAL_HOSTS, api_address, api_endpoint, preset_for
 from urllib.parse import urlsplit
-from ..ai import AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, evidence, ollama_base, ollama_models, validate_config
+from ..ai import (AIConfig, AIError, FEEDBACK, OLLAMA_URL, analyze, available_models,
+                  evidence, ollama_base, ollama_models, validate_config)
 from ..pptx import find_ffprobe
 from ..startup import set_startup, startup_enabled
 from ..update import (UpdateError, download, fetch_manifest, install_root, last_update_failure,
                       launch_updater, local_package_info, local_packages, stage, stage_patch,
                       update_cache_directory)
+from .ai_service import AIProfilesPanel
 from .glass import GlassComboBox, GlassNavigation, GlassSwitch, SlidingStack
 from .jobs import run_job
 from .overlay import POPUP_SECONDS_RANGE, popup_seconds
@@ -116,6 +119,7 @@ class SettingsPage(QWidget):
 
         self.ai_panel, content = panel()
         content.addWidget(label("AI 服务", "heading"))
+        content.addWidget(label("填入各提供商的 API 密钥即可使用其模型。", "muted"))
         self.ai_provider = GlassComboBox()
         self.ai_provider.setAccessibleName("AI 服务")
         url = settings.get("ai_url", "").strip()
@@ -164,12 +168,31 @@ class SettingsPage(QWidget):
         content.addWidget(self.ollama_fields)
         self.ai_provider.currentIndexChanged.connect(self.select_ai_provider)
         self.show_ai_provider()
+        self.ai_catalog = ai_profiles.catalog()
+        self.ai_keys = {}
+        self._ai_profile_error = ""
+        try:
+            self.ai_profiles, self.ai_active = ai_profiles.load(self.values)
+        except ai_profiles.ProfileError as error:
+            self.ai_profiles, self.ai_active = ai_profiles.migrate_legacy(self.values)
+            self._ai_profile_error = str(error)
+        self.ai_profiles_mode = "ai_profiles" in self.values and not self._ai_profile_error
+        self._ai_service_ui = None
 
         row = horizontal()
-        row.addWidget(button("保存 AI 设置", self.save_ai, "primary"))
+        self._ai_save_button = button("保存 AI 设置", self.save_ai, "primary")
+        row.addWidget(self._ai_save_button)
         self.ai_status = label("", "muted")
         row.addWidget(self.ai_status, 1)
         content.addLayout(row)
+        self._legacy_ai_widgets = (self.ai_provider, self.api_fields, self.ollama_fields,
+                                   self._ai_save_button, self.ai_status)
+        self._ai_service_ui = AIProfilesPanel(self)
+        content.addWidget(self._ai_service_ui)
+        for widget in self._legacy_ai_widgets:
+            widget.setVisible(False)
+        if self._ai_profile_error:
+            self.ai_status.setText(self._ai_profile_error)
 
         appearance, content = panel(22, 16)
         heading = horizontal(8)
@@ -699,11 +722,329 @@ class SettingsPage(QWidget):
         return False
 
     def config(self):
+        if self.ai_profiles_mode:
+            profile = ai_profiles.current_profile(self.ai_profiles, self.ai_active)
+            model = ai_profiles.current_model(profile, self.ai_active)
+            if profile is None or model is None:
+                return AIConfig("", "")
+            token, _source = self._ai_key(profile)
+            try:
+                return ai_profiles.active_config(profile, model, token)
+            except ai_profiles.ProfileError:
+                return AIConfig("", "")
         url = self.values.get("ai_url", "")
         token = self.token if url == self._token_url else ""
         if not token and url == self._environment_url:
             token = os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
         return AIConfig.from_settings(self.values, token)
+
+    def _ai_profile(self, profile_id):
+        for profile in self.ai_profiles:
+            if profile["id"] == profile_id:
+                return profile
+        return None
+
+    def _ai_env_key(self, profile):
+        if profile.get("origin") != "deepseek":
+            return ""
+        try:
+            endpoint = api_endpoint(profile.get("url", ""), profile.get("protocol", "openai-chat"))
+        except ValueError:
+            return ""
+        url = urlsplit(endpoint)
+        if (url.scheme != "https" or url.netloc.lower() != "api.deepseek.com"
+                or url.path not in ("/chat/completions", "/v1/chat/completions")):
+            return ""
+        return os.environ.get("EVETECH_AI_KEY") or os.environ.get("CLASSFIX_AI_KEY", "")
+
+    def _ai_key(self, profile):
+        if not profile:
+            return "", ""
+        key = self.ai_keys.get(profile["id"], "")
+        if key:
+            return key, "session"
+        key = self._ai_env_key(profile)
+        return key, ("env" if key else "")
+
+    def _ai_public_profiles(self):
+        result = []
+        for profile in self.ai_profiles:
+            item = ai_profiles.public_profile(profile)
+            key, source = self._ai_key(profile)
+            item["protocol_label"] = ai_profiles.protocol_label(profile.get("protocol", ""))
+            item["retry_label"] = ai_profiles.retry_label(profile.get("retry", "transient"))
+            item["needs_key"] = ai_profiles.needs_key(profile)
+            item["has_key"] = bool(key)
+            item["key_hint"] = ai_profiles.mask_key(key)
+            item["key_source"] = source
+            item["ready"] = not item["needs_key"] or bool(key)
+            result.append(item)
+        return result
+
+    def _ai_catalog_public(self):
+        catalog = []
+        for template in self.ai_catalog:
+            item = ai_profiles.public_profile(template)
+            item["protocol_label"] = ai_profiles.protocol_label(template.get("protocol", ""))
+            item["retry_label"] = ai_profiles.retry_label(template.get("retry", "transient"))
+            catalog.append(item)
+        return catalog
+
+    def ai_public_state(self):
+        return {
+            "providers": self._ai_public_profiles(),
+            "current": dict(self.ai_active),
+            "catalog": self._ai_catalog_public(),
+            "protocols": [{"value": protocol, "label": ai_profiles.protocol_label(protocol)}
+                          for protocol in ("openai-chat", "openai-responses",
+                                           "anthropic-messages", "ollama")],
+            "retries": [{"value": value, "label": label} for value, label in ai_profiles.RETRY_POLICIES],
+            "input_types": [{"value": value, "label": label} for value, label in ai_profiles.INPUT_TYPES],
+            "thinking_levels": list(ai_profiles.THINKING_LEVELS),
+            "account": {"name": "EveTech 账号", "signedIn": bool(self.values.get("cloud_token"))},
+            "error": self._ai_profile_error,
+        }
+
+    def ai_select_model(self, provider_id, model_id):
+        profile = self._ai_profile(provider_id)
+        if profile is None:
+            self.ai_status.setText("找不到所选提供商。")
+            return False
+        if not any(model["id"] == model_id for model in profile["models"]):
+            self.ai_status.setText("找不到所选模型。")
+            return False
+        if not self._ai_commit(self.ai_profiles, {"provider": provider_id, "model": model_id}, "当前模型已切换。"):
+            return False
+        return True
+
+    def _ai_commit(self, profiles, active, message=""):
+        active = ai_profiles.resolve_active(profiles, active)
+        profile = ai_profiles.current_profile(profiles, active)
+        model = ai_profiles.current_model(profile, active)
+        patch = ai_profiles.save_patch(profiles, active)
+        legacy = ai_profiles.legacy_values(profile, model) if profile is not None else {
+            "ai_provider": "api", "ai_url": "", "ai_model": "", "ollama_model": ""}
+        patch.update(legacy)
+        if not self.save_values(patch):
+            self.ai_status.setText("无法保存模型配置，请检查数据目录的写入权限。")
+            return False
+        self.values.update(patch)
+        self.ai_profiles = profiles
+        self.ai_active = active
+        self.ai_profiles_mode = True
+        self._ai_validate_refresh()
+        self._ai_sync_legacy_widgets()
+        if message:
+            self.ai_status.setText(message)
+        if self.on_runtime_changed:
+            self.on_runtime_changed(patch)
+        self._ai_notify()
+        return True
+
+    def _ai_validate_refresh(self):
+        if not self.ai_profiles:
+            self.ai_active = {"provider": "", "model": ""}
+            return
+        self.ai_active = ai_profiles.resolve_active(self.ai_profiles, self.ai_active)
+
+    def _ai_sync_legacy_widgets(self):
+        profile = ai_profiles.current_profile(self.ai_profiles, self.ai_active)
+        model = ai_profiles.current_model(profile, self.ai_active)
+        widgets = [self.ai_provider, self.url, self.model, self.ollama_url, self.ollama_model]
+        for widget in widgets:
+            widget.blockSignals(True)
+        try:
+            if profile is None:
+                self.ai_provider.setCurrentIndex(max(self.ai_provider.findData("api"), 0))
+                self.url.clear()
+                self.model.clear()
+                return
+            if profile.get("protocol") == "ollama":
+                self.ai_provider.setCurrentIndex(self.ai_provider.findData("ollama"))
+                self.ollama_url.setText(profile.get("url", OLLAMA_URL))
+                self.ollama_model.clear()
+                if model:
+                    self.ollama_model.addItem(model["id"], model["id"])
+                    self.ollama_model.setCurrentIndex(0)
+                return
+            code = profile.get("origin") if profile.get("origin") in PRESETS else "api"
+            if code == "ollama":
+                code = "api"
+            self.ai_provider.setCurrentIndex(max(self.ai_provider.findData(code), 0))
+            try:
+                endpoint = api_endpoint(profile.get("url", ""), profile.get("protocol", "openai-chat"))
+            except ValueError:
+                endpoint = profile.get("url", "")
+            self.url.setText(endpoint)
+            self.model.setText(model["id"] if model else "")
+            if self.ollama_url.text().strip() == "":
+                self.ollama_url.setText(OLLAMA_URL)
+        finally:
+            for widget in widgets:
+                widget.blockSignals(False)
+
+    def _ai_notify(self):
+        ui = self._ai_service_ui
+        if ui is not None:
+            QTimer.singleShot(0, ui.refresh)
+        bridge = getattr(self, "controls_bridge", None)
+        if bridge is not None:
+            bridge.schedule()
+
+    def _ai_resolve_secret(self, profile, secret):
+        secret = (secret or "").strip()
+        if not secret:
+            return ""
+        endpoint = profile.get("url", "")
+        if profile.get("protocol") != "ollama":
+            try:
+                endpoint = api_endpoint(endpoint, profile.get("protocol", "openai-chat"))
+            except ValueError:
+                pass
+        provider = profile.get("origin") if profile.get("origin") == "deepseek" else "api"
+        if is_shortcut(secret):
+            secret = resolve_shortcut(provider, endpoint, secret)
+        if any(ord(c) < 33 or ord(c) > 126 for c in secret):
+            raise AIError("密钥中含空格或不可用字符，请重新粘贴。")
+        return secret
+
+    def ai_save_provider(self, profile_id, data, secret):
+        incoming = ai_profiles.normalise_profile(data) if hasattr(ai_profiles, "normalise_profile") else None
+        if incoming is None:
+            # Keep the public command strict: only clean known fields are accepted.
+            if not isinstance(data, dict):
+                self.ai_status.setText("提供商配置格式不正确。")
+                return False
+            raw = dict(data)
+            origin = raw.get("origin")
+            if origin not in ai_profiles.template_ids() and origin != "custom":
+                origin = "custom"
+            raw["origin"] = origin
+            raw["id"] = profile_id or raw.get("id") or ai_profiles.new_id()
+            incoming = ai_profiles.normalise_profile(raw)
+        if incoming is None:
+            self.ai_status.setText("提供商配置格式不正确。")
+            return False
+        existing = self._ai_profile(profile_id) if profile_id else None
+        if profile_id and existing is None:
+            self.ai_status.setText("找不到要编辑的提供商。")
+            return False
+        if existing is not None:
+            incoming["id"] = existing["id"]
+            incoming["origin"] = existing.get("origin", incoming.get("origin", "custom"))
+        else:
+            origin = incoming.get("origin")
+            if origin in ai_profiles.template_ids() and any(p.get("origin") == origin for p in self.ai_profiles):
+                incoming["id"] = ai_profiles.new_id(origin)
+            elif any(p["id"] == incoming["id"] for p in self.ai_profiles):
+                incoming["id"] = ai_profiles.new_id("custom")
+        try:
+            ai_profiles.validate_profile(incoming)
+            key = self._ai_resolve_secret(incoming, secret)
+        except (ai_profiles.ProfileError, AIError) as error:
+            self.ai_status.setText(str(error))
+            return False
+        old_url = ""
+        if existing is not None:
+            try:
+                old_url = (ollama_base(existing["url"]) if existing.get("protocol") == "ollama"
+                           else api_endpoint(existing["url"], existing.get("protocol", "openai-chat")))
+            except Exception:
+                old_url = existing.get("url", "")
+        new_url = ""
+        try:
+            new_url = (ollama_base(incoming["url"]) if incoming.get("protocol") == "ollama"
+                       else api_endpoint(incoming["url"], incoming.get("protocol", "openai-chat")))
+        except Exception:
+            new_url = incoming.get("url", "")
+        if existing is not None and old_url != new_url:
+            self.ai_keys.pop(existing["id"], None)
+        if key:
+            self.ai_keys[incoming["id"]] = key
+        profiles = [incoming if p["id"] == incoming["id"] else p for p in self.ai_profiles]
+        if existing is None:
+            profiles.append(incoming)
+        active = {"provider": incoming["id"], "model": self.ai_active.get("model", "")} \
+            if existing is None and not any(p.get("models") for p in self.ai_profiles) \
+            else dict(self.ai_active)
+        if existing is not None and self.ai_active.get("provider") == existing["id"]:
+            active = {"provider": incoming["id"], "model": self.ai_active.get("model", "")}
+        success = self._ai_commit(profiles, active, f"已保存提供商「{incoming['name']}」。")
+        if success and key:
+            self.ai_status.setText("AI 提供商已保存；API 密钥仅在本次运行有效。")
+        return success
+
+    def ai_delete_provider(self, profile_id):
+        if self._ai_profile(profile_id) is None:
+            self.ai_status.setText("找不到要删除的提供商。")
+            return False
+        profiles = [profile for profile in self.ai_profiles if profile["id"] != profile_id]
+        self.ai_keys.pop(profile_id, None)
+        return self._ai_commit(profiles, self.ai_active, "已删除提供商。")
+
+    def ai_discover_models(self, profile_id, data, secret):
+        profile = self._ai_profile(profile_id) if profile_id else None
+        raw = data if isinstance(data, dict) else {}
+        if profile is not None:
+            raw = {**profile, **raw}
+        if not isinstance(raw.get("name"), str) or not raw["name"].strip():
+            raw["name"] = raw.get("name") or "自定义 API"
+        candidate = dict(raw)
+        candidate["id"] = profile_id or raw.get("id") or "preview"
+        candidate["origin"] = (profile or {}).get("origin", candidate.get("origin", "custom"))
+        if candidate["origin"] not in ai_profiles.template_ids() and candidate["origin"] != "custom":
+            candidate["origin"] = "custom"
+        normalised = ai_profiles.normalise_profile(candidate)
+        if normalised is None:
+            self.ai_status.setText("API 地址或协议格式不正确。")
+            return {"ok": False, "message": "API 地址或协议格式不正确。"}
+        try:
+            ai_profiles.validate_profile(normalised)
+        except ai_profiles.ProfileError as error:
+            self.ai_status.setText(str(error))
+            return {"ok": False, "message": str(error)}
+        old_key, _source = self._ai_key(profile) if profile is not None else ("", "")
+        key = ""
+        if secret and secret.strip():
+            try:
+                key = self._ai_resolve_secret(normalised, secret)
+            except (ai_profiles.ProfileError, AIError) as error:
+                self.ai_status.setText(str(error))
+                return {"ok": False, "message": str(error)}
+        elif profile is not None:
+            try:
+                old_endpoint = (ollama_base(profile["url"]) if profile.get("protocol") == "ollama"
+                                else api_endpoint(profile["url"], profile.get("protocol", "openai-chat")))
+                new_endpoint = (ollama_base(normalised["url"]) if normalised.get("protocol") == "ollama"
+                                else api_endpoint(normalised["url"], normalised.get("protocol", "openai-chat")))
+            except Exception:
+                old_endpoint, new_endpoint = profile.get("url", ""), normalised.get("url", "")
+            if old_endpoint == new_endpoint:
+                key = old_key
+        try:
+            protocol = normalised.get("protocol", "openai-chat")
+            url = normalised.get("url", "")
+            if protocol == "ollama":
+                config = AIConfig(url, "", provider="ollama", protocol="ollama")
+            else:
+                config = AIConfig(url, "", key, protocol=protocol)
+            models = available_models(config)
+        except AIError as error:
+            self.ai_status.setText(str(error))
+            return {"ok": False, "message": str(error)}
+        self.ai_status.setText(f"找到 {len(models)} 个可用模型。")
+        return {"ok": True, "models": models, "message": f"找到 {len(models)} 个可用模型。"}
+
+    def ai_restore_defaults(self, profile_id):
+        profile = self._ai_profile(profile_id)
+        if profile is None:
+            return False
+        try:
+            ai_profiles.restore_default_models(profile)
+        except ai_profiles.ProfileError as error:
+            self.ai_status.setText(str(error))
+            return False
+        return self._ai_commit(self.ai_profiles, self.ai_active, "已恢复默认模型目录。")
 
     def select_ai_provider(self, _index=None):
         provider = self.ai_provider.currentData()
@@ -854,11 +1195,16 @@ class SettingsPage(QWidget):
             self.message.setText("找不到指定的 ffprobe.exe，请检查路径。")
             return
         try:
-            values.update(self.ai_settings_values())
-            saved = self.store_settings(values)
+            if self.ai_profiles_mode:
+                saved = self.save_values(values)
+            else:
+                values.update(self.ai_settings_values())
+                saved = self.store_settings(values)
         except AIError as error:
             self.message.setText(str(error))
             return
+        if saved:
+            self.values.update(values)
         if not saved:
             self.message.setText("本地设置保存失败，请检查数据目录写入权限。")
             return

@@ -5,7 +5,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 ## 当前基线
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.33](https://github.com/yhy-202612/classfix/releases/tag/v1.9.33)，发布提交 `3e00ac8`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。最近正式发布为 1.9.33。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前 `main` 在 1.9.33 上叠加了未发布的 AI 模型配置改动；最近正式发布仍为 1.9.33。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.33 已发布完整包（106,964,025 字节，SHA-256 `32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2`）和 1.9.32→1.9.33 增量包（11,936,449 字节，SHA-256 `f894ff8ee5372b60b36204edf0fa4d51879211a48fa1dc69c9dd6550596839b4`）。本版由 Python 3.11.4 构建；1.9.32 由 Python 3.12.2 构建，运行时指纹不同，1.9.32 客户端按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.31 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.31-backup-20261220-210219`；工作区归档位于 `EveTech-1.9.33-Windows-x64`。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
@@ -62,6 +62,16 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 声音诊断会收集 WPS 演示相关进程的音频会话；内存优化遇到 PowerPoint 或 WPS 演示进程会跳过；短时媒体追踪允许 WPS 演示进程目标。WPS 原生 `.dps`/`.dpt` 暂不直接解析，需在 WPS 中另存为 `.pptx`。
 - 声音测试默认播放 `client/assets/sound-test-music.wav`（RADIO HUMMINGBIRD《true feelings》开头 10 秒，CC0，来源和许可见同目录 `sound-test-music.txt`），带淡入淡出；也可用环境变量 `EVETECH_SOUND_TEST_MUSIC` 或界面「选择音频文件…」覆盖。资产缺失时回退生成的提示音。`build-exe.ps1` 会把 `assets` 目录复制进发布包。
 - AI 服务按地址隔离配置，诊断只发送用户确认的允许字段。课件、原始日志和私人部署文件留在本机。源码、发布目录和增量包均不得混入个人配置或凭据。
+
+### AI 模型配置（2026-12-20，未发布）
+
+- 「设置 → AI 服务」改为多提供商模型配置页。提供商保存在设置键 `ai_profiles`，当前选择保存在 `ai_current`；旧版 `ai_url`/`ai_model`/`ai_provider`/`ollama_*` 在没有 `ai_profiles` 时仍走原读取路径，首次进入新页面会把旧设置迁移成等价的 DeepSeek、MiniMax、Ollama 或自定义提供商。数据、迁移、规范化、校验和地址解析在 `client/evetech/ai_profiles.py`。
+- 每个提供商可编辑显示名称、API 地址、API 协议（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Ollama 本机）、重试策略和多个模型。模型可编辑 ID、显示名称、上下文窗口、最大输出 token 数、输入类型（文本/图片）、推理等级开关及档位到 API 参数值的映射。列表支持添加、从模板新建、编辑、删除、上下移动、恢复默认模型和获取可用模型。当前使用的模型在页面顶部切换。
+- 经典与经典回退使用 `client/evetech/ui/ai_service.py` 的原生列表和模态编辑器；液态玻璃使用 `client/examples/controls.tsx` 的 `AIServiceSettings`，`controls.html` 已用 `examples/build.sh` 重建。玻璃页新增 `saveAIProvider` / `deleteAIProvider` / `selectAIModel` / `discoverAIModels` 桥接命令，命令返回 `{ok, message, models?}`；`weblayer.COMMANDS` 同步登记。两个界面共用 `SettingsPage` 的数据和校验逻辑。旧原生 AI 控件保留为兼容层并隐藏，旧 `saveAI` 桥接命令仍在。
+- API 密钥**保持 EveTech 原有约定**：只存在当前进程内存（`SettingsPage.ai_keys`），不写入设置数据库、Windows 凭据管理器或任何文件。页面显示“使用本次会话/环境变量的 API 密钥”提示，DeepSeek 六位快捷码仍只在保存时解锁到会话内存。因此没有复刻 DSH 的“使用已保存的 API key”持久化。旧版快捷码的会话内行为保持。
+- 运行时接入：`AIConfig` 增加 `protocol`、`max_output`、`image_input`、`reasoning_effort`、`retry`。`providers.api_endpoint` / `models_address` 按协议解析地址；Chat / Responses / Messages 分别使用 `max_tokens` / `max_output_tokens` / `max_tokens`；模型输入类型不含图片时圈屏问答会明确拒绝；`retry=transient` 只对 429、5xx 和网络错误重试；`desktop_goose` 与 `GooseAPI` 保留协议。`reasoning_effort` 字段已预留但页面尚没有选择当前推理档位的入口，推理等级和上下文窗口目前只保存/展示。获取可用模型使用同步请求，网络慢时会阻塞界面。
+- 验证（2026-12-20）：Python 3.13.15 / PySide6 6.8.3 / PyInstaller 6.22.3（`client/.venv`）通过 `test_ai_profiles.py`（7 项）、`test_ai_settings.py`（6 项）及既有 `test_ai_storage.py`、`test_api_providers.py`、`test_ollama.py`、`test_deepseek_shortcut.py`、`test_desktop_goose.py`、`test_screenshot.py`、`test_glass_workspace.py`、`test_settings_layout.py`、`test_download_progress.py`、`test_shell.py`、`test_modules.py`、`test_performance.py`；`tools/quick_check.py` 通过。液态玻璃页另用无头 Chrome + 真实设置状态快照预览了提供商列表、编辑卡片、模型选项和推理等级，无 JS 运行时错误；**尚未在真实 WebView2 和真实点击中验收，也未在目标教室机复测**。
+- 下一步：下一版发布前提升版本号，更新根 README、客户端 README 和发布说明中已过时的「保存 AI 设置」「选择服务提供方」入口；决定是否允许用 Windows 受保护存储持久化 API 密钥；为推理档位增加请求入口；把获取可用模型改成后台任务，并做真实 WebView2 和经典界面验收。当前正式版 1.9.33 不包含这个页面。
 
 ### 性能与使用流畅度（2026-12-20）
 

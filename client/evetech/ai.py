@@ -3,12 +3,14 @@
 import base64
 import json
 import re
+import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
-from .providers import MINIMAX_HOSTS, api_address, api_answer, api_request
+from .providers import (MINIMAX_HOSTS, api_address, api_answer, api_endpoint, api_headers,
+                        api_request, models_address, request_protocol)
 from .flow import QUESTIONS
 from .model import RECOVERY, STATUS, SYMPTOMS
 
@@ -45,10 +47,15 @@ class AIConfig:
     model: str
     token: str = ""
     provider: str = "api"
+    protocol: str = ""
+    max_output: int = 0
+    image_input: bool = True
+    reasoning_effort: str = ""
+    retry: str = ""
 
     @property
     def is_ollama(self):
-        return self.provider == "ollama"
+        return self.provider == "ollama" or self.protocol == "ollama"
 
     @classmethod
     def from_settings(cls, settings, token=""):
@@ -80,7 +87,9 @@ def validate_config(config):
                           "Choose a downloaded Ollama model in AI settings.")
         return
     try:
-        if not api_address(config.url):
+        endpoint = (api_endpoint(config.url, config.protocol) if config.protocol
+                    else api_address(config.url))
+        if not endpoint:
             raise ValueError
     except ValueError as error:
         raise AIError("请输入 HTTPS 服务地址，支持 Chat Completions、Responses 和 Messages。本机可用 HTTP。") from error
@@ -183,6 +192,79 @@ def ollama_models(url):
     return dict(sorted(models.items(), key=lambda item: item[0].casefold()))
 
 
+def _model_list_entry(entry):
+    if isinstance(entry, str):
+        entry = {"id": entry}
+    if not isinstance(entry, dict):
+        return None
+    name = entry.get("id") or entry.get("name") or entry.get("model")
+    if not isinstance(name, str) or name != name.strip() or not 0 < len(name) <= 150:
+        return None
+    item = {"id": name}
+    label = entry.get("display_name") or entry.get("name")
+    if isinstance(label, str) and label.strip() and label.strip() != name:
+        item["name"] = label.strip()
+    for source, target in (("context_window", "context_window"), ("context_length", "context_window"),
+                           ("max_output_tokens", "max_output_tokens"), ("max_tokens", "max_output_tokens")):
+        value = entry.get(source)
+        if target not in item and isinstance(value, (int, float, str)) and not isinstance(value, bool):
+            item[target] = str(value)
+    for source in ("input_types", "input", "modalities"):
+        value = entry.get(source)
+        if isinstance(value, list):
+            types = [kind for kind in ("text", "image") if kind in value]
+            if types:
+                item["input_types"] = types
+            break
+    return item
+
+
+def available_models(config):
+    """List models advertised by a provider, for the model-editor fetch button."""
+    if config.is_ollama:
+        models = ollama_models(config.url)
+        return [{"id": name, "name": name, **({"input_types": ["text", "image"]}
+                                                  if "vision" in capabilities else {"input_types": ["text"]})}
+                for name, capabilities in models.items()]
+    protocol = config.protocol or request_protocol(config.url)
+    try:
+        endpoint = models_address(config.url, protocol)
+    except ValueError as error:
+        raise AIError("API 地址格式不受支持，无法获取模型列表。") from error
+    headers = api_headers(endpoint, config.token, protocol)
+    request = urllib.request.Request(endpoint, headers=headers, method="GET")
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+            raw = response.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise AIError("模型列表响应过大。")
+        data = json.loads(raw)
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise AIError("API 密钥无效或没有读取模型列表的权限。") from error
+        if error.code == 404:
+            raise AIError("该服务没有提供模型列表接口，可以手动添加模型。") from error
+        raise AIError(f"读取模型列表时服务返回 HTTP {error.code}。") from error
+    except (OSError, ValueError, TypeError) as error:
+        raise AIError("读取模型列表失败，请检查网络和 API 地址。") from error
+    if isinstance(data, dict):
+        entries = data.get("data", data.get("models"))
+    else:
+        entries = data
+    if not isinstance(entries, list):
+        raise AIError("AI 服务没有返回有效的模型列表。")
+    result = []
+    seen = set()
+    for entry in entries[:1000]:
+        item = _model_list_entry(entry)
+        if item and item["id"] not in seen:
+            seen.add(item["id"])
+            result.append(item)
+    if not result:
+        raise AIError("AI 服务没有返回可用模型。")
+    return result
+
+
 def _ollama_chat(config, messages, *, vision=False):
     base = ollama_base(config.url)
     models = ollama_models(base)
@@ -199,7 +281,7 @@ def _ollama_chat(config, messages, *, vision=False):
                           "This Ollama model accepts text only. Choose a vision model in AI settings.")
     response = _ollama_json(base, "/api/chat", {
         "model": config.model, "messages": messages, "stream": False, "think": False,
-        "keep_alive": "30s", "options": {"num_predict": 900},
+        "keep_alive": "30s", "options": {"num_predict": config.max_output or 900},
     }, timeout=OLLAMA_TIMEOUT, vision=vision)
     message = response.get("message")
     content = message.get("content") if isinstance(message, dict) else None
@@ -226,6 +308,8 @@ def analyze(config, data):
 
 def ask_screenshot(config, question, png):
     validate_config(config)
+    if not config.image_input:
+        raise AIError("这个模型没有标记为支持图片输入。请在「设置 → AI 服务」中修改模型输入类型，或选择支持图片的模型。")
     question = question.strip()
     if not question or len(question) > SCREENSHOT_QUESTION_LIMIT:
         raise AIError("请输入 1 到 2000 个字符的问题。")
@@ -257,22 +341,31 @@ def ask_screenshot(config, question, png):
 
 def _chat(config, messages, *, timeout, image_options=None):
     validate_config(config)
-    config = AIConfig(api_address(config.url), config.model, config.token)
+    endpoint = api_endpoint(config.url, config.protocol) if config.protocol else api_address(config.url)
+    config = replace(config, url=endpoint)
     headers, options = api_request(config, messages, image_options)
     payload = json.dumps(options, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(config.url, data=payload, headers=headers, method="POST")
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-            raw = response.read(256 * 1024 + 1)
-        if len(raw) > 256 * 1024:
-            raise AIError("AI 响应过大。")
-        answer = api_answer(json.loads(raw))
-        if not answer:
-            raise AIError("AI 服务未能回答这个问题。请检查模型权限、内容限制或输出长度。")
-        return answer
-    except urllib.error.HTTPError as error:
-        if image_options is not None and error.code in (400, 415, 422):
-            raise AIError("AI 服务拒绝了截图请求。请确认所选模型支持图片输入，然后重试。") from error
-        raise AIError(f"AI 服务返回 HTTP {error.code}。请核对地址、模型及密钥。") from error
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-        raise AIError("AI 请求失败或响应格式不受支持。请核对服务连接和配置。") from error
+    attempts = 3 if config.retry in ("transient", "all") else 1
+    for attempt in range(attempts):
+        request = urllib.request.Request(config.url, data=payload, headers=headers, method="POST")
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+                raw = response.read(256 * 1024 + 1)
+            if len(raw) > 256 * 1024:
+                raise AIError("AI 响应过大。")
+            answer = api_answer(json.loads(raw))
+            if not answer:
+                raise AIError("AI 服务未能回答这个问题。请检查模型权限、内容限制或输出长度。")
+            return answer
+        except urllib.error.HTTPError as error:
+            if attempt + 1 < attempts and error.code in (429, 500, 502, 503, 504):
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            if image_options is not None and error.code in (400, 415, 422):
+                raise AIError("AI 服务拒绝了截图请求。请确认所选模型支持图片输入，然后重试。") from error
+            raise AIError(f"AI 服务返回 HTTP {error.code}。请核对地址、模型及密钥。") from error
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+            if isinstance(error, OSError) and attempt + 1 < attempts:
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            raise AIError("AI 请求失败或响应格式不受支持。请核对服务连接和配置。") from error

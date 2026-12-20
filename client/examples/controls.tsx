@@ -52,6 +52,13 @@ function useWebgl() {
 type Option = {value:string, label:string}
 type Palette = Record<string,string>
 type Motion = {value:number, min:number, max:number, step:number, title:string, suffix:string}
+type AiLevel = {level:string, value:string}
+type AiModel = {id:string, name:string, context_window:string, max_output_tokens:string,
+  input_types:string[], reasoning:boolean, levels:AiLevel[]}
+type AiProvider = {id:string, name:string, origin:string, protocol:string, url:string, retry:string,
+  models:AiModel[], custom?:boolean, has_defaults?:boolean, has_key?:boolean, key_hint?:string,
+  key_source?:string, needs_key?:boolean, ready?:boolean, protocol_label?:string, retry_label?:string}
+type AiData = {ok:boolean, message?:string, models?:Partial<AiModel>[]}
 type State = {
   presets:(Option & {url:string,model:string})[], workspace:Shell,
   section:string, version:string, location:string, theme:string, material:string, dark:boolean, palette:Palette,
@@ -59,6 +66,9 @@ type State = {
   popupSeconds:number, popupMin:number, popupMax:number,
   startup:boolean, eventLog:string, path:string, detected:string, provider:string, url:string, model:string,
   ollama:string, ollamaModel:string, models:Option[], aiStatus:string, localStatus:string, readingModels:boolean,
+  aiProviders:AiProvider[], aiCurrent:{provider:string, model:string}, aiCatalog:AiProvider[],
+  aiProtocols:Option[], aiRetries:Option[], aiInputTypes:Option[], aiThinkingLevels:string[],
+  aiAccount:{name:string, signedIn:boolean}, aiError:string,
   auto:boolean, updateLabel:string, updateStatus:string, updateAction:string, updating:boolean,
   updateDownloading:boolean, updateProgress:number, updateProgressMax:number,
   goose:boolean, weekends:boolean, debug:boolean, keyboard:boolean, stock:boolean, folder:string,
@@ -77,6 +87,10 @@ type Bridge = Commands & {
   saveMemory:(enabled:boolean, done:Result)=>void
   saveUpdates:(on:boolean, done:Result)=>void, saveBing:(on:boolean,done:Result)=>void
   saveAI:(provider:string,url:string,model:string,secret:string,address:string,local:string,done:Result)=>void
+  saveAIProvider:(id:string, data:AiProvider, secret:string, done:(result:AiData)=>void)=>void
+  deleteAIProvider:(id:string, done:(result:AiData)=>void)=>void
+  selectAIModel:(provider:string, model:string, done:(result:AiData)=>void)=>void
+  discoverAIModels:(id:string, data:AiProvider, secret:string, done:(result:AiData)=>void)=>void
   refreshModels:(address:string)=>void
   saveGoose:(enabled:boolean,weekends:boolean,debug:boolean,keyboard:boolean,stock:boolean,
              motion:Record<string,number>,motionOnly:boolean,done:Result)=>void
@@ -115,6 +129,403 @@ function Notice({text,live=true}:{text:string,live?:boolean}) {
   return text ? <p role={live ? 'status' : undefined}>{text}</p> : null
 }
 
+const clone = <T,>(value:T):T => JSON.parse(JSON.stringify(value))
+const DEFAULT_AI_LEVELS: AiLevel[] = [
+  {level:'off', value:'关闭思考'}, {level:'low', value:'low'},
+  {level:'medium', value:'medium'}, {level:'high', value:'high'},
+]
+const blankProvider = (): AiProvider => ({
+  id:'', name:'自定义 API', origin:'custom', protocol:'openai-chat', url:'', retry:'transient',
+  models:[], custom:true, has_defaults:false,
+})
+
+function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:string,toast:(message:string)=>void}) {
+  type Edit = {id:string, isNew:boolean, data:AiProvider}
+  const [editing,setEditing] = useState<Edit|null>(null)
+  const [secret,setSecret] = useState('')
+  const [customOpen,setCustomOpen] = useState(false)
+  const [expanded,setExpanded] = useState<Record<number,boolean>>({})
+  const [dragged,setDragged] = useState<number|null>(null)
+  const [fetching,setFetching] = useState(false)
+  const [saving,setSaving] = useState(false)
+  const [message,setMessage] = useState('')
+  const original = editing && !editing.isNew ? s.aiProviders.find(p=>p.id===editing.id) : undefined
+  const hasKey = !!(original?.has_key || editing?.data.has_key)
+  const keySource = original?.key_source || editing?.data.key_source || ''
+  const endpointChanged = !!(original && (original.protocol !== editing!.data.protocol || original.url !== editing!.data.url))
+  const templateOptions = [{value:'custom', label:'自定义 API'},
+    ...s.aiCatalog.map(t=>({value:t.origin, label:t.name}))]
+
+  const currentModels = s.aiProviders.flatMap(p => p.models.map(m=>({
+    value:p.id+'|'+m.id, label:p.name+' · '+(m.name || m.id),
+  })))
+  const currentValue = s.aiCurrent.model ? s.aiCurrent.provider+'|'+s.aiCurrent.model : ''
+  const currentTemplate = editing?.isNew ? (editing.data.origin || 'custom') : ''
+
+  function beginEdit(provider:AiProvider) {
+    setEditing({id:provider.id, isNew:false, data:clone(provider)})
+    setSecret(''); setCustomOpen(false); setExpanded({}); setMessage('')
+  }
+  function beginAdd() {
+    setEditing({id:'', isNew:true, data:blankProvider()})
+    setSecret(''); setCustomOpen(true); setExpanded({}); setMessage('')
+  }
+  function changeTemplate(origin:string) {
+    const template = s.aiCatalog.find(t=>t.origin===origin)
+    setEditing(old => old ? {...old, data: template ? {...clone(template), id:''} : blankProvider()} : old)
+    setExpanded({}); setMessage('')
+  }
+  function changeDraft(patch:Partial<AiProvider>) {
+    setEditing(old => old ? {...old, data:{...old.data, ...patch}} : old)
+  }
+  function changeModel(index:number, patch:Partial<AiModel>) {
+    setEditing(old => {
+      if(!old) return old
+      const models = old.data.models.map((model,i)=>i===index ? {...model, ...patch} : model)
+      return {...old, data:{...old.data, models}}
+    })
+  }
+  function addModel() {
+    if(!editing) return
+    const index = editing.data.models.length
+    const models = [...editing.data.models, {id:'', name:'', context_window:'', max_output_tokens:'',
+      input_types:['text','image'], reasoning:false, levels:[]}]
+    setEditing(old => old ? {...old, data:{...old.data, models}} : old)
+    setExpanded(old => ({...old, [index]:true}))
+  }
+  function removeModel(index:number) {
+    setEditing(old => old ? {...old, data:{...old.data, models:old.data.models.filter((_,i)=>i!==index)}} : old)
+    setExpanded({})
+  }
+  function moveModel(index:number, delta:number) {
+    setEditing(old => {
+      if(!old) return old
+      const target = index + delta
+      if(target < 0 || target >= old.data.models.length) return old
+      const models = [...old.data.models]
+      ;[models[index], models[target]] = [models[target], models[index]]
+      return {...old, data:{...old.data, models}}
+    })
+    setExpanded({})
+  }
+  function dropModel(target:number) {
+    if(dragged === null || dragged === target) { setDragged(null); return }
+    setEditing(old => {
+      if(!old) return old
+      const models = [...old.data.models]
+      const [moved] = models.splice(dragged, 1)
+      models.splice(target, 0, moved)
+      return {...old, data:{...old.data, models}}
+    })
+    setDragged(null)
+    setExpanded({})
+  }
+  function toggleInput(index:number, kind:string) {
+    setEditing(old => {
+      if(!old) return old
+      const models = old.data.models.map((model,i)=>{
+        if(i!==index) return model
+        const next = model.input_types.includes(kind)
+          ? model.input_types.filter(value=>value!==kind)
+          : [...model.input_types, kind]
+        return {...model, input_types: next.length ? next : [kind]}
+      })
+      return {...old, data:{...old.data, models}}
+    })
+  }
+  function changeReasoning(index:number, enabled:boolean) {
+    setEditing(old => {
+      if(!old) return old
+      const models = old.data.models.map((model,i)=>{
+        if(i!==index) return model
+        if(!enabled) return {...model, reasoning:false}
+        return {...model, reasoning:true, levels: model.levels.length ? model.levels : clone(DEFAULT_AI_LEVELS)}
+      })
+      return {...old, data:{...old.data, models}}
+    })
+  }
+  function changeLevel(modelIndex:number, levelIndex:number, patch:Partial<AiLevel>) {
+    setEditing(old => {
+      if(!old) return old
+      const models = old.data.models.map((model,i)=>i===modelIndex ? {
+        ...model, levels: model.levels.map((level,j)=>{
+          if(j!==levelIndex) return level
+          const next = {...level, ...patch}
+          if(patch.level && patch.level !== level.level) {
+            const current = level.value.trim()
+            if(patch.level === 'off') next.value = '关闭思考'
+            else if(!current || current === level.level || level.level === 'off') next.value = patch.level
+          }
+          return next
+        }),
+      } : model)
+      return {...old, data:{...old.data, models}}
+    })
+  }
+  function addLevel(modelIndex:number) {
+    setEditing(old => {
+      if(!old) return old
+      const models = old.data.models.map((model,i)=>{
+        if(i!==modelIndex) return model
+        const used = new Set(model.levels.map(level=>level.level))
+        const level = s.aiThinkingLevels.find(item=>!used.has(item))
+        if(!level) return model
+        return {...model, levels:[...model.levels, {level, value: level==='off' ? '关闭思考' : level}]}
+      })
+      return {...old, data:{...old.data, models}}
+    })
+  }
+  function removeLevel(modelIndex:number, levelIndex:number) {
+    setEditing(old => old ? {...old, data:{...old.data, models:old.data.models.map((model,i)=>i===modelIndex ? {
+      ...model, levels: model.levels.filter((_,j)=>j!==levelIndex),
+    } : model)}} : old)
+  }
+  function restoreModels() {
+    if(!editing) return
+    const template = s.aiCatalog.find(t=>t.origin===editing.data.origin)
+    if(!template) {
+      setMessage('这个提供商没有内置的默认模型目录。')
+      return
+    }
+    changeDraft({models:clone(template.models)})
+    setExpanded({})
+    setMessage('已恢复默认模型目录，保存后生效。')
+  }
+  function discoverModels() {
+    if(!editing || fetching) return
+    setFetching(true)
+    setMessage('正在获取可用模型…')
+    host.discoverAIModels(editing.isNew ? '' : editing.id, editing.data, secret, result=>{
+      setFetching(false)
+      if(!result?.ok) {
+        setMessage(result?.message || '读取模型列表失败。')
+        return
+      }
+      const found = result.models || []
+      setEditing(old => {
+        if(!old) return old
+        const seen = new Set(old.data.models.map(model=>model.id))
+        const incoming = found.flatMap(raw=>{
+          const id = String(raw.id || '').trim()
+          if(!id || seen.has(id)) return []
+          seen.add(id)
+          const input = Array.isArray(raw.input_types)
+            ? raw.input_types.filter(value=>value==='text' || value==='image') : []
+          return [{
+            id, name: raw.name || id, context_window: raw.context_window || '',
+            max_output_tokens: raw.max_output_tokens || '', input_types: input.length ? input : ['text','image'],
+            reasoning:false, levels:[],
+          }]
+        })
+        return {...old, data:{...old.data, models:[...old.data.models, ...incoming]}}
+      })
+      setMessage(`找到 ${found.length} 个可用模型${found.length ? '（已追加新模型，保留现有设置）' : ''}。`)
+    })
+  }
+  function validateDraft(): string {
+    if(!editing) return ''
+    if(!editing.data.name.trim()) return '请输入显示名称。'
+    if(!editing.data.url.trim()) return '请输入 API 地址。'
+    const ids = new Set<string>()
+    for(const model of editing.data.models) {
+      const id = model.id.trim()
+      if(!id) return '模型 ID 不能为空。'
+      if(ids.has(id)) return `模型 ID「${id}」重复。`
+      ids.add(id)
+      if(!model.input_types.length) return `模型「${id}」至少需要选择一种输入类型。`
+      for(const [label, value] of [['上下文窗口', model.context_window], ['最大输出 token 数', model.max_output_tokens]] as const) {
+        if(value.trim() && !/^[0-9]+\s*[KkMm]?$/.test(value.trim())) return `${label}需要是非负整数，可带 K 或 M 单位。`
+      }
+      if(model.reasoning) {
+        const levels = new Set<string>()
+        for(const level of model.levels) {
+          if(levels.has(level.level)) return `模型「${id}」存在重复的推理档位。`
+          if(!level.value.trim()) return `模型「${id}」的推理档位缺少 API 参数值。`
+          levels.add(level.level)
+        }
+        if(!model.levels.some(level=>level.level!=='off')) return `模型「${id}」至少需要一个非 off 档位。`
+      }
+    }
+    return ''
+  }
+  function saveProvider() {
+    if(!editing || saving || fetching) return
+    const error = validateDraft()
+    if(error) { setMessage(error); return }
+    setSaving(true)
+    setMessage('')
+    host.saveAIProvider(editing.isNew ? '' : editing.id, editing.data, secret, result=>{
+      setSaving(false)
+      if(!result?.ok) {
+        setMessage(result?.message || '保存失败，请检查设置。')
+        return
+      }
+      setEditing(null); setSecret(''); setMessage(''); setExpanded({})
+      toast('提供商已保存')
+    })
+  }
+  function removeProvider(provider:AiProvider) {
+    if(!window.confirm(`确定删除「${provider.name}」吗？`)) return
+    host.deleteAIProvider(provider.id, result=>{
+      if(!result?.ok) toast(result?.message || '删除失败')
+      else toast('提供商已删除')
+    })
+  }
+  function modelHeader() {
+    if(!editing) return ''
+    const template = s.aiCatalog.find(t=>t.origin===editing.data.origin)
+    const customCatalog = !template || JSON.stringify(template.models) !== JSON.stringify(editing.data.models)
+    return customCatalog ? '已自定义模型目录' : '使用默认模型目录'
+  }
+
+  return <>
+    <div className="ai-current-line">
+      {currentModels.length ? <GlassSelect label="当前使用" options={currentModels}
+        value={currentValue} onValueChange={value=>{
+          if(!value || value === currentValue) return
+          const [provider, model] = value.split('|')
+          if(!provider || !model) return
+          host.selectAIModel(provider, model, result=>{
+            if(!result?.ok) toast(result?.message || '切换模型失败')
+            else toast('当前模型已切换')
+          })
+        }}/> : <p>还没有可用模型。添加一个提供商并配置模型后在这里选择。</p>}
+    </div>
+    {s.aiError ? <Notice text={s.aiError}/> : null}
+    {s.aiAccount?.signedIn ? <div className="ai-provider ai-account">
+      <span className="ai-dot ok" aria-hidden="true"/>
+      <span className="ai-name">{s.aiAccount.name}</span>
+      <span className="ai-tag">已登录</span>
+    </div> : null}
+    {s.aiProviders.length === 0 ? <Notice text="还没有配置模型提供商。添加一个提供商，填入 API 密钥和模型目录后即可使用。"/> : null}
+    {editing ? <section className="ai-editor" aria-label={editing.isNew ? '添加模型提供商' : `编辑 ${editing.data.name}`}>
+      <div className="ai-editor-head">
+        <span className="ai-name">{editing.isNew ? '添加模型提供商' : editing.data.name}</span>
+        <span className={"ai-dot " + ((editing.isNew ? !editing.data.needs_key : (editing.data.ready ?? true)) ? 'ok' : 'missing')} aria-hidden="true"/>
+      </div>
+      {editing.isNew ? <GlassSelect label="模板" options={templateOptions} value={currentTemplate} onValueChange={changeTemplate}/> : null}
+      <div className="field">
+        <span>API 密钥 <span className="ai-help" title="API 密钥只在本次运行有效。退出后需重新输入；可填写 DeepSeek 六位快捷码。">?</span></span>
+        <GlassInput className="w-full!" aria-label="API 密钥" value={secret} type="password" autoComplete="new-password"
+          clearLabel="清空" onValueChange={setSecret} placeholder={
+            endpointChanged && hasKey ? '地址已修改，请重新输入 API 密钥'
+              : hasKey ? `使用${keySource==='env' ? '环境变量' : '本次会话'}的 API 密钥${original?.key_hint ? `（${original.key_hint}）` : ''}，留空保持不变`
+              : '输入 API 密钥（仅本次运行有效，DeepSeek 可输入六位快捷码）'}/>
+      </div>
+      {endpointChanged && hasKey ? <p className="ai-key-hint warn">地址已修改，保存时会清除本次会话的旧 API 密钥。</p>
+        : hasKey && !secret ? <p className="ai-key-hint">{keySource==='env' ? '使用环境变量中的 API 密钥。' : '使用本次会话的 API 密钥。'}</p>
+          : <p>API 密钥只在本次运行有效，退出后需重新输入。</p>}
+      <button type="button" className="ai-section-toggle" aria-expanded={customOpen}
+        onClick={()=>setCustomOpen(value=>!value)}>
+        <span aria-hidden="true">{customOpen ? '⌄' : '›'}</span> 自定义设置
+      </button>
+      {customOpen ? <>
+        <div className="ai-editor-grid">
+          <div className="field"><span>显示名称</span><GlassInput className="w-full!" aria-label="显示名称"
+            value={editing.data.name} onValueChange={name=>changeDraft({name})} placeholder="用于在列表中区分提供商"/></div>
+          <div className="field"><span>API 地址</span><GlassInput className="w-full!" aria-label="API 地址"
+            value={editing.data.url} onValueChange={url=>changeDraft({url})}
+            placeholder={editing.data.protocol==='ollama' ? 'http://127.0.0.1:11434'
+              : editing.data.protocol==='anthropic-messages' ? 'https://服务地址' : 'https://服务地址/v1'}/></div>
+        </div>
+        <div className="ai-editor-grid">
+          <GlassSelect label="API 协议" options={s.aiProtocols} value={editing.data.protocol}
+            onValueChange={protocol=>changeDraft({protocol})}/>
+          <GlassSelect label="重试策略" options={s.aiRetries} value={editing.data.retry}
+            onValueChange={retry=>changeDraft({retry})}/>
+        </div>
+        <div className="ai-model-head">
+          <div><strong>模型目录</strong><span className="ai-muted">{modelHeader()}</span></div>
+          <div className="line">
+            <GlassButton disabled={!editing.data.has_defaults || fetching || saving} onClick={restoreModels}>恢复默认模型</GlassButton>
+            <GlassButton disabled={fetching || saving} onClick={discoverModels}>{fetching ? '正在获取…' : '获取可用模型'}</GlassButton>
+          </div>
+        </div>
+        <div className="ai-model-list">
+          {editing.data.models.map((model,index)=><div className={"ai-model" + (dragged===index ? ' dragging' : '')} key={index}
+            onDragOver={event=>{ if(dragged!==null) event.preventDefault() }} onDrop={()=>dropModel(index)}>
+            <div className="ai-model-row">
+              <span className="ai-drag" draggable aria-label="拖动调整模型顺序" title="拖动调整模型顺序"
+                onDragStart={event=>{ setDragged(index); event.dataTransfer.effectAllowed='move' }}
+                onDragEnd={()=>setDragged(null)}>≡</span>
+              <GlassInput className="ai-model-id" aria-label="模型 ID" value={model.id}
+                onValueChange={id=>changeModel(index,{id})} placeholder="模型 ID"/>
+              <GlassInput className="ai-model-name" aria-label="模型显示名称" value={model.name}
+                onValueChange={name=>changeModel(index,{name})} placeholder="显示名称（可选）"/>
+              <span className="ai-row-tools">
+                <button type="button" className="ai-icon" title="上移" aria-label="上移模型"
+                  disabled={index===0} onClick={()=>moveModel(index,-1)}>↑</button>
+                <button type="button" className="ai-icon" title="下移" aria-label="下移模型"
+                  disabled={index===editing.data.models.length-1} onClick={()=>moveModel(index,1)}>↓</button>
+                <button type="button" className="ai-icon" title={expanded[index] ? '收起模型选项' : '展开模型选项'}
+                  aria-label={expanded[index] ? '收起模型选项' : '展开模型选项'}
+                  aria-expanded={!!expanded[index]}
+                  onClick={()=>setExpanded(old=>({...old,[index]:!old[index]}))}>{expanded[index] ? '⌄' : '›'}</button>
+                <button type="button" className="ai-icon danger" title="删除模型" aria-label="删除模型"
+                  onClick={()=>removeModel(index)}>🗑</button>
+              </span>
+            </div>
+            {expanded[index] ? <div className="ai-model-options">
+              <div className="ai-editor-grid">
+                <div className="field"><span>上下文窗口</span><GlassInput className="w-full!" aria-label="上下文窗口"
+                  value={model.context_window} onValueChange={context_window=>changeModel(index,{context_window})}
+                  placeholder="1M"/></div>
+                <div className="field"><span>最大输出 token 数</span><GlassInput className="w-full!" aria-label="最大输出 token 数"
+                  value={model.max_output_tokens} onValueChange={max_output_tokens=>changeModel(index,{max_output_tokens})}
+                  placeholder="128K"/></div>
+              </div>
+              <div className="ai-input-types"><span>输入类型</span><div className="line">
+                {s.aiInputTypes.map(item=><label className="plain" key={item.value}>
+                  <input type="checkbox" checked={model.input_types.includes(item.value)}
+                    onChange={()=>toggleInput(index,item.value)}/> {item.label}
+                </label>)}
+              </div></div>
+              <Toggle label="推理等级" color={accent} value={model.reasoning}
+                change={value=>changeReasoning(index,value)}/>
+              {model.reasoning ? <div className="ai-levels">
+                <div className="ai-level-head"><span>档位</span><span>API 参数值</span><span/></div>
+                {model.levels.map((level,levelIndex)=><div className="ai-level-row" key={levelIndex}>
+                  <select className="ai-select" aria-label="档位" value={level.level}
+                    onChange={event=>changeLevel(index,levelIndex,{level:event.target.value})}>
+                    {s.aiThinkingLevels.map(option=><option key={option} value={option}
+                      disabled={model.levels.some((other,j)=>j!==levelIndex && other.level===option)}>{option}</option>)}
+                  </select>
+                  <input className="ai-textinput" aria-label="API 参数值" value={level.value}
+                    disabled={level.level==='off'} onChange={event=>changeLevel(index,levelIndex,{value:event.target.value})}
+                    placeholder="API 参数值"/>
+                  <button type="button" className="ai-icon danger" title="删除档位" aria-label="删除档位"
+                    onClick={()=>removeLevel(index,levelIndex)}>🗑</button>
+                </div>)}
+                <div><GlassButton onClick={()=>addLevel(index)}>＋ 添加档位</GlassButton></div>
+              </div> : null}
+            </div> : null}
+          </div>)}
+        </div>
+        <div><GlassButton onClick={addModel}>＋ 添加模型</GlassButton></div>
+      </> : null}
+      {message ? <Notice text={message}/> : null}
+      <div className="actions">
+        <GlassButton disabled={fetching || saving} onClick={()=>{setEditing(null);setSecret('');setMessage('');setExpanded({})}}>取消</GlassButton>
+        <GlassButton disabled={fetching || saving} onClick={saveProvider}>{saving ? '正在保存…' : '保存'}</GlassButton>
+      </div>
+    </section> : null}
+    <div className="ai-list">
+      {s.aiProviders.filter(provider=>editing && !editing.isNew && provider.id===editing.id ? false : true)
+        .map(provider=><div className="ai-provider" key={provider.id}>
+          <span className={"ai-dot " + (provider.ready ? 'ok' : 'missing')} title={provider.ready ? '已配置' : '需要 API 密钥'} aria-hidden="true"/>
+          <span className="ai-name">{provider.name}</span>
+          {provider.custom ? <span className="ai-tag">自定义</span> : null}
+          <span className="ai-spacer"/>
+          <div className="line ai-provider-actions">
+            <GlassButton onClick={()=>beginEdit(provider)}>编辑</GlassButton>
+            <GlassButton onClick={()=>removeProvider(provider)}>删除</GlassButton>
+          </div>
+        </div>)}
+    </div>
+    <div><GlassButton onClick={beginAdd}>＋ 添加模型提供商</GlassButton></div>
+  </>
+}
+
 // A live colour proof, drawn from the five actual Qt palettes.
 function Proof({theme, themes, select}:{theme:string, themes:State['themes'], select:(key:string)=>void}) {
   const item = themes.find(t=>t.value===theme) || themes[0]
@@ -150,7 +561,6 @@ function Workspace({host}:{host:Bridge}) {
   const webgl = useWebgl()
   const [source,setSource] = useState<State>()
   const [changes,edit] = useState<Partial<State>>({})
-  const [secret,setSecret] = useState('')
   const [motion,setMotion] = useState<Record<string,number>>({})
   const [toast] = useState(()=>createToaster())
   useEffect(()=>{
@@ -244,32 +654,8 @@ function Workspace({host}:{host:Bridge}) {
         </Panel>
       </>
       case 'ai': return <Panel title="AI 服务">
-        <GlassSelect label="服务提供方" options={s.presets} value={s.provider}
-          onValueChange={provider=>{
-            const preset=s.presets.find(p=>p.value===provider)
-            if(!preset || provider===s.provider) return
-            setSecret('')
-            const base=source.provider===provider ? source : preset
-            change(provider==='ollama'?{provider}:{provider,url:base.url,model:base.model})
-          }}/>
-        {s.provider === 'ollama' ? <>
-          {field('Ollama 本机地址',s.ollama,ollama=>change({ollama}),'http://127.0.0.1:11434')}
-          <div className="line wrap">
-            <GlassSelect label="本机模型" options={s.models} value={s.ollamaModel}
-              onValueChange={ollamaModel=>change({ollamaModel})}/>
-            <GlassButton disabled={s.readingModels} onClick={()=>host.refreshModels(s.ollama)}>刷新模型</GlassButton>
-          </div>
-          <Notice text={s.localStatus}/>
-        </> : <>
-          {field('API 地址',s.url,url=>{setSecret('');change({url})},'https://服务地址/v1/chat/completions')}
-          {field('模型名称',s.model,model=>change({model}))}
-          {field('API 密钥',secret,setSecret,s.provider==='deepseek'?'输入 API 密钥，专用版可直接输入六位快捷码':'本次运行有效，同一地址留空保留密钥',true)}
-          <p>支持 Chat Completions、Responses 和 Messages。换地址请重新填写密钥。</p>
-        </>}
-        <Notice text={s.aiStatus}/>
-        <div className="actions">{save('保存 AI 设置',
-          done=>host.saveAI(s.provider,s.url,s.model,secret,s.ollama,s.ollamaModel,done),
-          ()=>{setSecret(''); forget('provider','url','model','ollama','ollamaModel')})}</div>
+        <p>填入各提供商的 API 密钥即可使用其模型。API 密钥只在本次运行有效；提供商的协议、模型目录和重试策略保存在本机。</p>
+        <AIServiceSettings s={s} host={host} accent={accent} toast={toast}/>
       </Panel>
       case 'updates': return <Panel title={'EveTech  '+s.version}>
         <Notice text={s.updateLabel}/>
@@ -320,7 +706,8 @@ type Host = {
 const COMMANDS = [
   'ready', 'openSection', 'setMonitoring', 'openExamples', 'checkUpdates',
   'applyAppearance', 'saveMonitoring', 'saveMonitor', 'saveKeyboard', 'saveMemory', 'saveUpdates', 'saveBing',
-  'saveAI', 'saveGoose', 'refreshModels', 'navigate', 'capture', 'interact',
+  'saveAI', 'saveAIProvider', 'deleteAIProvider', 'selectAIModel', 'discoverAIModels',
+  'saveGoose', 'refreshModels', 'navigate', 'capture', 'interact',
   'action', 'painted', 'prepareSweep',
 ] as const
 

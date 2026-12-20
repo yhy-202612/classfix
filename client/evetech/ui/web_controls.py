@@ -129,6 +129,7 @@ class SettingsBridge(QObject):
         combo = p.ollama_model
         color = p.app.palette().window().color()
         theme = p.values.get("theme", "light")
+        ai = p.ai_public_state()
         state = {
             "workspace": self.workspace.snapshot(),
             "section": p.active_section, "location": p.location, "version": VERSION,
@@ -150,6 +151,10 @@ class SettingsBridge(QObject):
             "models": [{"value": combo.itemData(i), "label": combo.itemText(i)}
                        for i in range(combo.count())],
             "aiStatus": p.ai_status.text(), "localStatus": p.ollama_status.text(),
+            "aiProviders": ai["providers"], "aiCurrent": ai["current"], "aiCatalog": ai["catalog"],
+            "aiProtocols": ai["protocols"], "aiRetries": ai["retries"],
+            "aiInputTypes": ai["input_types"], "aiThinkingLevels": ai["thinking_levels"],
+            "aiAccount": ai["account"], "aiError": ai["error"],
             "readingModels": not p.ollama_refresh.isEnabled(),
             "auto": p.auto_check.isChecked(), "updateLabel": p.update_current.text(),
             "updateStatus": p.update_status.text(), "updateAction": p.update_button.text(),
@@ -288,6 +293,30 @@ class SettingsBridge(QObject):
         p.ollama_url.setText(address)
         p.ollama_model.setCurrentIndex(p.ollama_model.findData(local_model))
         result = bool(p.save_ai())
+        self.publish()
+        return result
+
+    @Slot(str, "QVariantMap", str, result="QVariantMap")
+    def saveAIProvider(self, profile_id, data, secret):
+        result = bool(self.page.ai_save_provider(profile_id, data, secret))
+        self.publish()
+        return {"ok": result, "message": self.page.ai_status.text()}
+
+    @Slot(str, result="QVariantMap")
+    def deleteAIProvider(self, profile_id):
+        result = bool(self.page.ai_delete_provider(profile_id))
+        self.publish()
+        return {"ok": result, "message": self.page.ai_status.text()}
+
+    @Slot(str, str, result="QVariantMap")
+    def selectAIModel(self, provider_id, model_id):
+        result = bool(self.page.ai_select_model(provider_id, model_id))
+        self.publish()
+        return {"ok": result, "message": self.page.ai_status.text()}
+
+    @Slot(str, "QVariantMap", str, result="QVariantMap")
+    def discoverAIModels(self, profile_id, data, secret):
+        result = self.page.ai_discover_models(profile_id, data, secret)
         self.publish()
         return result
 

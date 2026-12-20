@@ -26,6 +26,6 @@ class SettingsLayoutTest(unittest.TestCase):
         bundle = (examples / 'controls.html').read_text(encoding='utf-8')
         self.assertIn('外观与数据', bundle)
         self.assertIn('version-info', bundle)
-        for text in ('保存 AI 设置', 'API 密钥', 'Ollama 本机地址', '编辑文字时弹出触控键盘',
+        for text in ('添加模型提供商', 'API 密钥', '模型目录', '推理等级', '编辑文字时弹出触控键盘',
                      '系统内存持续偏高时提醒'):
             self.assertIn(text, bundle)
