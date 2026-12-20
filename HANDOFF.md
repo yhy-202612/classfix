@@ -9,6 +9,12 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 1.9.33 已发布完整包（106,964,025 字节，SHA-256 `32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2`）和 1.9.32→1.9.33 增量包（11,936,449 字节，SHA-256 `f894ff8ee5372b60b36204edf0fa4d51879211a48fa1dc69c9dd6550596839b4`）。本版由 Python 3.11.4 构建；1.9.32 由 Python 3.12.2 构建，运行时指纹不同，1.9.32 客户端按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.31 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.31-backup-20261220-210219`；工作区归档位于 `EveTech-1.9.33-Windows-x64`。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
+## 修复中心入口修正
+
+- 分支 `fix/repair-center-glass` 基于 `main` 的 `d98fac4`。本次仅修复玻璃界面的页面切换，未发新版本。旧版网页缺少 `repairs`，目标索引为 -1 时页面停在不可操作的上一个模块。已补页面顺序和图标，遇到未知页直接显示宿主给出的目标页。新增 `test_glass_routes.py`，同时核对源码与随包网页。
+- Qt 离屏验证了零记录时的原生入口，使用真实 Qt 快照在本地 Chromium 复现旧版并回归模块入口、返回和侧栏入口。壁纸及修复记录共 42 项测试通过。真实下载校验了 Rain、Fluids、Chill Pond 和 ESO「遥远的类星体」。未在 Windows 上验证 Lively 最终显示。
+- 已发布的 1.9.33 与 1.9.35 测试包沿用旧版 AI 设置网页，修补时须用其各自匹配的 controls.tsx 和 controls.css 重新构建。勿用旧界面覆盖主线多服务商设置。
+
 ## 代码入口与职责
 
 下表以 `client/` 为起点，Python 模块的默认目录为 `client/evetech/`。桌面端为 Python、PySide6、Windows 原生接口和 SQLite，桌鹅助手及 Mod 使用 C#。
