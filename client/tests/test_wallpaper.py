@@ -121,6 +121,39 @@ class WallpaperManagerTests(unittest.TestCase):
             self.assertEqual((state["installed"], state["running"], state["path"]),
                              (True, True, exe))
 
+    def test_bing_registry_fast_path_avoids_powershell(self):
+        class Key:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        names = ["Microsoft.UI.Xaml.2.0_2.1810.18004.0_x64__8wekyb3d8bbwe",
+                 "Microsoft.BingWallpaper_8wekyb3d8bbwe"]
+        fake = SimpleNamespace(
+            HKEY_CURRENT_USER=1, HKEY_LOCAL_MACHINE=2, KEY_READ=4,
+            KEY_WOW64_64KEY=8, KEY_WOW64_32KEY=16,
+        )
+
+        def open_key(hive, path, reserved, access):
+            if hive == fake.HKEY_CURRENT_USER:
+                return Key()
+            raise OSError
+
+        def enum_key(_key, index):
+            if index < len(names):
+                return names[index]
+            raise OSError
+
+        fake.OpenKey = open_key
+        fake.EnumKey = enum_key
+        with patch.object(wallpaper, "winreg", fake), \
+             patch.object(wallpaper.sys, "platform", "win32"), \
+             patch.object(wallpaper.subprocess, "run") as run:
+            self.assertTrue(wallpaper._bing_store_installed())
+            run.assert_not_called()
+
     def test_dependency_state_survives_missing_windows_session(self):
         with patch.object(wallpaper, "_windows_user_data", side_effect=wallpaper.WallpaperError("no session")), \
              patch.object(wallpaper, "_bing_store_installed", return_value=False):
@@ -239,6 +272,13 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertEqual(bing_state.text(), "未安装")
         self.assertFalse(bing_install.isHidden())
         self.assertFalse(bing_open.isEnabled())
+
+    def test_local_preview_images_are_loaded_lazily(self):
+        page = self.page()
+        self.assertTrue(page.wallpaper_tiles)
+        self.assertFalse(page.wallpaper_tiles[0]._preview_loaded)
+        page.set_view_mode("preview", persist=False)
+        self.assertTrue(page.wallpaper_tiles[0]._preview_loaded)
 
     def test_add_local_wallpaper_retries_after_lively_install(self):
         page = self.page()

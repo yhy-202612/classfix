@@ -22,7 +22,7 @@ from .window import Page
 class WallpaperTile(QFrame):
     """Fixed-height image preview and compact metadata/action."""
 
-    def __init__(self, item, parent=None):
+    def __init__(self, item, parent=None, defer_preview=False):
         super().__init__(parent)
         self.setObjectName("Panel")
         self.setProperty("wallpaperTile", True)
@@ -36,15 +36,13 @@ class WallpaperTile(QFrame):
         self.preview.setFixedHeight(134 if item.get("online") else 82)
         self.preview.setMinimumWidth(48)
         self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        source = item.get("thumbnail")
-        pixmap = QPixmap(str(source)) if source else QPixmap()
-        if pixmap.isNull():
-            self.preview.setText("暂无预览")
-            self.preview.setAccessibleName(item["name"] + "，暂无预览")
-        else:
-            self.preview.setPixmap(pixmap.scaled(300, 169,
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation))
+        self._source = item.get("thumbnail")
+        self._preview_loaded = False
+        self._item = item
+        if not self._source:
+            self._show_missing()
+        elif not defer_preview:
+            self.load_preview()
         layout.addWidget(self.preview)
         title = label(item["name"], "strong", wrap=False)
         title.setToolTip(item["name"])
@@ -63,6 +61,26 @@ class WallpaperTile(QFrame):
             layout.addLayout(row)
         else:
             layout.addWidget(self.apply_button)
+
+    def _show_missing(self):
+        self.preview.setText("暂无预览")
+        self.preview.setAccessibleName(self._item["name"] + "，暂无预览")
+
+    def load_preview(self):
+        if self._preview_loaded:
+            return
+        self._preview_loaded = True
+        if not self._source:
+            self._show_missing()
+            return
+        pixmap = QPixmap(str(self._source))
+        if pixmap.isNull():
+            self._show_missing()
+            return
+        self.preview.setPixmap(pixmap.scaled(300, 169,
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation))
+
 
 def busy_buttons(page):
     """Every action that must stay disabled while one wallpaper job runs."""
@@ -108,6 +126,7 @@ class WallpaperPage(Page):
         self.wallpaper_items = []
         self.wallpaper_actions = []
         self.wallpaper_apply_callbacks = []
+        self.wallpaper_tiles = []
         self.scenes = online.catalog()
         self.library = "local"
         self.dialog = None
@@ -388,6 +407,9 @@ class WallpaperPage(Page):
         self.preview_mode.setChecked(mode == "preview")
         self.wallpaper_list.setVisible(mode == "details")
         self.grid_container.setVisible(mode == "preview")
+        if mode == "preview":
+            for tile in getattr(self, "wallpaper_tiles", []):
+                tile.load_preview()
         if persist and self.values.get("wallpaper_view_mode") != mode:
             if self.save_values({"wallpaper_view_mode": mode}):
                 self.values["wallpaper_view_mode"] = mode
@@ -443,6 +465,7 @@ class WallpaperPage(Page):
             action.deleteLater()
         self.wallpaper_actions.clear()
         self.wallpaper_apply_callbacks.clear()
+        self.wallpaper_tiles.clear()
         clear(self.wallpaper_stack)
         while self.grid.count():
             cell = self.grid.takeAt(0)
@@ -464,7 +487,8 @@ class WallpaperPage(Page):
             self.wallpaper_stack.addWidget(row_widget)
             self.wallpaper_actions.append(detail_action)
             self.wallpaper_apply_callbacks.append(item["apply"])
-            tile = WallpaperTile(item)
+            tile = WallpaperTile(item, defer_preview=self.view_mode != "preview")
+            self.wallpaper_tiles.append(tile)
             self.grid.addWidget(tile, index // 5, index % 5)
             self.wallpaper_actions.append(tile.apply_button)
             self.wallpaper_apply_callbacks.append(item["apply"])

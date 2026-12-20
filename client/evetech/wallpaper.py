@@ -15,6 +15,11 @@ from pathlib import Path
 
 import psutil
 
+try:
+    import winreg
+except ImportError:  # Non-Windows test hosts.
+    winreg = None
+
 LIVELY_SITE = "https://livelywallpaper.net/"
 LIVELY_SETUP_URL = ("https://github.com/lively-community/lively/releases/download/"
                     "v2.2.1.0/lively_setup_x86_full_v2210.exe")
@@ -325,9 +330,48 @@ def dependency_state(key):
             "running": _process_running("BingWallpaperApp.exe"), "path": exe}
 
 
+BING_PACKAGE_KEY = (
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+    r"\AppModel\Repository\Packages"
+)
+BING_PACKAGE_PREFIX = "Microsoft.BingWallpaper_"
+
+
+def _bing_registry_installed():
+    """Fast path: the current user's AppX repository lists installed packages.
+
+    Return True/False when at least one package repository was readable, or
+    None when no repository could be inspected (so the caller falls back to
+    PowerShell).
+    """
+    if winreg is None:
+        return None
+    checked = False
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, BING_PACKAGE_KEY, 0, winreg.KEY_READ | view) as key:
+                    checked = True
+                    index = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(key, index)
+                        except OSError:
+                            break
+                        if name.startswith(BING_PACKAGE_PREFIX):
+                            return True
+                        index += 1
+            except OSError:
+                continue
+    return False if checked else None
+
+
 def _bing_store_installed():
     if sys.platform != "win32":
         return False
+    registry = _bing_registry_installed()
+    if registry is not None:
+        return registry
     try:
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
