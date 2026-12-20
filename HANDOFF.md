@@ -4,9 +4,9 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前 `main` 在 1.9.33 上叠加了本轮启动与使用流畅度优化；核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
-- 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.33](https://github.com/yhy-202612/classfix/releases/tag/v1.9.33)，发布提交 `3e00ac8`。此处记录发布基线，后续文档提交不会改变软件版本。
+- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。最近正式发布为 1.9.33。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 1.9.33 已发布完整包（106,964,025 字节，SHA-256 `32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2`）和 1.9.32→1.9.33 增量包（11,936,449 字节，SHA-256 `f894ff8ee5372b60b36204edf0fa4d51879211a48fa1dc69c9dd6550596839b4`）。本版由 Python 3.11.4 构建；1.9.32 由 Python 3.12.2 构建，运行时指纹不同，1.9.32 客户端按规则回退完整包。已安装到本机 `%LOCALAPPDATA%\Programs\EveTech`，旧 1.9.31 安装目录保留备份 `%LOCALAPPDATA%\Programs\EveTech-1.9.31-backup-20261220-210219`；工作区归档位于 `EveTech-1.9.33-Windows-x64`。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
@@ -47,7 +47,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 声音诊断的总开关经 `ui/tuner.py` 和 `apo.Config.set_enabled` 一次写入全部 EveTech 设备段。停用时用注释保存已应用的参数，保留原始 APO 文件内容与备份。重启后按文件恢复，不根据勾选框推断驱动生效。写入冲突时拒绝覆盖。旧版配置须能逐字节复原，外放用 EQ/2 格式。
 - `equalizer.py` 在 48 kHz 预估六段参数滤波，外放模式按合成曲线峰值预留余量。经典和玻璃共用 Qt 控件。使用 Wine 和 Equalizer APO 1.4.2 Benchmark 处理双声道脉冲，外放推荐的 10 个频点与预估相差小于 0.05 dB。总开关关、开后与原始、处理过的 PCM 分别一致。没有实测物理扬声器，仍需在 Realtek 外放和蓝牙耳机间切换验证，特别注意关闭衰减时的响度差。
 - 桌鹅在 EveTech 停步模式下由 `StockWanderPause` 调用 `WanderStop.cs`。原版步态求解会允许脚留在目标附近，等脚步计时归零仍会前后错开。保留来速 20% 的短暂缓行，再减至零，等原版落脚，按 v0.31 的左脚锚点和右脚侧距依次收齐，每只脚约 105 ms。原版停步选项保持不变。独立编译 `WanderStopTest.cs` 与 `WanderStop.cs`，引用原版 SDK，84 组数值检查通过。另以原版脚步求解器和新版 Mod 驱动 96 组停步，均归位。仍需实机观察连续游走、拖动、聊天、入窝与低帧率下的衔接。
-- 构建使用 Windows Python 3.12.2、PySide6 6.8.3 和 PyInstaller 6.22.3。以 1.9.32 正式包补齐运行库与未改动的配套资源，重新编译客户端、x64 桌鹅助手和通用 Mod。Wine 运行 70 项相关测试，69 项通过，跳过 1 项真实音量写入。启动、设置页、传输 SDK 和巡检报告生成通过。增量应用到 1.9.32 完整包后与新版逐文件比对。
+- 1.9.33 正式发布包使用 Windows Python 3.11.4、PySide6 6.8.3 和 PyInstaller 6.22.3 构建；以 1.9.32 正式包补齐 `licenses`、`examples`、`tools`、`wallpapers`、`assets`，并用原版 `GooseModdingAPI.dll` 重新编译 x64 桌鹅助手和 Mod（`Smoke.exe` 在可写工作区 TEMP 下全部通过）。冻结版 `--quick-smoke-test` 输出 `version: 1.9.33`、`window: true`、`transfer_sdk: true`；增量应用到 1.9.32 完整包后与新版逐文件比对，云端组装 `50628229332` 成功。1.9.32 由 Python 3.12.2 构建，1.9.32 客户端会按运行时指纹回退完整包。
 
 ### 界面、桌鹅及系统功能
 
@@ -70,7 +70,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - **监视器避免启动与空闲探测。** `PowerPointWatcher` 构造时不再导入 `comtypes` 或轮询 COM；`start()` 只启动定时器和后台进程扫描，第一次 `poll()` 在窗口显示后由定时器触发。后台扫描确认没有 PowerPoint/WPS 进程时跳过对话框读取；闲置 `poll()` 直接进入等待状态，避免每 900ms 重复 COM 探测。空载 watcher 实测 CPU 基线约 1.0–1.2%，优化后约 0.2–0.4%（单核占比）。
 - **其他缓存与延迟。** `find_ffprobe` 默认路径检测缓存 2 秒；`wallpaper_assets()` 路径缓存；图标按名称/颜色/尺寸 LRU 缓存；壁纸封面缩放结果按路径和 mtime 缓存（48 张）；在线壁纸卡片按场景 LRU 复用（30 张），回看页面不重建控件；本地预览网格只在切到预览模式时构建。对应回归在 `test_wallpaper.py`、`test_wallpaper_online.py`、`test_monitor.py` 和 `test_shell.py`。
 - **本机源码基准**（`QT_QPA_PLATFORM=offscreen`、Python 3.11.4、PySide6 6.8.3，独立新数据目录，与上一提交 `ac1c925` 对照）：`create_window` 进程 CPU 约 0.94–1.03 秒降到约 0.45–0.55 秒（约减半，系统高负载时测量波动较大）；完整 `main()` 到窗口显示约 2.0–2.4 秒降到约 1.3–1.8 秒。固定 PySide6 导入仍占约 0.8–1.0 秒，是总启动未同比减半的主要原因。在线壁纸首次翻页约 30–80ms；回看已建页面直接复用卡片。
-- **验证与边界。** 本轮在 Windows 运行 `test_wallpaper.py`、`test_wallpaper_online.py`、`test_glass_workspace.py`、`test_shell.py`、`test_modules.py`、`test_monitor.py`、`test_pptx.py`、`test_download_progress.py`、`test_performance.py`、`test_native_transfer.py`、`test_ppt_track.py`、`test_account_page.py`、`test_desktop_goose.py`、`test_video_page.py`、`test_sound_test.py`，均通过；`tools/quick_check.py` 通过。尚未打包成 1.9.33、未在目标教室机复测，也未更新本机已安装的 1.9.31。首次打开页面按需创建容器、壁纸页首次加载仍会有一帧左右的停顿，继续优化应以真机手感为准。
+- **验证与边界。** 本轮在 Windows 运行 `test_wallpaper.py`、`test_wallpaper_online.py`、`test_glass_workspace.py`、`test_shell.py`、`test_modules.py`、`test_monitor.py`、`test_pptx.py`、`test_download_progress.py`、`test_performance.py`、`test_native_transfer.py`、`test_ppt_track.py`、`test_account_page.py`、`test_desktop_goose.py`、`test_video_page.py`、`test_sound_test.py`，均通过；`tools/quick_check.py` 通过。上述优化已随 v1.9.33 发布，并已安装到本机；冻结版安装冒烟输出 `version: 1.9.33`、`window: true`、`transfer_sdk: true`。尚未在目标教室机复测；首次打开页面按需创建容器、壁纸页首次加载仍会有一帧左右的停顿，继续优化应以真机手感为准。
 
 ### 下载进度（1.9.31 已发布，仍是容易回归的点）
 
@@ -148,6 +148,7 @@ Get-Content .\quick.json
 4. **下载进度真机验收。** 本轮只有离屏 Qt、Chrome 无头页面验证和 C# 编译检查，仍需在真机确认：真实 iPhone/Android 浏览器的 Safari/Chrome 下载大文件时的进度、取消、切后台/锁屏、Blob 保存与内存限制；真实部署站点的跨域/CORS、`Content-Length` 可见性、iframe 沙箱降级与原生 `<dialog>` 内浮层层级；真实 Windows 大屏上 WebView2 液态玻璃的软件更新和桌鹅进度条（含 `max <= 0` 不定进度、高 DPI、触屏）；统一下载器 `EveTechSetup.exe` 的桌鹅 marquee 切换、取消和重试；独立控制台下载器 `EveTechGooseSetup.exe` 在真实终端里的单行刷新；微信内置 WebView2 下载 UI。未真机验证前不要宣称这些场景已通过。
 5. **WPS 实机验收。** 在只装 WPS 的教室机验证 WPS 保存的 `.pptx` 的打开测试、放映监视尝试、声音会话、内存跳过、加载 PPT 和课件搬运包；不同 WPS 版本对 `SlideShowWindows` 等自动化接口支持不同，未真机验证前不要宣称自动放映监视可用。WPS 原生 `.dps`/`.dpt` 目前需在 WPS 中另存为 `.pptx`。
 6. **1.9.32 真机验收。** 一键校准需在有麦克风的教室机上实测 12 个频点的录制、静音/权限失败提示、取消后无残留；轻量版安装器需实测完整包下载、删除清单、缺少 `examples` 时的启动与后续升级。触控键盘语音条需在真机验证位置、点击不抢焦点、中文识别结果注入与 Win+H 回退；桌鹅需实测拖动扑腾、右键停/继续、左键呼出对话前的站姿与草窝资源显示（当前只有构建与 `Smoke.exe` 通过）。
+7. **继续压缩总启动耗时。** 1.9.33 已将 `create_window` 核心成本压到约一半，但完整到窗口仍受 PySide6 固定导入约 0.8–1.0 秒限制；若还要求总启动再降 50%，需要轻量首屏、延后导入非当前页面模块等启动架构改造，并先在目标教室机测量首次打开页面的容器创建成本。
 
 ## 后续维护
 
