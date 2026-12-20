@@ -95,11 +95,11 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 构建与测试
 
-在 Windows x64、Python 3.12、PowerShell 中从仓库根目录执行。以下使用独立测试数据目录，示例外部路径换成本机的 FFprobe 发行目录与原版桌鹅目录。
+在 Windows x64、Python 3.13、PowerShell 中从仓库根目录执行。以下使用独立测试数据目录，示例外部路径换成本机的 FFprobe 发行目录与原版桌鹅目录。
 
 ```powershell
 Set-Location client
-py -3.12 -m venv .venv
+py -3.13 -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r requirements-build.txt
 $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid())
@@ -107,6 +107,7 @@ $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid()
 & $py main.py
 ```
 
+- **本机构建环境（2026-12-20）。** 已升级到 Python 3.13.15（`%LOCALAPPDATA%\Programs\Python\Python313`，`py` 默认选择 3.13.15，3.11.4 保留可用）；项目虚拟环境 `client\.venv` 使用 3.13.15、PySide6 6.8.3 和 PyInstaller 6.22.3。官方安装器在本机静默安装时挂起，本次通过 python.org 的 NuGet 包解压并写入 `PythonCore\3.13` 注册键完成。在 3.13.15 下核心测试模块及 `quick_check.py` 通过，PyInstaller 构建和冻结版 `--quick-smoke-test` 通过。`python` 命令目前仍由旧 PATH 指向 3.11.4，请用 `py -3.13` 或 `client\.venv`。1.9.33 正式发布包仍由 3.11.4 构建；下一次发布应提升版本号并用 3.13.15 构建。
 - 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后曾测得 `test_native_transfer.py` 12 项通过，本轮文件增至 15 项并随下方 79 项回归通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）；本机修复中心、恢复保护与批量重链由 `test_repairs.py` 覆盖。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
 - **下载进度（本轮）回归。** 在 `client/` 下用离屏 Qt 运行以下 7 个测试模块，当前针对性结果为 `Ran 81 tests ... OK`：
 
