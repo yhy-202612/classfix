@@ -104,22 +104,22 @@ jobs:
             Start-Sleep -Seconds $wait
           }
           $script:mx = [int](512 * $sx); $script:my = [int](384 * $sy)
-          $rec = Start-Process ffmpeg -ArgumentList "-y -f gdigrab -framerate 30 -t 62 -i desktop -c:v libx264 -pix_fmt yuv420p -crf 16 -preset veryfast -movflags +faststart $env:GITHUB_WORKSPACE\tour.mp4" -PassThru -RedirectStandardError "$env:GITHUB_WORKSPACE\ffmpeg.log"
+          $rec = Start-Process ffmpeg -ArgumentList "-y -f gdigrab -framerate 30 -t 40 -i desktop -c:v libx264 -pix_fmt yuv420p -crf 16 -preset veryfast -movflags +faststart $env:GITHUB_WORKSPACE\tour.mp4" -PassThru -RedirectStandardError "$env:GITHUB_WORKSPACE\ffmpeg.log"
           Start-Sleep -Seconds 2
-          ClickAt 720 700 2
-          ClickAt 800 700 2
-          ClickAt 880 700 2
-          ClickAt 960 700 2
-          ClickAt 640 700 3
-          ClickAt 960 255 4
-          ClickAt 90 180 4
-          ClickAt 90 255 4
-          ClickAt 90 330 4
-          ClickAt 90 405 4
-          ClickAt 90 480 4
-          ClickAt 890 62 4
-          ClickAt 1025 62 4
-          ClickAt 1160 62 4
+          ClickAt 730 555 2
+          ClickAt 785 555 2
+          ClickAt 840 555 2
+          ClickAt 895 555 2
+          ClickAt 675 555 2
+          ClickAt 960 255 3
+          ClickAt 90 180 3
+          ClickAt 90 255 3
+          ClickAt 90 330 3
+          ClickAt 90 405 3
+          ClickAt 90 480 3
+          ClickAt 890 62 3
+          ClickAt 1025 62 3
+          ClickAt 1160 62 3
           ClickAt 760 62 2
           ClickAt 760 255 3
           $rec.WaitForExit()
