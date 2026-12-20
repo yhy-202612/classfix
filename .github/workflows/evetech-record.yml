@@ -63,14 +63,15 @@ jobs:
           public class Win {
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
           }
           "@
-          Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
           (New-Object -ComObject Shell.Application).MinimizeAll()
           Start-Sleep -Seconds 1
           $app.Refresh()
           [Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
           [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+          [Win]::SetWindowPos($app.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
           Start-Sleep -Seconds 2
           Add-Type -AssemblyName System.Windows.Forms
           $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
