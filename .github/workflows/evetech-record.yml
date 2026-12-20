@@ -16,7 +16,40 @@ jobs:
           python -m pip install -r requirements.txt
           python tools/bundle_components.py . --transfer-only
           choco install ffmpeg -y --no-progress | Out-Null
-          ffmpeg -version | Select-Object -First 1
+      - name: Try raise display resolution
+        shell: pwsh
+        run: |
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+              public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+              public short dmLogPixels;
+              public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+              public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+            }
+            [DllImport("user32.dll")] public static extern int EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+          }
+          "@
+          $dm = New-Object Disp+DEVMODE
+          $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+          [Disp]::EnumDisplaySettings($null, -1, [ref]$dm) | Out-Null
+          Write-Host "before: $($dm.dmPelsWidth)x$($dm.dmPelsHeight)"
+          $dm.dmPelsWidth = 1920; $dm.dmPelsHeight = 1080
+          $dm.dmFields = 0x80000 -bor 0x100000
+          $r = [Disp]::ChangeDisplaySettings([ref]$dm, 0)
+          Write-Host "change result: $r"
+          $dm2 = New-Object Disp+DEVMODE
+          $dm2.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm2)
+          [Disp]::EnumDisplaySettings($null, -1, [ref]$dm2) | Out-Null
+          Write-Host "after: $($dm2.dmPelsWidth)x$($dm2.dmPelsHeight)"
       - name: Record UI tour
         working-directory: client
         shell: pwsh
@@ -24,6 +57,10 @@ jobs:
           $env:EVETECH_DATA_DIR = "$env:RUNNER_TEMP\evetech-data"
           $app = Start-Process python -ArgumentList "main.py" -PassThru
           Start-Sleep -Seconds 18
+          Add-Type -AssemblyName System.Windows.Forms
+          $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "screen: $($scr.Width)x$($scr.Height)"
+          $sx = $scr.Width / 1024.0; $sy = $scr.Height / 768.0
           Add-Type @"
           using System;
           using System.Runtime.InteropServices;
@@ -33,6 +70,7 @@ jobs:
           }
           "@
           function MoveTo($x, $y) {
+            $x = [int]($x * $sx); $y = [int]($y * $sy)
             $steps = 25
             for ($i = 1; $i -le $steps; $i++) {
               $cx = [int]($script:mx + ($x - $script:mx) * $i / $steps)
@@ -49,39 +87,27 @@ jobs:
             [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
             Start-Sleep -Seconds $wait
           }
-          $script:mx = 512; $script:my = 384
-          $rec = Start-Process ffmpeg -ArgumentList "-y -f gdigrab -framerate 30 -i desktop -c:v libx264 -pix_fmt yuv420p -crf 20 -preset veryfast $env:GITHUB_WORKSPACE\tour.mp4" -PassThru -RedirectStandardError "$env:GITHUB_WORKSPACE\ffmpeg.log"
+          $script:mx = [int](512 * $sx); $script:my = [int](384 * $sy)
+          $rec = Start-Process ffmpeg -ArgumentList "-y -f gdigrab -framerate 30 -t 62 -i desktop -c:v libx264 -pix_fmt yuv420p -crf 16 -preset veryfast -movflags +faststart $env:GITHUB_WORKSPACE\tour.mp4" -PassThru -RedirectStandardError "$env:GITHUB_WORKSPACE\ffmpeg.log"
           Start-Sleep -Seconds 2
-          # 首页背景: 外观页切换主题
           ClickAt 330 502 2
           ClickAt 390 502 2
           ClickAt 450 502 2
           ClickAt 510 502 2
           ClickAt 270 502 3
-          # 后台监视
           ClickAt 495 214 4
-          # 故障急救
           ClickAt 65 183 4
-          # PPT 视频诊断
           ClickAt 75 237 4
-          # 声音诊断
           ClickAt 65 291 4
-          # 课前巡检
           ClickAt 65 345 4
-          # PPT 跟踪
           ClickAt 65 399 4
-          # 模块列表
           ClickAt 455 62 4
-          # 设备工作台
           ClickAt 557 62 4
-          # 诊断记录
           ClickAt 655 62 4
-          # 回设置外观
           ClickAt 367 62 2
           ClickAt 300 214 3
-          Stop-Process -Id $rec.Id -Force -ErrorAction SilentlyContinue
+          $rec.WaitForExit()
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
           Get-Item "$env:GITHUB_WORKSPACE\tour.mp4" | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
