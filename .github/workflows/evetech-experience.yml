@@ -63,3 +63,26 @@ jobs:
         with:
           name: evetech-screenshots
           path: "*.png"
+
+  diagnose-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: client
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python tools/bundle_components.py . --transfer-only
+      - name: Run diagnosis-related tests
+        working-directory: client
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_find.py tests/test_layered.py tests/test_opencheck.py tests/test_monitor.py -v 2>&1 | Tee-Object "$env:GITHUB_WORKSPACE\test-log.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evetech-test-log
+          path: test-log.txt
