@@ -75,7 +75,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           Write-Host "screen: $($scr.Width)x$($scr.Height)"
-          $sx = $scr.Width / 1024.0; $sy = $scr.Height / 768.0
+          $sx = $scr.Width / 1920.0; $sy = $scr.Height / 1080.0
           Add-Type @"
           using System;
           using System.Runtime.InteropServices;
@@ -105,22 +105,22 @@ jobs:
           $script:mx = [int](512 * $sx); $script:my = [int](384 * $sy)
           $rec = Start-Process ffmpeg -ArgumentList "-y -f gdigrab -framerate 30 -t 62 -i desktop -c:v libx264 -pix_fmt yuv420p -crf 16 -preset veryfast -movflags +faststart $env:GITHUB_WORKSPACE\tour.mp4" -PassThru -RedirectStandardError "$env:GITHUB_WORKSPACE\ffmpeg.log"
           Start-Sleep -Seconds 2
-          ClickAt 330 502 2
-          ClickAt 390 502 2
-          ClickAt 450 502 2
-          ClickAt 510 502 2
-          ClickAt 270 502 3
-          ClickAt 495 214 4
-          ClickAt 65 183 4
-          ClickAt 75 237 4
-          ClickAt 65 291 4
-          ClickAt 65 345 4
-          ClickAt 65 399 4
-          ClickAt 455 62 4
-          ClickAt 557 62 4
-          ClickAt 655 62 4
-          ClickAt 367 62 2
-          ClickAt 300 214 3
+          ClickAt 720 700 2
+          ClickAt 800 700 2
+          ClickAt 880 700 2
+          ClickAt 960 700 2
+          ClickAt 640 700 3
+          ClickAt 960 255 4
+          ClickAt 90 180 4
+          ClickAt 90 255 4
+          ClickAt 90 330 4
+          ClickAt 90 405 4
+          ClickAt 90 480 4
+          ClickAt 890 62 4
+          ClickAt 1025 62 4
+          ClickAt 1160 62 4
+          ClickAt 760 62 2
+          ClickAt 760 255 3
           $rec.WaitForExit()
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
           Get-Item "$env:GITHUB_WORKSPACE\tour.mp4" | Select-Object Name, Length
