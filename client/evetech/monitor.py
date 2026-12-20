@@ -275,25 +275,31 @@ class PowerPointWatcher(QObject):
         self.current_presentation = ""
         self.current_slide = 0
         self._com_initialized = False
+        self._known_pids = None
         self.timer = QTimer(self)
         self.timer.setInterval(interval)
         self.timer.timeout.connect(self.poll)
         self._scan_stop = None
         self._process_snapshot.connect(self._receive_processes, Qt.ConnectionType.QueuedConnection)
         self._dialogs_changed.connect(self._receive_dialogs, Qt.ConnectionType.QueuedConnection)
-        if sys.platform == "win32":
-            try:
-                import comtypes
-                comtypes.CoInitialize()
-                self._com_initialized = True
-            except (ImportError, OSError):
-                pass
+
+    def _ensure_com(self):
+        if sys.platform != "win32" or self._com_initialized:
+            return
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+            self._com_initialized = True
+        except (ImportError, OSError):
+            pass
 
     def start(self):
         self.timer.start()
         self._start_error_scan()
         self.monitoring_changed.emit(True)
-        self.poll()
+        # The first timer tick runs after the window has painted. Importing
+        # comtypes and touching Office COM here used to block the very first
+        # frame of the application.
 
     def stop(self):
         self.timer.stop()
@@ -306,6 +312,7 @@ class PowerPointWatcher(QObject):
         self._visible_dialog_errors.clear()
         self._player_states.clear()
         self._player_page = None
+        self._known_pids = None
         self.show_location = 0
         self._set_slideshow(False)
         self._set_presentation("", 0)
@@ -367,7 +374,7 @@ class PowerPointWatcher(QObject):
                 self._process_snapshot.emit(stop, pids)
                 last_pids = pids
             try:
-                current = read_powerpoint_errors(labels)
+                current = read_powerpoint_errors(labels) if pids != () else ()
             except Exception:
                 current = previous
             if current != previous and not stop.is_set():
@@ -378,6 +385,7 @@ class PowerPointWatcher(QObject):
     @Slot(object, object)
     def _receive_processes(self, stop, pids):
         if self._scan_stop is stop and not stop.is_set() and self.enabled:
+            self._known_pids = pids
             self.processes_changed.emit(pids)
             if pids == ():
                 self._set_slideshow(False)
@@ -393,6 +401,19 @@ class PowerPointWatcher(QObject):
     def poll(self):
         if not self.enabled or sys.platform != "win32":
             return
+        if self._known_pids == () and not self.slideshow_active:
+            # The scanner already confirmed that Office/WPS is not running.
+            # Do not import COM or probe automation every 900 ms while idle.
+            self.show_location = 0
+            self._set_slideshow(False)
+            self._set_presentation("", 0)
+            self._update_volume(None, 0)
+            self._volume_announced.clear()
+            self._player_states.clear()
+            self._player_page = None
+            self.status.emit("正在等待 PowerPoint 或 WPS 演示启动")
+            return
+        self._ensure_com()
         if not self.slideshow_active and any(e.open_failure for e in self._visible_dialog_errors):
             # Starting Office can block automation while its dialog is modal.
             # The independent scanner will release this gate when it closes.

@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
@@ -28,6 +30,7 @@ ICONS = {
 }
 
 
+@lru_cache(maxsize=128)
 def icon(name, color="#747985", size=18):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</g></svg>'
     pixmap = QPixmap(size * 2, size * 2)

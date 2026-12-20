@@ -167,13 +167,22 @@ class MainWindow(QMainWindow):
         outer.addLayout(workspace, 1)
 
     def add_page(self, key, page):
-        viewport = QScrollArea()
-        viewport.setWidgetResizable(True)
-        viewport.setWidget(page)
-        if not getattr(page, "scrolls_internally", False):
-            enable_touch_scroll(viewport)
-        self.stack.addWidget(viewport)
-        self.pages[key] = (page, viewport)
+        # Wrap a page in its scroll area only when it is first visited. Keeping
+        # the page object available avoids changing callers that inspect pages,
+        # while skipping the expensive Qt polish for pages never opened.
+        self.pages[key] = (page, None)
+
+    def _viewport_for(self, key):
+        page, viewport = self.pages[key]
+        if viewport is None:
+            viewport = QScrollArea()
+            viewport.setWidgetResizable(True)
+            viewport.setWidget(page)
+            if not getattr(page, "scrolls_internally", False):
+                enable_touch_scroll(viewport)
+            self.stack.addWidget(viewport)
+            self.pages[key] = (page, viewport)
+        return viewport
 
     def set_account_bar(self, widget):
         """把账号栏挂到顶部栏最右侧（未登录时显示登录入口）。"""
@@ -201,7 +210,8 @@ class MainWindow(QMainWindow):
     def sync_workspace(self):
         if "settings" in self.pages:
             preferences = self.pages["settings"][0]
-            if preferences.using_web():
+            using_web = getattr(preferences, "using_web", None)
+            if callable(using_web) and using_web():
                 preferences.controls_bridge.schedule()
 
     def navigate(self, key):
@@ -213,6 +223,8 @@ class MainWindow(QMainWindow):
             if tuner is not None:
                 tuner.stop_sync()
         page, viewport = self.pages[key]
+        if viewport is None:
+            viewport = self._viewport_for(key)
         # 桌鹅与壁纸是独立模块：即使设置页在用玻璃壳，也要显示各自的原生页面。
         # 旧版入口经由 SettingsPage.open_section() 调到这里，不能再折回设置，否则会互相递归。
         routes = list(dict(NAV))

@@ -39,6 +39,16 @@ class ShellTest(unittest.TestCase):
                 self.assertIs(window.stack.currentWidget(), window.pages[key][1])
         window.close()
 
+    def test_page_viewports_are_created_lazily(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        window = create_window(Path(directory.name))
+        self.addCleanup(window.close)
+        self.assertIsNotNone(window.pages["settings"][1])
+        self.assertIsNone(window.pages["history"][1])
+        window.navigate("history")
+        self.assertIsNotNone(window.pages["history"][1])
+
     def test_touch_swipe_scrolls_page_without_swallowing_taps(self):
         from PySide6.QtCore import QPoint
         from PySide6.QtTest import QTest
@@ -57,6 +67,7 @@ class ShellTest(unittest.TestCase):
         clicks = []
         button.clicked.connect(lambda: clicks.append(True))
         window.add_page("settings", page)
+        window.navigate("settings")
         window.show()
         QTest.qWait(60)
         area = window.pages["settings"][1]

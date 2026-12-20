@@ -11,6 +11,7 @@ import tempfile
 import time
 import zipfile
 import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 import psutil
@@ -120,6 +121,7 @@ def install_wallpaper_dependency(key):
         raise WallpaperError(f"{name} 未装好（WinGet 返回 {result.returncode}）。可重试或使用官方链接。")
 
 
+@lru_cache(maxsize=1)
 def wallpaper_assets():
     base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
     return base / "wallpapers"

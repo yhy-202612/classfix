@@ -546,7 +546,8 @@ def create_window(directory=None, *, offline=False):
     window.add_page("account", AccountPage(settings, save_settings, account, account_changed, go,
                                            run_point_analysis, point_analysis_available))
     window.add_page("goose", GoosePage(settings, save_settings, runtime_changed, open_ai_settings))
-    window.add_page("wallpaper", WallpaperPage(settings, save_settings, open_startup_settings))
+    window.add_page("wallpaper", WallpaperPage(settings, save_settings, open_startup_settings,
+                                               defer_load=True))
     window.add_page("transfer", FileTransferPage(settings, save_settings))
     window.add_page("modules", ModulesPage(go, window.rail_quick_modules, window.set_rail_modules, save_settings))
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
@@ -775,6 +776,10 @@ def main():
     background = "--background" in sys.argv
     if not background:
         window.show()
+        if not wallpaper_page.loaded:
+            # Warm the wallpaper manager after the first frame instead of
+            # delaying startup or leaving the first visit to pay for it.
+            QTimer.singleShot(500, wallpaper_page.refresh_on_open)
     elif window.settings_values.get("wallpaper_bing_at_login") == "1":
         def start_bing():
             if window.settings_values.get("wallpaper_bing_at_login") == "1":

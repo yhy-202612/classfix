@@ -64,6 +64,23 @@ class MonitorTest(unittest.TestCase):
         self.addCleanup(watcher.shutdown)
         return watcher, powerpoint
 
+    def test_start_does_not_poll_before_the_first_timer_tick(self):
+        watcher = PowerPointWatcher(lambda: "", interval=60000)
+        self.addCleanup(watcher.shutdown)
+        with patch.object(watcher, "poll") as poll, patch.object(watcher, "_start_error_scan"):
+            watcher.start()
+            poll.assert_not_called()
+
+    def test_idle_poll_skips_com_when_scanner_sees_no_presentation(self):
+        watcher = PowerPointWatcher(lambda: "", interval=60000)
+        self.addCleanup(watcher.shutdown)
+        watcher._known_pids = ()
+        with patch.object(watcher, "_ensure_com") as ensure, \
+             patch("evetech.monitor._active_presentation_application") as active:
+            watcher.poll()
+        ensure.assert_not_called()
+        active.assert_not_called()
+
     def test_playing_video_with_low_volume_requests_overlay(self):
         watcher, powerpoint = self.watcher_for_state(0)
         received = []

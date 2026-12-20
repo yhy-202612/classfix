@@ -1,5 +1,7 @@
 """Local wallpapers, the online catalog and playback hosts."""
 
+from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 from threading import Event
 
@@ -17,6 +19,19 @@ from .jobs import run_job
 from .widgets import button, clear, horizontal, label, panel, rule
 from .window import Page
 
+
+
+GALLERY_TILE_CACHE = 30
+
+
+@lru_cache(maxsize=48)
+def _scaled_cover(path, _modified_ns):
+    pixmap = QPixmap(path)
+    if pixmap.isNull():
+        return None
+    return pixmap.scaled(300, 169,
+                         Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                         Qt.TransformationMode.SmoothTransformation)
 
 
 class WallpaperTile(QFrame):
@@ -73,13 +88,20 @@ class WallpaperTile(QFrame):
         if not self._source:
             self._show_missing()
             return
-        pixmap = QPixmap(str(self._source))
-        if pixmap.isNull():
+        source = Path(str(self._source))
+        try:
+            modified = source.stat().st_mtime_ns
+        except OSError:
+            modified = None
+        pixmap = _scaled_cover(str(source), modified)
+        if pixmap is None:
             self._show_missing()
             return
-        self.preview.setPixmap(pixmap.scaled(300, 169,
-            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-            Qt.TransformationMode.SmoothTransformation))
+        self.preview.setPixmap(pixmap)
+
+    def refresh_preview(self):
+        self._preview_loaded = False
+        self.load_preview()
 
 
 def busy_buttons(page):
@@ -117,8 +139,9 @@ def install_question(key):
 
 
 class WallpaperPage(Page):
-    def __init__(self, settings, save_values, open_startup=None):
+    def __init__(self, settings, save_values, open_startup=None, defer_load=False):
         super().__init__("壁纸管理", "选择壁纸后直接应用到桌面，由 Lively 播放。")
+        self.loaded = False
         self.values = settings
         self.save_values = save_values
         self.open_startup = open_startup
@@ -127,12 +150,14 @@ class WallpaperPage(Page):
         self.wallpaper_actions = []
         self.wallpaper_apply_callbacks = []
         self.wallpaper_tiles = []
+        self.grid_dirty = True
         self.scenes = online.catalog()
         self.library = "local"
         self.dialog = None
         self.online_columns = 0
         self.online_tiles = []
         self.online_state = None
+        self.gallery_tiles = OrderedDict()
         self.source = "full"
         self.official = online.bundled_projects()
         self.catalog_checked = False
@@ -268,7 +293,12 @@ class WallpaperPage(Page):
         self.bing_open = button("启动 Bing 壁纸", lambda: self.run_wallpaper(wallpaper.launch_bing))
         self.set_view_mode(self.view_mode, persist=False)
         self.show_library("local")
-        self.refresh()
+        if not defer_load:
+            self.refresh()
+
+    def refresh_on_open(self):
+        if not self.loaded:
+            self.refresh()
 
     def show_library(self, key):
         self.library = key
@@ -326,7 +356,7 @@ class WallpaperPage(Page):
             catalog = self.scenes
         if not catalog:
             self.cover_cancel.set()
-            clear(self.catalog_grid)
+            self._clear_gallery_layout()
             self.online_tiles = []
             self.online_state = None
             self.prev.setEnabled(False)
@@ -347,21 +377,41 @@ class WallpaperPage(Page):
         self.online_state = (scenes, saved)
         self.cover_cancel.set()
         self.cover_cancel = Event()
-        clear(self.catalog_grid)
+        self._clear_gallery_layout()
         self.online_tiles = []
         for scene, local in zip(scenes, saved):
-            tile = WallpaperTile({
+            item = {
                 "online": True, "name": scene.name, "thumbnail": scene.cover,
                 "description": scene.details, "action": apply_label(scene, local),
                 "preview": lambda s=scene: self.open_scene(s, "preview"),
                 "apply": lambda s=scene: self.open_scene(s, "apply"),
-            })
+            }
+            tile = self.gallery_tiles.get(scene)
+            if tile is None:
+                tile = WallpaperTile(item)
+                self.gallery_tiles[scene] = tile
+                while len(self.gallery_tiles) > GALLERY_TILE_CACHE:
+                    _old, stale = self.gallery_tiles.popitem(last=False)
+                    if stale not in self.online_tiles:
+                        stale.deleteLater()
+            else:
+                self.gallery_tiles.move_to_end(scene)
+                tile.apply_button.setText(item["action"])
+                tile.apply_button.setAccessibleName(item["action"] + " · " + scene.name)
+                tile.refresh_preview()
+            tile.show()
             self.online_tiles.append(tile)
             if isinstance(scene, online.Project) and not scene.cover.exists():
                 self.fetch_cover(scene, tile, self.cover_cancel)
         self.online_columns = 0
         self.reflow_gallery()
         self.content_changed.emit()
+
+    def _clear_gallery_layout(self):
+        while self.catalog_grid.count():
+            cell = self.catalog_grid.takeAt(0)
+            if cell.widget() is not None:
+                cell.widget().hide()
 
     def fetch_cover(self, scene, tile, cancel):
         def loaded(path):
@@ -407,9 +457,12 @@ class WallpaperPage(Page):
         self.preview_mode.setChecked(mode == "preview")
         self.wallpaper_list.setVisible(mode == "details")
         self.grid_container.setVisible(mode == "preview")
-        if mode == "preview":
-            for tile in getattr(self, "wallpaper_tiles", []):
-                tile.load_preview()
+        if mode == "preview" and hasattr(self, "wallpaper_data"):
+            if self.grid_dirty:
+                self._build_grid()
+            else:
+                for tile in self.wallpaper_tiles:
+                    tile.load_preview()
         if persist and self.values.get("wallpaper_view_mode") != mode:
             if self.save_values({"wallpaper_view_mode": mode}):
                 self.values["wallpaper_view_mode"] = mode
@@ -419,6 +472,7 @@ class WallpaperPage(Page):
     def refresh(self):
         states = {key: wallpaper.dependency_state(key) for key in ("lively", "bing")}
         self.states = states
+        self.loaded = True
         parts = []
         for key, state in states.items():
             parts.append(f"{state['name']} · " + (
@@ -487,12 +541,22 @@ class WallpaperPage(Page):
             self.wallpaper_stack.addWidget(row_widget)
             self.wallpaper_actions.append(detail_action)
             self.wallpaper_apply_callbacks.append(item["apply"])
-            tile = WallpaperTile(item, defer_preview=self.view_mode != "preview")
+        self.grid_dirty = True
+        if self.view_mode == "preview":
+            self._build_grid()
+        self.content_changed.emit()
+
+    def _build_grid(self):
+        while self.grid.count():
+            cell = self.grid.takeAt(0)
+            if cell.widget() is not None:
+                cell.widget().deleteLater()
+        self.wallpaper_tiles.clear()
+        for index, item in enumerate(self.wallpaper_data):
+            tile = WallpaperTile(item)
             self.wallpaper_tiles.append(tile)
             self.grid.addWidget(tile, index // 5, index % 5)
-            self.wallpaper_actions.append(tile.apply_button)
-            self.wallpaper_apply_callbacks.append(item["apply"])
-        self.content_changed.emit()
+        self.grid_dirty = False
 
     def add_wallpaper(self):
         path = QFileDialog.getExistingDirectory(self, "选择 Lively 壁纸文件夹")

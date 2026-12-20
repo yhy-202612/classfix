@@ -5,7 +5,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 ## 当前基线
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前 `main` 已同步到 `482a90d` 并叠加本轮启动性能优化，核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
+- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前 `main` 在 1.9.33 上叠加了本轮启动与使用流畅度优化；核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
 - 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
@@ -63,11 +63,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 声音测试默认播放 `client/assets/sound-test-music.wav`（RADIO HUMMINGBIRD《true feelings》开头 10 秒，CC0，来源和许可见同目录 `sound-test-music.txt`），带淡入淡出；也可用环境变量 `EVETECH_SOUND_TEST_MUSIC` 或界面「选择音频文件…」覆盖。资产缺失时回退生成的提示音。`build-exe.ps1` 会把 `assets` 目录复制进发布包。
 - AI 服务按地址隔离配置，诊断只发送用户确认的允许字段。课件、原始日志和私人部署文件留在本机。源码、发布目录和增量包均不得混入个人配置或凭据。
 
-### 性能优化（2026-12-20）
+### 性能与使用流畅度（2026-12-20）
 
 - **壁纸页启动阻塞。** `WallpaperPage` 构造时会同步检查 Lively/Bing；`wallpaper._bing_store_installed()` 曾在 UI 线程运行 PowerShell `Get-AppxPackage`，本机实测约 0.92 秒，是壁纸页约 1.1 秒的主要成本。现优先读取当前用户/本机 AppX 包仓库注册表判断 `Microsoft.BingWallpaper_`，只有仓库不可读时才回退 PowerShell；常见情况下轮询和页面刷新都不再启动子进程。
-- **本地壁纸预览图按需加载。** `WallpaperTile` 在详细信息模式下只创建卡片、不读取图片；切到预览模式时才执行 `QPixmap` 缩放。线上封面仍按原逻辑加载。对应回归在 `test_wallpaper.py`。
-- **本机源码基准**（`QT_QPA_PLATFORM=offscreen`、Python 3.11.4、PySide6 6.8.3、离线 `create_window`，独立新数据目录）：优化前 `create_window` 约 1.8–3.1 秒、`WallpaperPage` 约 1.0–1.2 秒、Bing 检测约 0.92 秒；优化后连续测量 `create_window` 约 1.1–1.4 秒、`WallpaperPage` 约 0.10–0.17 秒、Bing 注册表检测约 0.003 秒。`test_wallpaper.py` 23 项、`test_wallpaper_online.py` 12 项、`test_glass_workspace.py`、`test_download_progress.py` 和 `tools/quick_check.py` 均通过。尚未在 1.9.33 打包版或目标教室机上复测，本次没有发布新包或更新本机已安装的 1.9.31。
+- **页面容器按需创建。** `MainWindow.add_page` 只登记页面；首次进入某页时才由 `_viewport_for` 创建滚动容器并加入页面栈。页面对象本身仍保留，外部代码和测试无需改变；首次打开页面会承担容器创建成本。壁纸数据在窗口显示后 500ms 预热，避免把列表和依赖检查全部塞进启动。
+- **监视器避免启动与空闲探测。** `PowerPointWatcher` 构造时不再导入 `comtypes` 或轮询 COM；`start()` 只启动定时器和后台进程扫描，第一次 `poll()` 在窗口显示后由定时器触发。后台扫描确认没有 PowerPoint/WPS 进程时跳过对话框读取；闲置 `poll()` 直接进入等待状态，避免每 900ms 重复 COM 探测。空载 watcher 实测 CPU 基线约 1.0–1.2%，优化后约 0.2–0.4%（单核占比）。
+- **其他缓存与延迟。** `find_ffprobe` 默认路径检测缓存 2 秒；`wallpaper_assets()` 路径缓存；图标按名称/颜色/尺寸 LRU 缓存；壁纸封面缩放结果按路径和 mtime 缓存（48 张）；在线壁纸卡片按场景 LRU 复用（30 张），回看页面不重建控件；本地预览网格只在切到预览模式时构建。对应回归在 `test_wallpaper.py`、`test_wallpaper_online.py`、`test_monitor.py` 和 `test_shell.py`。
+- **本机源码基准**（`QT_QPA_PLATFORM=offscreen`、Python 3.11.4、PySide6 6.8.3，独立新数据目录，与上一提交 `ac1c925` 对照）：`create_window` 进程 CPU 约 0.94–1.03 秒降到约 0.45–0.55 秒（约减半，系统高负载时测量波动较大）；完整 `main()` 到窗口显示约 2.0–2.4 秒降到约 1.3–1.8 秒。固定 PySide6 导入仍占约 0.8–1.0 秒，是总启动未同比减半的主要原因。在线壁纸首次翻页约 30–80ms；回看已建页面直接复用卡片。
+- **验证与边界。** 本轮在 Windows 运行 `test_wallpaper.py`、`test_wallpaper_online.py`、`test_glass_workspace.py`、`test_shell.py`、`test_modules.py`、`test_monitor.py`、`test_pptx.py`、`test_download_progress.py`、`test_performance.py`、`test_native_transfer.py`、`test_ppt_track.py`、`test_account_page.py`、`test_desktop_goose.py`、`test_video_page.py`、`test_sound_test.py`，均通过；`tools/quick_check.py` 通过。尚未打包成 1.9.33、未在目标教室机复测，也未更新本机已安装的 1.9.31。首次打开页面按需创建容器、壁纸页首次加载仍会有一帧左右的停顿，继续优化应以真机手感为准。
 
 ### 下载进度（1.9.31 已发布，仍是容易回归的点）
 

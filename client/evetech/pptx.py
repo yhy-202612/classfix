@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -275,15 +276,27 @@ class Probe:
                 brand.startswith(("iso", "mp4", "avc", "m4v", "dash", "msnv")))
 
 
+_FFPROBE_CACHE = {}
+
+
+def _cached_ffprobe(base):
+    now = time.monotonic()
+    key = str(base)
+    cached = _FFPROBE_CACHE.get(key)
+    if cached and now - cached[1] < 2.0:
+        return cached[0]
+    result = next((str(candidate) for candidate in (base / "ffprobe.exe", base / "tools" / "ffprobe.exe")
+                   if candidate.is_file()), None) or shutil.which("ffprobe")
+    _FFPROBE_CACHE[key] = (result, now)
+    return result
+
+
 def find_ffprobe(configured=""):
     if configured:
         path = Path(configured).expanduser().absolute()
         return str(path) if path.is_file() and path.name.casefold() == "ffprobe.exe" else None
     base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
-    for candidate in (base / "ffprobe.exe", base / "tools" / "ffprobe.exe"):
-        if candidate.is_file():
-            return str(candidate)
-    return shutil.which("ffprobe")
+    return _cached_ffprobe(base)
 
 
 def probe_file(path, ffprobe, *, background=False):

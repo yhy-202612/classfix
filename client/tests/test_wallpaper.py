@@ -238,7 +238,7 @@ class WallpaperPageTest(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
-    def page(self):
+    def page(self, defer=False):
         from shiboken6 import delete
         states = {
             "lively": {"key": "lively", "name": "Lively Wallpaper", "installed": True,
@@ -249,7 +249,7 @@ class WallpaperPageTest(unittest.TestCase):
         with patch.object(wallpaper, "dependency_state", side_effect=lambda key: states[key]), \
              patch.object(wallpaper, "lively_wallpapers",
                           return_value=[{"name": "我的壁纸", "path": Path("C:/wallpapers/mine"), "type": "web"}]):
-            page = WallpaperPage({}, lambda values: True)
+            page = WallpaperPage({}, lambda values: True, defer_load=defer)
         self.addCleanup(delete, page)
         return page
 
@@ -259,6 +259,8 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertIn("Lively Wallpaper · 已安装", page.summary.text())
         self.assertIn("Bing 壁纸 · 未安装", page.summary.text())
         self.assertEqual(page.wallpaper_stack.count(), 2)  # Uninstalled Bing belongs under software.
+        self.assertEqual(page.grid.count(), 0)
+        page.set_view_mode("preview", persist=False)
         self.assertEqual(page.grid.count(), 2)
         self.assertEqual(page.grid.getItemPosition(0), (0, 0, 1, 1))
         self.assertEqual(page.grid.getItemPosition(1), (0, 1, 1, 1))
@@ -273,12 +275,28 @@ class WallpaperPageTest(unittest.TestCase):
         self.assertFalse(bing_install.isHidden())
         self.assertFalse(bing_open.isEnabled())
 
-    def test_local_preview_images_are_loaded_lazily(self):
+    def test_preview_grid_is_built_only_when_preview_mode_opens(self):
         page = self.page()
-        self.assertTrue(page.wallpaper_tiles)
-        self.assertFalse(page.wallpaper_tiles[0]._preview_loaded)
+        self.assertEqual(page.grid.count(), 0)
+        self.assertTrue(page.grid_dirty)
         page.set_view_mode("preview", persist=False)
+        self.assertEqual(page.grid.count(), 2)
+        self.assertTrue(page.wallpaper_tiles)
         self.assertTrue(page.wallpaper_tiles[0]._preview_loaded)
+
+    def test_deferred_page_loads_on_first_open(self):
+        page = self.page(defer=True)
+        self.assertFalse(page.loaded)
+        self.assertEqual(page.wallpaper_stack.count(), 0)
+        states = {"lively": {"key": "lively", "name": "Lively Wallpaper", "installed": False,
+                             "running": False, "path": None},
+                  "bing": {"key": "bing", "name": "Bing 壁纸", "installed": False,
+                           "running": False, "path": None}}
+        with patch.object(wallpaper, "dependency_state", side_effect=lambda key: states[key]), \
+             patch.object(wallpaper, "lively_wallpapers", return_value=[]):
+            page.refresh_on_open()
+        self.assertTrue(page.loaded)
+        self.assertEqual(page.wallpaper_stack.count(), 1)
 
     def test_add_local_wallpaper_retries_after_lively_install(self):
         page = self.page()

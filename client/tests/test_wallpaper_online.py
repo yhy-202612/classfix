@@ -138,6 +138,18 @@ class OnlineTest(unittest.TestCase):
             card.apply_button.click()
             select.assert_called_with(page.official[12], "apply")
 
+    def test_gallery_reuses_tiles_when_paging_back(self):
+        page = self.page()
+        page.official = [online.Project(f"tile-{i}", f"Tile {i}") for i in range(12)]
+        with patch.object(page, "fetch_cover"):
+            page.source = "lively"
+            page.offset = 0
+            page.refresh_gallery()
+            first = page.online_tiles[0]
+            page.turn(6)
+            page.turn(-6)
+            self.assertIs(page.online_tiles[0], first)
+
     def test_click_apply_while_preview_pending_does_not_restart_network(self):
         page = self.page()
         opener = self.mock_download(LOOP)
