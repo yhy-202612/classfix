@@ -7,3 +7,5 @@ release/
 delta/
 *.spec
 tools/transfer/
+ai-credentials.dat
+.ai-credentials-*.tmp

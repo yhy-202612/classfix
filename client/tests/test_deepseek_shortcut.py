@@ -61,6 +61,22 @@ class ShortcutTest(unittest.TestCase):
         self.assertTrue(page.save_ai())
         self.assertEqual(page.config().token, "")
 
+    def test_provider_page_shortcut_stays_session_only(self):
+        values = {}
+        page = self.page(values)
+        profile = page._ai_profile("deepseek")
+        self.assertTrue(page.ai_save_provider("deepseek", profile, self.code))
+        self.assertEqual(page.config().token, self.key)
+        public = next(item for item in page._ai_public_profiles() if item["id"] == "deepseek")
+        self.assertTrue(public["has_key"])
+        self.assertEqual(public["key_source"], "session")
+        self.assertFalse(public["key_saved"])
+        self.assertFalse((self.root / "ai-credentials.dat").exists())
+        for secret in (self.key, self.code):
+            self.assertNotIn(secret, str(values) + page.ai_status.text())
+        reopened = self.page(values)
+        self.assertEqual(reopened.config().token, "")
+
     def test_changed_endpoint_refused_before_decrypting(self):
         with patch.object(shortcut, "_decrypt") as decrypt:
             for name, url in (("api", DEEPSEEK_URL), ("deepseek", PRESETS["minimax-cn"][1]),

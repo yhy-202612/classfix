@@ -110,6 +110,12 @@ p, code, .location { color: var(--ev-muted); font-size: 13px; overflow-wrap: any
 }
 .ai-key-hint { color: var(--ev-good); margin-top: -6px; }
 .ai-key-hint.warn { color: var(--ev-warn); }
+.ai-link-button {
+  align-self: start; justify-self: start; width: fit-content; text-align: left;
+  padding: 0; border: 0; background: transparent; color: var(--ev-muted);
+  font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.ai-link-button:hover { color: var(--ev-ink); }
 .ai-section-toggle {
   display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; padding: 3px 0;
   border: 0; background: transparent; color: var(--ev-ink); font: inherit; font-weight: 600; cursor: pointer;

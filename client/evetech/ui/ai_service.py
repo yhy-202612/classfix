@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, 
                                QMessageBox, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import ai_profiles
+from ..deepseek_shortcut import is_shortcut
 from .glass import GlassComboBox, GlassSwitch
 from .widgets import button, clear, horizontal, label, panel
 
@@ -186,18 +187,23 @@ class AIProviderDialog(QDialog):
         self.key_title = horizontal(4)
         self.key_title.addWidget(label("API 密钥", "strong"))
         help_label = QLabel("?")
-        help_label.setToolTip("API 密钥只在本次运行有效。退出后需要重新输入；DeepSeek 官方地址可输入六位快捷码。")
+        help_label.setToolTip("点击保存后，API 密钥会用 Windows 数据保护加密存储在当前用户的数据目录。"
+                              "DeepSeek 官方地址的六位快捷码解锁的密钥仍仅在本次会话有效。")
         help_label.setStyleSheet("color: #8b8b93; padding: 0 4px;")
         self.key_title.addWidget(help_label)
         self.key_title.addStretch()
         form.addLayout(self.key_title)
         self.key_edit = QLineEdit()
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_edit.setPlaceholderText("输入 API 密钥（仅本次运行有效，DeepSeek 可输入六位快捷码）")
-        self.key_edit.textChanged.connect(self.refresh_key_hint)
+        self.key_edit.setPlaceholderText("输入 API 密钥（保存后加密存储；DeepSeek 六位快捷码仅本次会话）")
+        self.key_edit.textChanged.connect(self.key_changed)
         form.addWidget(self.key_edit)
         self.key_hint = label("", "muted")
         form.addWidget(self.key_hint)
+        self.clear_key = False
+        self.clear_key_button = button("清除已保存的 API 密钥", self.mark_key_clear, "link")
+        form.addWidget(self.clear_key_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.clear_key_button.setVisible(False)
 
         form.addWidget(label("显示名称", "strong"))
         self.name_edit = QLineEdit(self.profile.get("name", ""))
@@ -278,6 +284,17 @@ class AIProviderDialog(QDialog):
         self.rebuild_models()
         self.refresh_key_hint()
 
+    def key_changed(self):
+        if self.key_edit.text().strip():
+            self.clear_key = False
+        self.refresh_key_hint()
+
+    def mark_key_clear(self):
+        self.clear_key = not self.clear_key
+        if self.clear_key:
+            self.key_edit.clear()
+        self.refresh_key_hint()
+
     def refresh_key_hint(self):
         has_key = False
         source = ""
@@ -286,26 +303,43 @@ class AIProviderDialog(QDialog):
             key, source = self.page._ai_key(self.original)
             has_key = bool(key)
             hint = ai_profiles.mask_key(key)
+        saved = bool(self.original is not None and source == "saved")
         endpoint_changed = False
         if self.original is not None:
             endpoint_changed = (self.url_edit.text().strip() != self.original.get("url", "")
                                 or self.protocol.currentData() != self.original.get("protocol", ""))
-        if self.key_edit.text().strip():
+        if is_shortcut(self.key_edit.text().strip()):
+            self.key_hint.setText("六位快捷码解锁的密钥只在本次会话有效，不会写入本机。")
+            self.key_edit.setPlaceholderText("输入新的 API 密钥")
+        elif self.key_edit.text().strip():
             self.key_hint.setText("保存时会使用新的 API 密钥。")
-            self.key_edit.setPlaceholderText("输入新的 API 密钥（仅本次运行有效）")
+            self.key_edit.setPlaceholderText("输入新的 API 密钥")
+        elif saved and self.clear_key:
+            self.key_hint.setText("保存后会清除已保存的 API 密钥。")
+            self.key_edit.setPlaceholderText("保存后将清除已保存的 API 密钥")
         elif has_key and endpoint_changed:
-            self.key_hint.setText("API 地址或协议已修改，保存时会清除本次会话的旧密钥，请重新填写。")
+            if saved:
+                self.key_hint.setText("API 地址或协议已修改，保存时会清除已保存的旧密钥，请重新填写。")
+            else:
+                self.key_hint.setText("API 地址或协议已修改，请重新填写 API 密钥。")
             self.key_edit.setPlaceholderText("请输入新的 API 密钥")
         elif has_key:
+            suffix = f"（{hint}）" if hint else ""
             if source == "env":
                 self.key_hint.setText("使用环境变量中的 API 密钥。")
+                self.key_edit.setPlaceholderText(f"使用环境变量中的 API 密钥{suffix}，留空保持不变")
+            elif source == "saved":
+                self.key_hint.setText("使用已保存的 API key。")
+                self.key_edit.setPlaceholderText(f"使用已保存的 API key{suffix}，留空保持不变")
             else:
-                self.key_hint.setText("使用本次会话的 API 密钥；退出后需要重新输入。")
-            suffix = f"（{hint}）" if hint else ""
-            self.key_edit.setPlaceholderText(f"已填写{suffix}，留空保持不变")
+                self.key_hint.setText("使用本次会话的 API 密钥。")
+                self.key_edit.setPlaceholderText(f"使用本次会话的 API 密钥{suffix}，留空保持不变")
         else:
-            self.key_hint.setText("API 密钥只在本次运行有效，退出后需要重新输入。")
-            self.key_edit.setPlaceholderText("输入 API 密钥（仅本次运行有效，DeepSeek 可输入六位快捷码）")
+            self.key_hint.setText("API 密钥会在保存后使用 Windows 数据保护存储在本机，仅当前 Windows 用户可用。")
+            self.key_edit.setPlaceholderText("输入 API 密钥（保存后加密存储；DeepSeek 六位快捷码仅本次会话）")
+        self.clear_key_button.setVisible(saved and not endpoint_changed
+                                         and not self.key_edit.text().strip())
+        self.clear_key_button.setText("取消清除" if self.clear_key else "清除已保存的 API 密钥")
 
     def update_catalog_controls(self):
         origin = self.profile.get("origin", "custom")
@@ -416,7 +450,7 @@ class AIProviderDialog(QDialog):
             return
         if not self.profile_id:
             candidate["id"] = ""
-        if self.page.ai_save_provider(self.profile_id, candidate, self.key_edit.text()):
+        if self.page.ai_save_provider(self.profile_id, candidate, self.key_edit.text(), self.clear_key):
             self.accept()
             return
         self.message.setText(self.page.ai_status.text() or "保存失败，请检查提供商设置。")

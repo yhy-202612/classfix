@@ -37,7 +37,7 @@ COMMANDS = {
     "saveUpdates": (bool,),
     "saveBing": (bool,),
     "saveAI": (str, str, str, str, str, str),
-    "saveAIProvider": (str, dict, str),
+    "saveAIProvider": (str, dict, str, bool),
     "deleteAIProvider": (str,),
     "selectAIModel": (str, str),
     "discoverAIModels": (str, dict, str),

@@ -57,7 +57,7 @@ type AiModel = {id:string, name:string, context_window:string, max_output_tokens
   input_types:string[], reasoning:boolean, levels:AiLevel[]}
 type AiProvider = {id:string, name:string, origin:string, protocol:string, url:string, retry:string,
   models:AiModel[], custom?:boolean, has_defaults?:boolean, has_key?:boolean, key_hint?:string,
-  key_source?:string, needs_key?:boolean, ready?:boolean, protocol_label?:string, retry_label?:string}
+  key_source?:string, key_saved?:boolean, needs_key?:boolean, ready?:boolean, protocol_label?:string, retry_label?:string}
 type AiData = {ok:boolean, message?:string, models?:Partial<AiModel>[]}
 type State = {
   presets:(Option & {url:string,model:string})[], workspace:Shell,
@@ -87,7 +87,7 @@ type Bridge = Commands & {
   saveMemory:(enabled:boolean, done:Result)=>void
   saveUpdates:(on:boolean, done:Result)=>void, saveBing:(on:boolean,done:Result)=>void
   saveAI:(provider:string,url:string,model:string,secret:string,address:string,local:string,done:Result)=>void
-  saveAIProvider:(id:string, data:AiProvider, secret:string, done:(result:AiData)=>void)=>void
+  saveAIProvider:(id:string, data:AiProvider, secret:string, clearKey:boolean, done:(result:AiData)=>void)=>void
   deleteAIProvider:(id:string, done:(result:AiData)=>void)=>void
   selectAIModel:(provider:string, model:string, done:(result:AiData)=>void)=>void
   discoverAIModels:(id:string, data:AiProvider, secret:string, done:(result:AiData)=>void)=>void
@@ -143,6 +143,7 @@ function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:str
   type Edit = {id:string, isNew:boolean, data:AiProvider}
   const [editing,setEditing] = useState<Edit|null>(null)
   const [secret,setSecret] = useState('')
+  const [clearKey,setClearKey] = useState(false)
   const [customOpen,setCustomOpen] = useState(false)
   const [expanded,setExpanded] = useState<Record<number,boolean>>({})
   const [dragged,setDragged] = useState<number|null>(null)
@@ -152,6 +153,8 @@ function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:str
   const original = editing && !editing.isNew ? s.aiProviders.find(p=>p.id===editing.id) : undefined
   const hasKey = !!(original?.has_key || editing?.data.has_key)
   const keySource = original?.key_source || editing?.data.key_source || ''
+  const keySaved = !!(original?.key_saved || original?.key_source === 'saved')
+  const shortcutInput = /^\d{6}$/.test(secret.trim())
   const endpointChanged = !!(original && (original.protocol !== editing!.data.protocol || original.url !== editing!.data.url))
   const templateOptions = [{value:'custom', label:'自定义 API'},
     ...s.aiCatalog.map(t=>({value:t.origin, label:t.name}))]
@@ -164,15 +167,16 @@ function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:str
 
   function beginEdit(provider:AiProvider) {
     setEditing({id:provider.id, isNew:false, data:clone(provider)})
-    setSecret(''); setCustomOpen(false); setExpanded({}); setMessage('')
+    setSecret(''); setClearKey(false); setCustomOpen(false); setExpanded({}); setMessage('')
   }
   function beginAdd() {
     setEditing({id:'', isNew:true, data:blankProvider()})
-    setSecret(''); setCustomOpen(true); setExpanded({}); setMessage('')
+    setSecret(''); setClearKey(false); setCustomOpen(true); setExpanded({}); setMessage('')
   }
   function changeTemplate(origin:string) {
     const template = s.aiCatalog.find(t=>t.origin===origin)
     setEditing(old => old ? {...old, data: template ? {...clone(template), id:''} : blankProvider()} : old)
+    setSecret(''); setClearKey(false)
     setExpanded({}); setMessage('')
   }
   function changeDraft(patch:Partial<AiProvider>) {
@@ -354,14 +358,14 @@ function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:str
     if(error) { setMessage(error); return }
     setSaving(true)
     setMessage('')
-    host.saveAIProvider(editing.isNew ? '' : editing.id, editing.data, secret, result=>{
+    host.saveAIProvider(editing.isNew ? '' : editing.id, editing.data, secret, clearKey, result=>{
       setSaving(false)
       if(!result?.ok) {
         setMessage(result?.message || '保存失败，请检查设置。')
         return
       }
-      setEditing(null); setSecret(''); setMessage(''); setExpanded({})
-      toast('提供商已保存')
+      setEditing(null); setSecret(''); setClearKey(false); setMessage(''); setExpanded({})
+      toast(result?.message || '提供商已保存')
     })
   }
   function removeProvider(provider:AiProvider) {
@@ -405,16 +409,24 @@ function AIServiceSettings({s,host,accent,toast}:{s:State,host:Bridge,accent:str
       </div>
       {editing.isNew ? <GlassSelect label="模板" options={templateOptions} value={currentTemplate} onValueChange={changeTemplate}/> : null}
       <div className="field">
-        <span>API 密钥 <span className="ai-help" title="API 密钥只在本次运行有效。退出后需重新输入；可填写 DeepSeek 六位快捷码。">?</span></span>
+        <span>API 密钥 <span className="ai-help" title="保存后，API 密钥会使用 Windows 数据保护加密存储在当前用户的数据目录。DeepSeek 六位快捷码解锁的密钥仅在本次会话有效。">?</span></span>
         <GlassInput className="w-full!" aria-label="API 密钥" value={secret} type="password" autoComplete="new-password"
-          clearLabel="清空" onValueChange={setSecret} placeholder={
-            endpointChanged && hasKey ? '地址已修改，请重新输入 API 密钥'
-              : hasKey ? `使用${keySource==='env' ? '环境变量' : '本次会话'}的 API 密钥${original?.key_hint ? `（${original.key_hint}）` : ''}，留空保持不变`
-              : '输入 API 密钥（仅本次运行有效，DeepSeek 可输入六位快捷码）'}/>
+          clearLabel="清空" onValueChange={value=>{ setSecret(value); if(value) setClearKey(false) }} placeholder={
+            clearKey ? '保存后将清除已保存的 API 密钥'
+              : endpointChanged && hasKey ? '地址已修改，请重新输入 API 密钥'
+              : hasKey ? `使用${keySource==='env' ? '环境变量' : keySaved ? '已保存' : '本次会话'}的 API 密钥${original?.key_hint ? `（${original.key_hint}）` : ''}，留空保持不变`
+              : '输入 API 密钥（保存后加密存储；DeepSeek 六位快捷码仅本次会话）'}/>
       </div>
-      {endpointChanged && hasKey ? <p className="ai-key-hint warn">地址已修改，保存时会清除本次会话的旧 API 密钥。</p>
-        : hasKey && !secret ? <p className="ai-key-hint">{keySource==='env' ? '使用环境变量中的 API 密钥。' : '使用本次会话的 API 密钥。'}</p>
-          : <p>API 密钥只在本次运行有效，退出后需重新输入。</p>}
+      {shortcutInput ? <p className="ai-key-hint warn">六位快捷码解锁的密钥只在本次会话有效，不会写入本机。</p>
+        : secret ? <p className="ai-key-hint">保存时会使用新的 API 密钥。</p>
+        : endpointChanged && hasKey ? <p className="ai-key-hint warn">{keySaved ? '地址或协议已修改，保存时会清除已保存的旧 API 密钥。' : '地址或协议已修改，请重新填写 API 密钥。'}</p>
+        : clearKey ? <p className="ai-key-hint warn">保存后会清除已保存的 API 密钥。</p>
+        : keySaved ? <p className="ai-key-hint">使用已保存的 API key。</p>
+        : hasKey && keySource==='env' ? <p className="ai-key-hint">使用环境变量中的 API 密钥。</p>
+        : hasKey ? <p className="ai-key-hint">使用本次会话的 API 密钥。</p>
+        : <p>API 密钥会在保存后使用 Windows 数据保护存储在本机，仅当前 Windows 用户可用。</p>}
+      {keySaved && !endpointChanged && !secret ? <button type="button" className="ai-link-button"
+        onClick={()=>setClearKey(value=>!value)}>{clearKey ? '取消清除' : '清除已保存的 API 密钥'}</button> : null}
       <button type="button" className="ai-section-toggle" aria-expanded={customOpen}
         onClick={()=>setCustomOpen(value=>!value)}>
         <span aria-hidden="true">{customOpen ? '⌄' : '›'}</span> 自定义设置
@@ -654,7 +666,7 @@ function Workspace({host}:{host:Bridge}) {
         </Panel>
       </>
       case 'ai': return <Panel title="AI 服务">
-        <p>填入各提供商的 API 密钥即可使用其模型。API 密钥只在本次运行有效；提供商的协议、模型目录和重试策略保存在本机。</p>
+        <p>填入各提供商的 API 密钥即可使用其模型。API 密钥会使用 Windows 数据保护加密保存在本机；提供商的协议、模型目录和重试策略同样保存在本机。</p>
         <AIServiceSettings s={s} host={host} accent={accent} toast={toast}/>
       </Panel>
       case 'updates': return <Panel title={'EveTech  '+s.version}>

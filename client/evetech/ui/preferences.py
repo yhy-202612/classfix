@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog,
                                QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import VERSION
+from .. import ai_credentials
 from .. import ai_profiles
 from .. import cloud
 from .. import delta
@@ -42,7 +43,7 @@ class SettingsPage(QWidget):
     scrolls_internally = True
 
     def __init__(self, app, settings, save, location, on_runtime_changed=None,
-                 open_module=None):
+                 open_module=None, credential_vault=None):
         super().__init__()
         self.setObjectName("Page")
         self.location = str(location)
@@ -119,7 +120,7 @@ class SettingsPage(QWidget):
 
         self.ai_panel, content = panel()
         content.addWidget(label("AI 服务", "heading"))
-        content.addWidget(label("填入各提供商的 API 密钥即可使用其模型。", "muted"))
+        content.addWidget(label("填入各提供商的 API 密钥即可使用其模型。密钥会使用 Windows 数据保护保存在本机。", "muted"))
         self.ai_provider = GlassComboBox()
         self.ai_provider.setAccessibleName("AI 服务")
         url = settings.get("ai_url", "").strip()
@@ -170,6 +171,21 @@ class SettingsPage(QWidget):
         self.show_ai_provider()
         self.ai_catalog = ai_profiles.catalog()
         self.ai_keys = {}
+        self.ai_saved_ids = set()
+        self.ai_vault = (credential_vault if credential_vault is not None
+                         else ai_credentials.CredentialVault(self.location))
+        self._ai_key_store_error = ""
+        try:
+            stored_keys = self.ai_vault.load()
+        except ai_credentials.CredentialError as error:
+            stored_keys = {}
+            self._ai_key_store_error = str(error)
+        else:
+            if self.ai_vault.load_errors:
+                self._ai_key_store_error = (f"有 {len(self.ai_vault.load_errors)} 个已保存的 API 密钥无法读取，"
+                                            "请在对应提供商中重新填写。")
+        self.ai_keys.update(stored_keys)
+        self.ai_saved_ids.update(stored_keys)
         self._ai_profile_error = ""
         try:
             self.ai_profiles, self.ai_active = ai_profiles.load(self.values)
@@ -191,8 +207,9 @@ class SettingsPage(QWidget):
         content.addWidget(self._ai_service_ui)
         for widget in self._legacy_ai_widgets:
             widget.setVisible(False)
-        if self._ai_profile_error:
-            self.ai_status.setText(self._ai_profile_error)
+        initial_errors = [message for message in (self._ai_profile_error, self._ai_key_store_error) if message]
+        if initial_errors:
+            self.ai_status.setText("\n".join(initial_errors))
 
         appearance, content = panel(22, 16)
         heading = horizontal(8)
@@ -762,7 +779,7 @@ class SettingsPage(QWidget):
             return "", ""
         key = self.ai_keys.get(profile["id"], "")
         if key:
-            return key, "session"
+            return key, ("saved" if profile["id"] in self.ai_saved_ids else "session")
         key = self._ai_env_key(profile)
         return key, ("env" if key else "")
 
@@ -777,6 +794,7 @@ class SettingsPage(QWidget):
             item["has_key"] = bool(key)
             item["key_hint"] = ai_profiles.mask_key(key)
             item["key_source"] = source
+            item["key_saved"] = profile["id"] in self.ai_saved_ids
             item["ready"] = not item["needs_key"] or bool(key)
             result.append(item)
         return result
@@ -802,7 +820,8 @@ class SettingsPage(QWidget):
             "input_types": [{"value": value, "label": label} for value, label in ai_profiles.INPUT_TYPES],
             "thinking_levels": list(ai_profiles.THINKING_LEVELS),
             "account": {"name": "EveTech 账号", "signedIn": bool(self.values.get("cloud_token"))},
-            "error": self._ai_profile_error,
+            "error": "\n".join(message for message in (self._ai_profile_error, self._ai_key_store_error)
+                               if message),
         }
 
     def ai_select_model(self, provider_id, model_id):
@@ -908,20 +927,15 @@ class SettingsPage(QWidget):
             raise AIError("密钥中含空格或不可用字符，请重新粘贴。")
         return secret
 
-    def ai_save_provider(self, profile_id, data, secret):
-        incoming = ai_profiles.normalise_profile(data) if hasattr(ai_profiles, "normalise_profile") else None
-        if incoming is None:
-            # Keep the public command strict: only clean known fields are accepted.
-            if not isinstance(data, dict):
-                self.ai_status.setText("提供商配置格式不正确。")
-                return False
-            raw = dict(data)
-            origin = raw.get("origin")
-            if origin not in ai_profiles.template_ids() and origin != "custom":
-                origin = "custom"
-            raw["origin"] = origin
-            raw["id"] = profile_id or raw.get("id") or ai_profiles.new_id()
-            incoming = ai_profiles.normalise_profile(raw)
+    def ai_save_provider(self, profile_id, data, secret, clear_key=False):
+        if not isinstance(data, dict):
+            self.ai_status.setText("提供商配置格式不正确。")
+            return False
+        raw = dict(data)
+        origin = raw.get("origin")
+        if origin not in ai_profiles.template_ids() and origin != "custom":
+            raw["origin"] = "custom"
+        incoming = ai_profiles.normalise_profile(raw)
         if incoming is None:
             self.ai_status.setText("提供商配置格式不正确。")
             return False
@@ -957,30 +971,100 @@ class SettingsPage(QWidget):
                        else api_endpoint(incoming["url"], incoming.get("protocol", "openai-chat")))
         except Exception:
             new_url = incoming.get("url", "")
-        if existing is not None and old_url != new_url:
-            self.ai_keys.pop(existing["id"], None)
+        target_id = incoming["id"]
+        old_key = self.ai_keys.get(target_id, "")
+        old_saved = target_id in self.ai_saved_ids
+        endpoint_changed = existing is not None and old_url != new_url
+        shortcut_input = bool(key and is_shortcut((secret or "").strip()))
         if key:
-            self.ai_keys[incoming["id"]] = key
-        profiles = [incoming if p["id"] == incoming["id"] else p for p in self.ai_profiles]
+            action = "session" if shortcut_input else "set"
+        elif existing is not None and (clear_key or endpoint_changed) and (old_key or old_saved):
+            action = "delete"
+        else:
+            action = "keep"
+        try:
+            if action == "set":
+                self.ai_vault.set(target_id, key)
+            elif action == "delete":
+                self.ai_vault.delete(target_id)
+            elif action == "session" and old_saved:
+                self.ai_vault.delete(target_id)
+        except ai_credentials.CredentialError as error:
+            self.ai_status.setText(str(error))
+            return False
+        if action == "set":
+            self.ai_keys[target_id] = key
+            self.ai_saved_ids.add(target_id)
+        elif action == "delete":
+            self.ai_keys.pop(target_id, None)
+            self.ai_saved_ids.discard(target_id)
+        elif action == "session":
+            self.ai_keys[target_id] = key
+            self.ai_saved_ids.discard(target_id)
+        profiles = [incoming if p["id"] == target_id else p for p in self.ai_profiles]
         if existing is None:
             profiles.append(incoming)
-        active = {"provider": incoming["id"], "model": self.ai_active.get("model", "")} \
+        active = {"provider": target_id, "model": self.ai_active.get("model", "")} \
             if existing is None and not any(p.get("models") for p in self.ai_profiles) \
             else dict(self.ai_active)
         if existing is not None and self.ai_active.get("provider") == existing["id"]:
-            active = {"provider": incoming["id"], "model": self.ai_active.get("model", "")}
+            active = {"provider": target_id, "model": self.ai_active.get("model", "")}
         success = self._ai_commit(profiles, active, f"已保存提供商「{incoming['name']}」。")
-        if success and key:
-            self.ai_status.setText("AI 提供商已保存；API 密钥仅在本次运行有效。")
+        if not success:
+            try:
+                if action == "set":
+                    if old_saved:
+                        self.ai_vault.set(target_id, old_key)
+                    else:
+                        self.ai_vault.delete(target_id)
+                elif (action == "delete" or action == "session") and old_saved:
+                    self.ai_vault.set(target_id, old_key)
+            except ai_credentials.CredentialError:
+                pass
+            if old_key:
+                self.ai_keys[target_id] = old_key
+            else:
+                self.ai_keys.pop(target_id, None)
+            if old_saved:
+                self.ai_saved_ids.add(target_id)
+            else:
+                self.ai_saved_ids.discard(target_id)
+            return False
+        if action == "set":
+            self.ai_status.setText("提供商已保存；API 密钥已保存到本机。")
+        elif action == "session":
+            self.ai_status.setText("提供商已保存；快捷码解锁的密钥仅在本次运行有效。")
+        elif action == "delete":
+            self.ai_status.setText("提供商已保存；已清除已保存的 API 密钥。")
         return success
 
     def ai_delete_provider(self, profile_id):
         if self._ai_profile(profile_id) is None:
             self.ai_status.setText("找不到要删除的提供商。")
             return False
-        profiles = [profile for profile in self.ai_profiles if profile["id"] != profile_id]
+        old_key = self.ai_keys.get(profile_id, "")
+        old_saved = profile_id in self.ai_saved_ids
+        if old_saved:
+            try:
+                self.ai_vault.delete(profile_id)
+            except ai_credentials.CredentialError as error:
+                self.ai_status.setText(str(error))
+                return False
         self.ai_keys.pop(profile_id, None)
-        return self._ai_commit(profiles, self.ai_active, "已删除提供商。")
+        self.ai_saved_ids.discard(profile_id)
+        profiles = [profile for profile in self.ai_profiles if profile["id"] != profile_id]
+        success = self._ai_commit(profiles, self.ai_active, "已删除提供商。")
+        if not success:
+            if old_key:
+                self.ai_keys[profile_id] = old_key
+            if old_saved:
+                self.ai_saved_ids.add(profile_id)
+                try:
+                    self.ai_vault.set(profile_id, old_key)
+                except ai_credentials.CredentialError:
+                    pass
+            return False
+        return success
 
     def ai_discover_models(self, profile_id, data, secret):
         profile = self._ai_profile(profile_id) if profile_id else None

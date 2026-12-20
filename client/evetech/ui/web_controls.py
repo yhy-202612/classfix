@@ -296,9 +296,9 @@ class SettingsBridge(QObject):
         self.publish()
         return result
 
-    @Slot(str, "QVariantMap", str, result="QVariantMap")
-    def saveAIProvider(self, profile_id, data, secret):
-        result = bool(self.page.ai_save_provider(profile_id, data, secret))
+    @Slot(str, "QVariantMap", str, bool, result="QVariantMap")
+    def saveAIProvider(self, profile_id, data, secret, clear_key=False):
+        result = bool(self.page.ai_save_provider(profile_id, data, secret, clear_key))
         self.publish()
         return {"ok": result, "message": self.page.ai_status.text()}
 

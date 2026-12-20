@@ -10,3 +10,5 @@ data/
 .DS_Store
 
 *.evekey
+ai-credentials.dat
+.ai-credentials-*.tmp
