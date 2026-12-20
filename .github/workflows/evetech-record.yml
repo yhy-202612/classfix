@@ -65,6 +65,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
           }
           "@
+          Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
           (New-Object -ComObject Shell.Application).MinimizeAll()
           Start-Sleep -Seconds 1
           $app.Refresh()
