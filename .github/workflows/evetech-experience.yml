@@ -1,0 +1,36 @@
+name: EveTech experience screenshots
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshot:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: client
+        run: |
+          python -m pip install -r requirements.txt
+          python tools/bundle_components.py . --transfer-only
+      - name: Launch app and capture screenshots
+        working-directory: client
+        shell: pwsh
+        run: |
+          $env:EVETECH_DATA_DIR = "$env:RUNNER_TEMP\evetech-data"
+          $proc = Start-Process python -ArgumentList "main.py" -PassThru
+          Start-Sleep -Seconds 20
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+          $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("$env:GITHUB_WORKSPACE\evetech-main.png")
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evetech-screenshots
+          path: evetech-main.png
