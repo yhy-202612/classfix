@@ -145,6 +145,7 @@ class TunerTest(unittest.TestCase):
     def setUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.txt"
         self.path.write_bytes(b"# original")
+        self.install = self.enterContext(patch("evetech.ui.tuner.dsp.ensure_installed"))
         self.enterContext(patch.object(apo, "config_file", return_value=self.path))
         self.enterContext(patch.object(apo, "device_status", return_value="registered"))
         self.enterContext(patch("evetech.ui.tuner.run_job", side_effect=lambda fn, ok, fail:
@@ -176,7 +177,7 @@ class TunerTest(unittest.TestCase):
 
     def test_adjust_and_lock_without_writing(self):
         t = self.t
-        self.assertEqual(t.profile(), SPEECH)
+        self.assertEqual(t.profile(), Profile(realtime=True))
         f = t.eq.bands[0]
         QTest.mouseClick(f, Qt.MouseButton.LeftButton, pos=QPoint(10, 36))
         self.assertEqual(t.profile().bands[0], 12)
@@ -207,7 +208,7 @@ class TunerTest(unittest.TestCase):
 
         with patch.object(QMessageBox, "exec", confirm):
             t.apply()
-        self.assertEqual(apo.Config.open(self.path).profiles, {A: SPEECH})
+        self.assertEqual(apo.Config.open(self.path).profiles, {A: Profile(realtime=True)})
         t.balance.setValue(20)
         t.balance.setValue(45)
         self.assertTrue(t.sync.isActive())
@@ -224,7 +225,7 @@ class TunerTest(unittest.TestCase):
 
     def test_master_and_speaker_classic_and_glass(self):
         t = self.t
-        t.recommend.click()
+        t.load(Profile(speaker=True))
         self.assertEqual(t.profile(), Profile(speaker=True))
         self.assertFalse(t.master.isChecked())
         self.assertEqual(self.path.read_bytes(), b"# original")
@@ -326,3 +327,46 @@ class TunerTest(unittest.TestCase):
         self.t.lock.click()
         self.assertFalse(bridge.perform("audio", "id", "adjust", "0"))
         self.assertEqual(self.path.read_bytes(), b"# original")
+
+    def test_enhancement_controls_and_install_failure(self):
+        t = self.t
+        t.eq.bands[5].setValue(-3)
+        t.enhancers["depth"][0].setValue(85)
+        t.recommend.click()
+        self.assertEqual(t.profile().bands[5], -1.5)
+        self.assertEqual(t.profile().depth, 55)
+        t.realtime.click()
+        self.assertFalse(t.enhancers["depth"][0].isEnabled())
+        self.assertTrue(t._write(t.profile()))
+        self.install.assert_not_called()
+        previous = self.path.read_bytes()
+        t.stop.show()
+        t.realtime.click()
+        self.assertTrue(t.stop.isHidden())
+        self.install.side_effect = OSError("cancelled")
+        with patch.object(QMessageBox, "warning") as warning:
+            self.assertFalse(t._write(t.profile()))
+            warning.assert_called_once()
+        self.assertEqual(self.path.read_bytes(), previous)
+
+    def test_glass_realtime_controls_and_master(self):
+        t = self.t
+        class Host:
+            pages = {"audio": (self.page, None)}
+            current_key = "audio"
+        bridge = Workspace.__new__(Workspace)
+        bridge.active, bridge.window = self.page, Host
+        bridge.targets = {"depth": t.enhancers["depth"][0], "on": t.realtime}
+        bridge.changed = lambda: None
+        self.assertTrue(bridge.perform("audio", "depth", "adjust", "73"))
+        self.assertEqual(t.profile().depth, 73)
+        self.assertTrue(bridge.perform("audio", "on", "switch", "0"))
+        self.assertFalse(bridge.perform("audio", "depth", "adjust", "80"))
+        self.assertTrue(bridge.perform("audio", "on", "switch", "1"))
+        self.assertTrue(t._write(t.profile()))
+        self.install.assert_called_once()
+        self.install.reset_mock()
+        self.assertTrue(t._write(None, enabled=False))
+        self.install.assert_not_called()
+        self.assertTrue(t._write(None, enabled=True))
+        self.install.assert_called_once()

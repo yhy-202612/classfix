@@ -80,7 +80,7 @@ def parse_application_event(xml):
                        error_hex(data.get("ExceptionCode") or (data.get("P7") if crash_report else "")))
 
 
-def subscribe(stop, on_event, on_status):
+def subscribe(stop, on_event, on_status, *, query=EVENT_QUERY, parse=parse_application_event):
     """Pull only new Application events. Own and close all Windows handles in this thread."""
     try:
         import pywintypes
@@ -93,7 +93,7 @@ def subscribe(stop, on_event, on_status):
     try:
         signal = win32event.CreateEvent(None, False, False, None)
         subscription = win32evtlog.EvtSubscribe(
-            "Application", win32evtlog.EvtSubscribeToFutureEvents, SignalEvent=signal, Query=EVENT_QUERY)
+            "Application", win32evtlog.EvtSubscribeToFutureEvents, SignalEvent=signal, Query=query)
         on_status("已订阅 Windows Application 新事件。")
         while not stop.is_set():
             if win32event.WaitForSingleObject(signal, 250) != win32event.WAIT_OBJECT_0:
@@ -109,7 +109,7 @@ def subscribe(stop, on_event, on_status):
                     break
                 try:
                     for handle in batch:
-                        item = parse_application_event(win32evtlog.EvtRender(handle, win32evtlog.EvtRenderEventXml))
+                        item = parse(win32evtlog.EvtRender(handle, win32evtlog.EvtRenderEventXml))
                         if item and not stop.is_set():
                             on_event(item)
                 finally:

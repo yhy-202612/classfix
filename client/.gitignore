@@ -7,3 +7,4 @@ release/
 delta/
 *.spec
 tools/transfer/
+evetech/_dsp_binary.py

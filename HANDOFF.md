@@ -4,9 +4,10 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)，发布提交 `5a48fca`。此处记录发布基线，后续文档提交不会改变软件版本。
-- 源码版本 **1.9.33**，以 [client/evetech/__init__.py](client/evetech/__init__.py) 的 `VERSION` 为准。当前 `main` 在 1.9.33 上叠加了本轮启动与使用流畅度优化；核对时最近正式发布为 1.9.32。在线版本另查 GitHub Latest Release 和它的 `update.json`。
-- 1.9.32 已发布完整包（108,109,045 字节，SHA-256 `c59efb6c4a300be3a05e2f12d1c4cfb858534867ce3112ab5877d001edc42fd1`）和 1.9.31→1.9.32 增量包（14,816,942 字节，SHA-256 `497edec07e82f98666c72bdb72976445739552996f91274b51d990791f7ecaf1`）。本版由 Python 3.12.2 构建，运行时指纹与 1.9.31（Python 3.11.4）不同，旧版客户端按运行时指纹选择增量或完整包：1.9.31 会把增量判为不匹配而回退完整包。1.9.31 完整包（105,928,780 字节，SHA-256 `c0fe63a532b7f18888e1a0595677308247b24ea81fe32dab073391ec8f572198`）仍可从 v1.9.31 下载。
+- 本次为 1.9.35 增量预发布，基于 GitHub 正式版 v1.9.33（3e00ac8，Python 3.11.4）合入 ppt-console-1935（c086185）的音效和右键跟踪，保留正式版启动和壁纸缓存优化。保留主线未发布的多服务商设置、DPAPI 改动在原分支，未混入本次增量。发布标签为 v1.9.35-delta，不改变 Latest。
+- 1.9.33 有同号开发包（Python 3.12），不要混用。正式包 SHA-256 为 32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2。
+- 修复中心网页入口沿用 fix/repair-center-glass（76b8f65）中的 workbench.tsx 和页面注册测试，controls.html 使用与正式版相符的设置界面重新构建。
+- 验证：在隔离的 Wine 中，Python 3.11.4 / PySide6 6.8.3 下 153 项针对性测试通过。使用 3e00ac8 版本的更新器，正式版目录解压后变更 9 个文件，保留 411 个文件，无删除，逐文件比对 420 项一致。新版 --quick-smoke-test 通过。未在原生 Windows 下验证 Office 对话框和 Lively 的最终显示。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
@@ -33,6 +34,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 已实现行为和容易回归的地方
 
+### 1.9.35 课件右键跟踪
+
+- `client/ppt_trace.py` 是独立控制台程序入口。直接运行可设置或移除菜单，`--ppt-trace "路径"` 用于资源管理器。集成版在 `ui/ppt_track.py` 使用相同的 `ppt_menu.py`，把 HKCU 的 SystemFileAssociations 下六个扩展名指向 `tools/PowerPointTrace.exe`。仅操作固定的命名项，不改默认关联。独立版和集成版以最后一次设置的路径为准。
+- `evetech/ppt_console.py` 负责彩色输出、每行刷新本机 PowerPointLogs 日志、程序启动与会话结束。启动前先订阅新事件、排除已经显示的对话框。只传绝对路径给 POWERPNT.EXE，不调用 shell、不自动修复，不结束 Office。不要改回从 Qt 窗口版临时分配控制台，Wine 下曾出现 WinError 6。打包使用 `build-exe.ps1` 额外生成的控制台 EXE，两种入口运行相同文件。
+- `evetech/ppt_trace.py` 复用 PowerPoint 静态标签和 UIA 读取、Application 日志订阅。COM 独立线程比对完整路径。只有已确认目标的放映才显示页码。启动进程可能转交已有实例，执行事件的 PID 也可能只属于报告程序。按事件数据中的目标 PID 和创建时间筛选，WER 优先核对报告 ID。进程级证据和无 PID 的 Office 警告保留未确认标记。短暂弹窗、跳页和 Office 未公开的信息可能遗漏。不可把读取失败解释为课件损坏。
+- Windows Python 3.12.2 在隔离 Wine 下运行 `test_ppt_console`、`test_ppt_track`、`test_powerpoint_errors`、`test_track_log`、`test_layered`、`test_opencheck`、`test_opencheck_lifetime`，102 项通过，非 Windows 专用测试跳过 1 项。实测程序设置和移除六项菜单、注册命令含中文和特殊字符的文件路径、缺少 Office 的红底错误、退出及日志。使用 1.9.32、1.9.33、1.9.34 分别演练更新，覆盖后 419 个文件与新目录相同。
+- 下一步需要真实 Windows 11 上的资源管理器和 Office 验收。检查无现有实例、已有其他课件、同名不同路径、受保护视图、修复弹窗、拒绝 COM、放映快速翻页等场景，对照事件查看器及原始对话框。当前环境无 PowerPoint，模拟测试不能作为以上场景已通过的证据。
+
 ### PowerPoint 排障
 
 - **1.9.28 已拆开进程存在、COM 可用、已打开课件、正在放映四种状态。** 早期只看放映或 COM 时，打开失败、修复弹窗阻塞 COM 都可能显示未运行。现在开启后台监视即可按当前登录会话识别 PowerPoint 进程，独立扫描原生弹窗，在编辑模式也能读取活动课件。上课前即可用，无需全屏时切出。
@@ -41,6 +50,15 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 「PPT 视频诊断 → 课件搬运包」会复制课件、把本机可找到的外链视频收集到 `media/`，并改写**课件副本**里的相对链接；原课件不变。未找到、远程或损坏的引用会写入 `manifest.json` 和 `使用说明.txt`，不会假装已打包。首版只处理视频，不打包音频、字体和其他附件。打包结果使用新文件夹名，不覆盖已有包。
 - 「视频播放器」卡片新增「选择 PPT 并加载…」，与选择视频并列，复用现有课件视频清单；不启动 PowerPoint，也不修改课件。`find.rewrite_copy_links` 复用了相对链接写回逻辑，修复了反斜杠路径在正则替换字符串中的转义问题。
 - 「本机修复中心」使用 `evetech.sqlite3` 的新表 `repairs` 记录修复历史，不写入诊断记录或日志。每条记录保存课件、备份、原目标、新目标、替换视频、修复后课件哈希、备份哈希和恢复时间。恢复前会核对备份哈希、课件哈希和 `~$` 锁文件；课件在修复后又被编辑时会拒绝恢复，避免覆盖新内容。批量重链只匹配文件名相同的缺失外链视频，按课件独立备份并记录。
+
+### 1.9.34 双声道实时音效
+
+- `client/dsp/processor.h` 负责低频谐波、随输入变化的咬字增强、三频段动态平衡和约 1.5 ms 的联动前瞻限峰。目标是 −1 dBFS 采样峰值，不保证下游插件、重采样或实际扬声器的峰值。`plugin.cpp` 提供 64 位 VST2 入口。音频回调不调用 Python，不读写文件。固定音色修正与实时增强同开时省去前置 88 Hz 高通，以保留用于生成谐波的信号。频响图只预估静态部分。
+- 构建增加 x64 MinGW-w64 g++（C++17）。在 `client/` 下执行 `python tools/build_dsp.py`，或使用已接入该步骤的 `build-exe.ps1`。交叉编译传 `--cxx x86_64-w64-mingw32-g++-posix`。生成的 `evetech/_dsp_binary.py` 仅参与本地打包。修改插件实现时注意磁盘上已有的 DLL，当前版本遇到不同内容的同名文件会停止，后续需做文件名版本化并保留旧配置的解析兼容性。
+- 只在确认应用或恢复实时音效时，由 `evetech/dsp.py` 从内嵌数据校验并复制至主机安装目录的 `VSTPlugins`，再写 APO 配置。取消或失败时不覆盖配置。只接受固定的组件名，导入参数不携带路径。总开关关闭和移除配置均不依赖 DLL。EQ/1 和 EQ/2 的旧配置按原样读取，EQ/3 增加实时开关、低音质感、人声清晰、动态平衡。切换实时开关停止同步，首次应用前保留草稿。多声道只用静态滤波。
+- 运行 `g++ -std=c++17 -O2 dsp/test.cpp -o build/dsp-test` 后执行测试程序。32 至 384 kHz 六个采样率通过，包括静音、谐波、分块、极端峰值、非有限数和声道隔离。Wine 加载本次 Windows DLL，通过 Equalizer APO 1.4.2 Benchmark 验证 44.1、48、96 kHz。60 Hz 输入有 120、180 Hz 谐波，右声道无串音，关闭总开关和原声逐样本相同，压力信号采样峰值约 −1 dBFS。已比对打包进 EXE 的 DLL 与实测文件。两种界面的相关测试 `test_equalizer`、`test_realtime_audio` 共 23 项通过。
+- 以 1.9.33 配套资源和运行库补齐新编译的 Windows 目录。1.9.32 及 1.9.33 两份增量均经 `verify_delta.py` 应用并与新目录 418 个文件逐个核对一致。尚未发布 GitHub Release。需在 Windows 实机验证受保护目录首次复制的权限提示、Realtek 驱动实际加载、音量相当时的音乐和人声效果、退出和重启恢复，以及其他增强叠加的影响。
+- Linux 全量首轮有 9 项未通过，涉及 Windows 接口、Qt 多媒体缺失以及前一版也能复现的 FFprobe 用例（`test_real_ffprobe_reads_codecs_for_embedded_and_linked_video` 缺少 video 字段）。Windows Python 在 Wine 下回归 77 项，75 项通过，真实音量写入无设备而跳过，启动快捷方式测试失败。新旧版 EXE 在无显示器的 Wine 中都生成了启动报告，但退出超时。新版生成了课前巡检报告，设置页与传输 SDK 初始化可用，退出仍需真机核查。
 
 ### 1.9.33 音效、驻足和打包
 

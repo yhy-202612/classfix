@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from .. import apo
+from .. import apo, dsp
 from ..calibrate import (CalibrationError, Cancelled, SAMPLE_RATE, analyze_calibration,
                          record_calibration)
 from ..components import open_apo_installer
@@ -103,7 +103,7 @@ class Tuner(QWidget):
         self.sync = QTimer(self, singleShot=True, interval=450)
         self.sync.timeout.connect(self._sync)
         self._layout()
-        self.load(Profile(bands=PRESETS["清晰人声"]))
+        self.load(Profile(realtime=True))
         self.refresh()
 
     def _layout(self):
@@ -130,12 +130,25 @@ class Tuner(QWidget):
         self.status = label("", "small")
         row(content, label("播放设备", "strong", False), self.devices, self.refresh_button).setStretch(1, 1)
         content.addWidget(self.status)
-        self.speaker = GlassSwitch("笔记本外放")
-        self.speaker.setAccessibleName("笔记本外放")
+        self.realtime = GlassSwitch("实时增强")
+        self.realtime.setAccessibleName("实时增强")
+        self.realtime.toggled.connect(self._toggle_realtime)
+        self.recommend = button("重置增强", self.reset_realtime, "link")
+        row(content, self.realtime, None, self.recommend)
+        self.enhancers = {}
+        defaults = Profile()
+        for key, title in (("depth", "低音质感"), ("clarity", "人声清晰"),
+                           ("dynamics", "动态平衡")):
+            slider = Fader(title, (0, 100), getattr(defaults, key))
+            value = label("", "strong", False)
+            value.setMinimumWidth(52)
+            row(content, label(title, "strong", False), slider, value).setStretch(1, 1)
+            self.enhancers[key] = (slider, value)
+            slider.valueChanged.connect(self.changed)
+        content.addWidget(label("双声道 · 补足低音谐波，突出咬字，平衡各频段强弱并限制峰值。", "small"))
+        self.speaker = GlassSwitch("固定音色修正")
+        self.speaker.setAccessibleName("固定音色修正")
         self.speaker.toggled.connect(self.changed)
-        self.recommend = button("外放推荐", self.recommend_speaker)
-        row(content, self.speaker, None, self.recommend)
-        content.addWidget(label("外放推荐会重置当前草稿，收住超低频、突出鼓点与人声。耳机和独立音箱可关闭笔记本外放。", "small"))
         self.preset_box = GlassComboBox()
         self.preset_box.setAccessibleName("均衡器预设")
         self.preset_box.addItems([*PRESETS, "自定义"])
@@ -151,6 +164,7 @@ class Tuner(QWidget):
         content.addWidget(self.eq)
         content.addWidget(label("拖动圆点调整频段，双击单点归零。左右平衡仅影响双声道。", "small"))
 
+        body.addWidget(self.speaker)
         controls = QGridLayout()
         controls.setSpacing(12)
         body.addLayout(controls)
@@ -164,8 +178,8 @@ class Tuner(QWidget):
             box.addWidget(slider)
             return slider, value
 
-        self.warmth, self.warmth_value = control(0, "低频厚度", (-6, 10), 6)
-        self.presence, self.presence_value = control(1, "人声清晰度", (-6, 8), 3)
+        self.warmth, self.warmth_value = control(0, "低中频厚度", (-6, 10), 6)
+        self.presence, self.presence_value = control(1, "中频明亮度", (-6, 8), 3)
         self.bass_on = GlassSwitch("低音增强")
         self.bass, self.bass_value = control(2, "低音增强", (0, 150), 40, self.bass_on)
         self.balance, self.pan_value = control(3, "左右平衡", (-100, 100), 0)
@@ -185,7 +199,7 @@ class Tuner(QWidget):
             label("20 Hz – 20 kHz  ·  48 kHz  ·  平衡前", "small", False))
         self.response = Response()
         footer.addWidget(self.response)
-        footer.addWidget(label("按均衡曲线、外放滤波、低音增强和前级增益计算。移动指针或触摸图表查看数值。", "small"))
+        footer.addWidget(label("仅显示静态滤波和前级增益。实时增强随声音变化，不计入曲线。", "small"))
         self.note = label("", "muted")
         footer.addWidget(self.note)
         self.stop = button("停止同步", self.stop_sync)
@@ -206,12 +220,17 @@ class Tuner(QWidget):
         return Profile(tuple(w.value()/2 for w in self.eq.bands), self.bass_on.isChecked(),
                        self.bass.value()/10, self.balance.value(),
                        self.gain.value()/10, self.protect.isChecked(), self.speaker.isChecked(),
-                       self.warmth.value()/2, self.presence.value()/2)
+                       self.warmth.value()/2, self.presence.value()/2,
+                       realtime=self.realtime.isChecked(),
+                       **{name: slider.value() for name, (slider, _) in self.enhancers.items()})
 
     def load(self, profile):
         self.loading = True
         for fader, value in zip(self.eq.bands, profile.bands):
             fader.setValue(round(value * 2))
+        self.realtime.setChecked(profile.realtime)
+        for name, (slider, _) in self.enhancers.items():
+            slider.setValue(getattr(profile, name))
         self.speaker.setChecked(profile.speaker)
         self.warmth.setValue(round(profile.warmth * 2))
         self.presence.setValue(round(profile.presence * 2))
@@ -223,11 +242,18 @@ class Tuner(QWidget):
         self.loading = False
         self.changed()
 
-    def recommend_speaker(self):
+    def _toggle_realtime(self):
+        if not self.loading:
+            # A new component always needs an explicit application, even
+            # when the EQ sliders have been set to synchronise live.
+            self.stop_sync()
+            self.changed()
+
+    def reset_realtime(self):
         self.stop_sync()
-        self.load(Profile(speaker=True, balance=self.balance.value(),
-                          gain=min(0, self.gain.value()/10)))
-        self.note.setText("外放推荐已载入草稿。确认输出为扬声器后点「应用到整机」。")
+        self.load(replace(self.profile(), realtime=True, **{
+            name: slider.home for name, (slider, _) in self.enhancers.items()}))
+        self.note.setText("已恢复增强参数，其他调节保持不变。点「应用到整机」生效。")
 
     def preset(self, name):
         if name not in PRESETS:
@@ -255,6 +281,9 @@ class Tuner(QWidget):
                                        (self.presence, self.presence_value, profile.presence)):
             slider.setEnabled(profile.speaker)
             display.setText(f"{number(value)} dB" if profile.speaker else "关闭")
+        for name, (slider, display) in self.enhancers.items():
+            slider.setEnabled(profile.realtime)
+            display.setText(f"{getattr(profile, name)}%" if profile.realtime else "关闭")
         self.bass.setEnabled(profile.bass_on)
         self.bass_value.setText(f"+{profile.bass:.1f} dB" if profile.bass_on else "关闭")
         side = "左" if profile.balance < 0 else "右"
@@ -341,7 +370,7 @@ class Tuner(QWidget):
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
         draft = self.drafts.pop(self.guid, None)
-        self.load(draft or self.saved() or Profile(bands=PRESETS["清晰人声"]))
+        self.load(draft or self.saved() or Profile(realtime=True))
 
     def saved(self):
         return self.config.profiles.get(self.guid) if self.config else None
@@ -357,6 +386,8 @@ class Tuner(QWidget):
             action = "重新开启" if enabled else "关闭"
             notice = (f"{action}全部 {len(self.config.profiles)} 台已配置设备的 EveTech 音效？"
                       "请先调低音量。保留各设备已保存的参数，未应用的调节仍是草稿。")
+            if enabled and any(p.realtime for p in self.config.profiles.values()):
+                notice += "\n将校验并在需要时安装实时音效组件，Windows 可能请求管理员确认。"
             answer = QMessageBox.question(self, "音效总开关", notice,
                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                           QMessageBox.StandardButton.No)
@@ -444,6 +475,8 @@ class Tuner(QWidget):
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(f"修改 {self.devices.currentText()} 的整机音效？")
         notice = f"前级增益 {profile.preamp:g} dB。请先调低音量。此设置对使用该设备的其他用户也生效。"
+        if profile.realtime:
+            notice += "\n仅双声道启用实时增强。首次使用将复制音效组件到 APO 插件目录，Windows 可能请求管理员确认。"
         if self.registration == "unknown":
             notice += "\n无法确认 APO 已接入该设备，写入后可能不生效。"
         if not profile.protect:
@@ -598,6 +631,9 @@ class Tuner(QWidget):
         try:
             if self.config.path != apo.config_file():
                 raise ValueError("APO 配置位置已更改，请刷新。")
+            if ((profile is not None and profile.realtime)
+                    or (enabled and any(p.realtime for p in self.config.profiles.values()))):
+                dsp.ensure_installed()
             if enabled is not None:
                 self.config = self.config.set_enabled(enabled)
             else:

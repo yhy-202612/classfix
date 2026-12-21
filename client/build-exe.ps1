@@ -21,6 +21,9 @@ $icon = Join-Path $BuildDirectory 'EveTech.ico'
 & $Python (Join-Path $PSScriptRoot 'tools\build_icon.py') $icon
 if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
 
+& $Python (Join-Path $PSScriptRoot 'tools\build_dsp.py')
+if ($LASTEXITCODE -ne 0) { throw 'Audio DSP build failed. Install x64 MinGW-w64 g++.' }
+
 $versionFile = Join-Path $BuildDirectory 'version_info.txt'
 & $Python (Join-Path $PSScriptRoot 'tools\make_version_info.py') $versionFile
 if ($LASTEXITCODE -ne 0) { throw 'Version info generation failed.' }
@@ -91,5 +94,16 @@ if ($LASTEXITCODE -ne 0) { throw 'comtypes initialization failed.' }
     --version-file $versionFile --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory `
     --specpath $BuildDirectory (Join-Path $PSScriptRoot 'goose_setup.py')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop Goose downloader build failed.' }
+# The Explorer action always starts this console executable, never the Qt process.
+& $Python -m PyInstaller --noconfirm --onefile --console --noupx --name PowerPointTrace --icon $icon --version-file $versionFile `
+    --paths $PSScriptRoot --distpath $Destination --workpath $BuildDirectory --specpath $BuildDirectory `
+    --hidden-import comtypes.gen --hidden-import comtypes.client.dynamic --hidden-import pythoncom `
+    --hidden-import win32com.client --hidden-import win32timezone --exclude-module PySide6 `
+    (Join-Path $PSScriptRoot 'ppt_trace.py')
+if ($LASTEXITCODE -ne 0) { throw 'PowerPointTrace build failed.' }
+$traceTools = Join-Path $output 'tools'
+New-Item -ItemType Directory -Force -Path $traceTools | Out-Null
+Copy-Item -LiteralPath (Join-Path $Destination 'PowerPointTrace.exe') -Destination $traceTools
+Write-Output (Join-Path $Destination 'PowerPointTrace.exe')
 Write-Output (Join-Path $Destination 'EveTech\EveTech.exe')
 Write-Output (Join-Path $Destination 'EveTechGooseSetup.exe')
