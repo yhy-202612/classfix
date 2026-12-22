@@ -122,8 +122,15 @@ def select(n):
     wait(120)
     assert picker.confirm.isEnabled(),picker.region
     picker.confirm.click()
+    t=time.monotonic()
+    samples=[]
+    while time.monotonic()-t < .48:
+        wait(9)
+        for _,name,x,y,w1,h1 in windows():
+            if not name and w1<500 and h1<350:
+                samples.append([int((time.monotonic()-t)*1000),x,y,w1,h1])
+    print("FRAME",n,samples[::2])
     until(chat)
-    wait(470)
     assert len(goose.shots.items)==n+1
     print("PASS: image in chat",n+1,chat())
 def type_question(text):
@@ -152,7 +159,15 @@ def submit(n):
     until(lambda:len(records)==n and not goose.shots.pending)
     wait(550)
 def still(name):
-    ImageGrab.grab(include_layered_windows=True).save(name+".png")
+    import base64
+    frame=ImageGrab.grab(include_layered_windows=True)
+    frame.save(name+".png")
+    if name in ("draft","answer") and chat():
+        _,_,x,y,w1,h1=chat()
+        frame.crop((max(0,x-90),max(0,y-10),x+w1+93,y+h1+7)).save(name+"-bubble.png")
+        data=base64.b64encode(Path(name+"-bubble.png").read_bytes()).decode()
+        for a in range(0,len(data),4000):
+            print("SCREEN_"+name+" "+data[a:a+4000])
 try:
     goose.refresh()
     until(ready,45)
