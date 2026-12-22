@@ -14,6 +14,12 @@ namespace ClassroomGoose
         [DllImport("user32.dll")]
         private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(Point point);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr window, int index);
+
         private static readonly Rectangle Area = new Rectangle(120, 120, 360, 240);
         private static readonly Point Body = new Point(220, 220);
         private static readonly Point Empty = new Point(390, 290);
@@ -47,7 +53,9 @@ namespace ClassroomGoose
             Cursor.Position = point;
             Button(right ? 8u : 2u);
             Button(right ? 16u : 4u);
-            Wait(180);
+            Wait(220);
+            Console.WriteLine("after click {0}: HWND={1}, foreground={2}, cursor={3}",
+                point, WindowFromPoint(point), Native.GetForegroundWindow(), Cursor.Position);
         }
 
         private static void RunTest(EventWaitHandle underneath, IntPtr target)
@@ -68,6 +76,8 @@ namespace ClassroomGoose
                 {
                     e.Graphics.FillEllipse(Brushes.White, spot);
                 };
+                canvas.MouseDown += delegate(object sender, MouseEventArgs e)
+                    { Console.WriteLine("canvas down {0}", e.Location); };
                 overlay.Show();
                 Native.SetGooseWindowStyle(overlay.Handle, true); // original v0.31
                 using (input = new GooseInput(overlay, canvas))
@@ -84,11 +94,18 @@ namespace ClassroomGoose
                     Cursor.Position = Empty;
                     Wait(300);
                     Check(Native.GetForegroundWindow() == target, "another app is foreground");
+                    Console.WriteLine("target={0} overlay={1} style={2:X} canvas={3} rect={4} hitBody={5} hitEmpty={6}",
+                        target, overlay.Handle, GetWindowLong(overlay.Handle, -20), canvas.Handle, overlay.Bounds,
+                        WindowFromPoint(Body), WindowFromPoint(Empty));
+                    Click(Empty, false);
+                    Check(underneath.WaitOne(500), "empty space before first tap");
                     Click(Body, false);
                     Check(taps == 1 && !underneath.WaitOne(0), "direct tap stays on body");
                     Check(Native.GetForegroundWindow() == target, "no focus theft");
                     Click(Empty, false);
-                    Check(underneath.WaitOne(500) && taps == 1, "empty space passed through");
+                    bool emptyPass = underneath.WaitOne(500);
+                    Console.WriteLine("emptyPass={0} taps={1} pressed={2}", emptyPass, taps, input.Pressed);
+                    Check(emptyPass && taps == 1, "empty space passed through");
                     Click(Body, true);
                     Check(right == 1 && !underneath.WaitOne(0), "right-click stays on body");
                     Cursor.Position = Body;
@@ -104,6 +121,11 @@ namespace ClassroomGoose
                           "drag across transparent area releases once without a tap");
                     input.SetMode(true, false);
                     overlay.Enabled = false;
+                    Console.WriteLine("target={0} overlay={1} style={2:X} canvas={3} rect={4} hitBody={5} hitEmpty={6}",
+                        target, overlay.Handle, GetWindowLong(overlay.Handle, -20), canvas.Handle, overlay.Bounds,
+                        WindowFromPoint(Body), WindowFromPoint(Empty));
+                    Click(Empty, false);
+                    Check(underneath.WaitOne(500), "empty space before first tap");
                     Click(Body, false);
                     Check(taps == 1 && underneath.WaitOne(500), "chat owns input");
                     input.SetMode(true, true);
@@ -136,7 +158,7 @@ namespace ClassroomGoose
                 using (var target = new Form { Text = args[1], StartPosition = FormStartPosition.Manual,
                     FormBorderStyle = FormBorderStyle.None, Bounds = Area })
                 {
-                    target.MouseDown += delegate { signal.Set(); };
+                    target.MouseDown += delegate { signal.Set(); Console.WriteLine("target down"); };
                     Application.Run(target);
                 }
                 return 0;
