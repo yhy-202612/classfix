@@ -26,7 +26,8 @@ jobs:
         run: |
           $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'test-data'
           $env:PYTHONPATH = Join-Path $pwd 'tests'
-          python -m unittest tests.test_goose_screenshots tests.test_api_providers tests.test_screenshot tests.test_ollama tests.test_desktop_goose tests.test_goose_install tests.test_glass_workspace tests.test_download_progress tests.test_update tests.test_update_wiring tests.test_delta tests.test_wallpaper tests.test_wallpaper_online
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          python -u -c "import faulthandler, unittest; faulthandler.dump_traceback_later(110, exit=True); unittest.main(module=None, verbosity=2)" tests.test_goose_screenshots tests.test_api_providers tests.test_screenshot tests.test_ollama tests.test_desktop_goose tests.test_goose_install tests.test_glass_workspace tests.test_download_progress tests.test_update tests.test_update_wiring tests.test_delta tests.test_wallpaper tests.test_wallpaper_online
       - name: Build Windows binary
         run: |
           $ErrorActionPreference='Stop'
