@@ -14,7 +14,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /langversion:5 /platform:x86 /target:exe /out:GooseInputTest.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll src/Native.cs src/GooseInput.cs tests/GooseInputTest.cs
+          & $csc /nologo /langversion:5 /platform:x86 /target:exe /out:GooseInputTest.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll .\src\Native.cs .\src\GooseInput.cs .\tests\GooseInputTest.cs
           if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
           .\GooseInputTest.exe --isolated-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Goose input checks failed' }
