@@ -27,7 +27,7 @@ jobs:
         run: |
           $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'eve-goose-qa'
           $env:PYTHONUTF8='1'
-          python -m pip install -q PySide6-Essentials==6.8.3 psutil pillow PyNaCl
+          python -m pip install -q PySide6-Essentials==6.8.3 psutil pillow PyNaCl mss==10.1.0
           python -u check_native.py
       - uses: actions/upload-artifact@v4
         if: always()

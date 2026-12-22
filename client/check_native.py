@@ -131,14 +131,29 @@ def select(n):
     frames=[]
     if n:
         u.SetCursorPos(11,55)
-        frames.append(ImageGrab.grab(bbox=(40,294,925,715),include_layered_windows=True))
+        import mss
+        from PIL import Image
+        from threading import Event
+        recording=Event()
+        def record():
+            with mss.mss() as device:
+                crops={"left":40,"top":294,"width":885,"height":421}
+                clock=time.monotonic
+                start=clock()
+                while clock()-start<.8:
+                    stamp=clock()
+                    frames.append((stamp,device.grab(crops)))
+                    recording.set()
+                    time.sleep(max(0,.014-clock()+stamp))
+        thread=Thread(target=record,daemon=True)
+        thread.start()
+        assert recording.wait(4)
+        wait(110)
     picker.confirm.click()
     t=time.monotonic()
     samples=[]
     while time.monotonic()-t < .48:
         wait(5)
-        if n:
-            frames.append(ImageGrab.grab(bbox=(40,294,925,715),include_layered_windows=True))
         for _,name,x,y,w1,h1 in windows():
             if not name and w1<500 and h1<350:
                 samples.append([int((time.monotonic()-t)*1000),x,y,w1,h1])
@@ -147,8 +162,11 @@ def select(n):
     assert len(sizes)>5,sizes
     if n:
         import base64
-        times=[v[0] for v in samples]
-        duration=[900]+[max(10,round(480/(len(frames)-1)))]*(len(frames)-2)+[1500]
+        thread.join(timeout=3)
+        stamps=[round(100*(t-frames[0][0])) for t,_ in frames]
+        duration=[max(10,10*(b-a)) for a,b in zip(stamps,stamps[1:])]+[1500]
+        duration[0]+=700
+        frames=[Image.frombytes("RGB",snap.size,snap.bgra,"raw","BGRX") for _,snap in frames]
         frames[0].save("capture.gif",save_all=True,append_images=frames[1:],duration=duration,loop=0)
         data=base64.b64encode(Path("capture.gif").read_bytes()).decode()
         print("Captured",len(frames),"frames")
@@ -249,6 +267,12 @@ try:
     assert all(isinstance(m["content"],str) for m in records[-1])
     assert records[-1][2]["content"]==records[0][-1]["content"][0]["text"].replace("Compare A and B","A is 12. B is 18. The difference is 6.")
     print("PASS: text-only follow-up after reopening contains memory without old images")
+    wait(300)
+    paths=list(Path(os.environ["EVETECH_DATA_DIR"]).rglob("*.jsonl"))
+    assert paths
+    history=paths[0].read_text(encoding="utf-8")
+    assert "Compare A and B" in history and "The difference is 6." in history and "image/png" not in history and "iVBOR" not in history
+    print("PASS: text-only disk history, no PNGs")
 except Exception:
     still("failure")
     print(windows())
