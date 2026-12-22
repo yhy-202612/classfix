@@ -17,7 +17,21 @@ under.setWindowTitle("Foreground document")
 under.setStyleSheet("background:#191919")
 under.showMaximized()
 under.activateWindow()
-stock=install_goose()
+# Only the three runtime files SHA-256 matched to our verified official ZIP.
+import hashlib, urllib.request, os
+stock=Path(os.environ['RUNNER_TEMP'])/'stock'
+for name,expected in {
+    "GooseDesktop.exe":"943fd1ea44266c5d7fa02f2b292db095a4e6ba8027a1f6c73fd60d1165e63aff",
+    "GooseModdingAPI.dll":"efa31df7ab1394092395365805f913dd023cdcd21796603f133641524fb9ad79",
+    "Assets/Sound/NotEmbedded/Honk1.mp3":"56a240ddfbb494a6cb5c02a1271b5cc9a79217c53b481d9d3240b4973808d65b",
+}.items():
+    url='https://raw.githubusercontent.com/NguyAnhQuan/DesktopGoose/a50eaa175e6b48d7b421368358d7d60e358cc453/'+name
+    data=urllib.request.urlopen(url,timeout=15).read(500000)
+    if hashlib.sha256(data).hexdigest()!=expected: raise ValueError(name)
+    dest=stock/name
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_bytes(data)
+
 print("Verified original desktop goose")
 goose=DesktopGoose({'desktop_goose_folder':str(stock),'desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'0'},lambda:AIConfig('','',''),executable=Path('test-input/EveTechGoose.exe').resolve())
 goose.status.connect(print)
