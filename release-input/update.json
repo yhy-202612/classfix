@@ -1,0 +1,39 @@
+{
+  "version": "1.9.36",
+  "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.36/EveTech-1.9.36-Windows-x64.zip",
+  "sha256": "47d0bb4db90b0aea0059ff068c7b07c951c4169ada8303367c0cbedcb7f1c5b8",
+  "size": 120530455,
+  "published": "2026-12-22T02:00:43",
+  "notes": [
+    "修复 Lively 已在运行，点「应用」却提示重新下载安装的问题。现在优先查找当前 Windows 用户和会话中的程序，支持自定义安装目录。",
+    "商店版按 Windows 应用标识调用，读取对应的壁纸库。无法读取运行路径时会说明原因，找不到程序且未检测到运行进程时才会询问是否安装。",
+    "打开「壁纸管理 → 刷新状态 → 已下载」，选择壁纸并点「应用」。在线壁纸的「下载并应用」会下载所选壁纸文件。",
+    "从 1.9.33 正式版升级还会获得 1.9.35 的 PowerPoint 右键跟踪、修复中心入口修复和整机声音增强。"
+  ],
+  "patches": [
+    {
+      "from": "1.9.33",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.36/1.9.33-to-1.9.36.zip",
+      "sha256": "5fefe800a5b0a519506ad3802ccb214cf4ba64c4f39047f060fc051e434fefcb",
+      "size": 17895515,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.35",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.36/1.9.35-to-1.9.36.zip",
+      "sha256": "e3319c99a49e21a12b6c7ae0e9b973632f66eeb98f1b56f7f569946503478450",
+      "size": 3766283,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    }
+  ]
+}
