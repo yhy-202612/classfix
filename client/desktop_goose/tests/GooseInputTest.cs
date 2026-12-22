@@ -149,9 +149,13 @@ namespace ClassroomGoose
             {
                 try
                 {
-                    process.WaitForInputIdle(5000);
-                    Wait(200);
-                    IntPtr target = Native.FindWindow(null, name);
+                    IntPtr target = IntPtr.Zero;
+                    for (int i = 0; i < 100 && !process.HasExited; i++)
+                    {
+                        Wait(60);
+                        target = Native.FindWindow(null, name);
+                        if (target != IntPtr.Zero && Native.IsWindowVisible(target)) break;
+                    }
                     Check(target != IntPtr.Zero, "foreground test program started");
                     RunTest(signal, target);
                     return 0;
