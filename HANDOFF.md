@@ -4,7 +4,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 1.9.37 在 `fix/goose-input-1937` 上开发，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
+- 已发布 [GitHub 正式版 v1.9.37](https://github.com/yhy-202612/classfix/releases/tag/v1.9.37)（d7124d7），发布时已核实为 Latest。源码分支为 `fix/goose-input-1937`，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
 - 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。已发布 [GitHub 正式版 v1.9.36](https://github.com/yhy-202612/classfix/releases/tag/v1.9.36)（d12c3ec），发布时已核实为 Latest，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
 - 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。当前客户端延续 1.9.35 和 1.9.36 的发布线。后续合并需同时保留两边功能并重建玻璃页面。
 - 1.9.33 有同号开发包（Python 3.12），不要混用。正式包 SHA-256 为 32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2。
@@ -43,6 +43,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 在隔离 Windows 桌面从 `client/desktop_goose` 编译 `src/Native.cs`、`src/GooseInput.cs` 和 `tests/GooseInputTest.cs` 为 x86 控制台程序（引用 System.Drawing、System.Windows.Forms），传入 `--isolated-desktop`。此测试会移动鼠标。双进程实测通过，覆盖首次直按、头部、右键、透明区域、跨界拖放、关闭聊天、隐藏和旧位置。教室大屏的实体触摸及多屏不同缩放待验。
 - [Windows 联测记录](https://github.com/yhy-202612/classfix/actions/runs/50978370301) 使用与官方 v0.31 ZIP 内 SHA-256 一致的原程序、API 和音频，实际加载待发布 Mod。前台文档上直接点鹅弹出聊天，关气泡后拖动 145 像素，原位置的下一次点击交还文档。测试机从 itch.io 直下遇到 HTTP 429，改用逐文件校验的镜像仅作测试，产品下载源不变。
 - Windows Python 在 Wine 下通过 148 项测试，Linux 运行 148 项、跳过 1 项。打包程序快速冒烟通过。从 1.9.33、1.9.35、1.9.36 本地暂存增量后，均与完整目录 420 个文件逐一匹配。
+- [发布任务](https://github.com/yhy-202612/classfix/actions/runs/50978598430) 从 1.9.36 正式包、增量和 ZIP 配方重组完整包。9 个附件的 SHA-256 与本地一致。通过公开链接重新下载的完整包、下载器均与本地逐字节一致。发布后用 3e00ac8、c562c0a、d12c3ec 的更新代码读取 Latest 清单，分别选中并下载 18,126,035、3,996,814、3,915,540 字节的补丁，校验和暂存均通过，合并后 420 个文件与完整包一致。没有在教室电脑上执行替换或重启。辅助分支 `qa/goose-input-1937` 和 `release/assemble-1.9.37` 仅供核查，开发请沿用源码分支。
 
 ### 1.9.36 Lively 识别和应用
 
