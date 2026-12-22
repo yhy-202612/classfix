@@ -80,6 +80,7 @@ namespace ClassroomGoose
         void Show();
         void Hide();
         void AllowClicks(bool value);
+        void SetCapturing(bool value);
         void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
@@ -104,6 +105,7 @@ namespace ClassroomGoose
         private bool audioOpen;
         private bool shown;
         private bool allowClicks = true;
+        private bool capturing;
         private Point pressPosition;
         private Point origin;
         private readonly System.Windows.Forms.Timer dragTimer = new System.Windows.Forms.Timer { Interval = 30 };
@@ -142,7 +144,7 @@ namespace ClassroomGoose
             });
             goose.render = (entity, graphics) =>
             {
-                if (!shown) return;
+                if (!shown || capturing) return;
                 draw(entity, graphics);
                 GooseBlink.Draw(entity, graphics, blink.Current);
             };
@@ -229,6 +231,13 @@ namespace ClassroomGoose
             dragSpeed = 0f;
             goose.velocity = Vector2.zero;
             input.SetMode(shown, allowClicks);
+        }
+
+        public void SetCapturing(bool value)
+        {
+            if (capturing == value) return;
+            capturing = value;
+            canvas.Refresh();
         }
 
         public void AllowClicks(bool value)

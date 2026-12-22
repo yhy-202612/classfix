@@ -294,19 +294,26 @@ class AnnotationCanvas(QWidget):
         self.history_changed.emit(False)
         self.update()
 
-    def to_png(self):
+    def composed_image(self):
         composed = QImage(self.image.size(), QImage.Format.Format_RGB888)
         painter = QPainter(composed)
         self.paint_image(painter, composed.rect())
         painter.end()
-        data = QByteArray()
-        buffer = QBuffer(data)
-        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        saved = composed.save(buffer, "PNG")
-        buffer.close()
-        if not saved:
-            raise AIError("截图编码失败，请重新截取。")
-        return bytes(data)
+        return composed
+
+    def to_png(self):
+        return png_bytes(self.composed_image())
+
+
+def png_bytes(composed):
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    saved = composed.save(buffer, "PNG")
+    buffer.close()
+    if not saved:
+        raise AIError("截图编码失败，请重新截取。")
+    return bytes(data)
 
 
 class ScreenshotQuestion(QDialog):
@@ -499,7 +506,10 @@ class ScreenshotTool:
         self.screen = None
         self.pending = False
 
-    def start(self, *, screen=None, english=False):
+    def start(self, *, screen=None, english=False, on_region=None):
+        if on_region and (self.dialog is not None or self.pending):
+            on_region(None, None)
+            return
         if self.dialog is not None:
             self.dialog.raise_()
             self.dialog.activateWindow()
@@ -508,23 +518,33 @@ class ScreenshotTool:
             return
         self.screen = screen or QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         self.english = english
+        self.on_region = on_region
         self.pending = True
         # Let the tray context menu disappear before grabbing pixels.
-        QTimer.singleShot(180, self.capture)
+        QTimer.singleShot(45 if on_region else 180, self.capture)
 
     def capture(self):
         self.pending = False
+        callback, self.on_region = self.on_region, None
         if self.screen not in QApplication.screens():
+            if callback:
+                callback(None, None)
             self.on_error("找不到要截图的显示器。")
             return
         pixels = self.screen.grabWindow(0)
         if pixels.isNull():
+            if callback:
+                callback(None, None)
             self.on_error("无法截取此显示器。")
             return
         image = pixels.toImage()
         image.setDevicePixelRatio(1)
         picker = RegionPicker(self.screen, image, self.english)
-        picker.selected.connect(self.preview)
+        if callback:
+            picker.rejected.connect(lambda: callback(None, None))
+            picker.selected.connect(lambda image: callback(image, picker))
+        else:
+            picker.selected.connect(self.preview)
         self.track(picker)
         picker.showFullScreen()
         picker.raise_()

@@ -1,48 +1,80 @@
-name: Assemble release ZIP
-on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Release tag to assemble, e.g. v1.9.11
-        required: true
-      release_id:
-        description: Draft release id that receives the full ZIP
-        required: true
-      base_asset:
-        description: Asset id of the previous full ZIP
-        required: true
-      base_sha256:
-        description: Expected sha256 of the previous full ZIP
-        required: true
+name: Build & test the Windows x64 client on the v1.9.37 runtime
+on: workflow_dispatch
 permissions:
-  contents: write
+  contents: read
 jobs:
-  assemble:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: client
+        shell: pwsh
+    env:
+      PYTHONUTF8: 1
+      PYTHONHASHSEED: 42
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11.4'
-      - name: Rebuild and verify exact release ZIP
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ inputs.release_id }}
-          BASE_ASSET: ${{ inputs.base_asset }}
-          BASE_SHA256: ${{ inputs.base_sha256 }}
-          TAG: ${{ inputs.version }}
-        run: python client/tools/assemble_release.py
-      - name: Upload verified full package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ inputs.release_id }}
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-build.txt
+      - name: Verify Windows unit tests
         run: |
-          $v = "${{ inputs.version }}".TrimStart('v')
-          $file = "release-assembly/EveTech-$v-Windows-x64.zip"
-          if (!(Test-Path $file)) { throw "Missing $file" }
-          $url = "https://uploads.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID/assets?name=EveTech-$v-Windows-x64.zip"
-          curl.exe -sS --fail --max-time 900 -X POST `
-            -H "Authorization: Bearer $env:GH_TOKEN" -H "Content-Type: application/zip" -H "Expect:" `
-            --data-binary "@$file" $url
-          if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'test-data'
+          $env:PYTHONPATH = Join-Path $pwd 'tests'
+          python -m unittest tests.test_goose_screenshots tests.test_api_providers tests.test_screenshot tests.test_ollama tests.test_desktop_goose tests.test_goose_install tests.test_glass_workspace tests.test_download_progress tests.test_update tests.test_update_wiring tests.test_delta tests.test_wallpaper tests.test_wallpaper_online
+      - name: Build Windows binary
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          mkdir build
+          python tools/build_icon.py build/EveTech.ico
+          python tools/make_version_info.py build/version_info.txt
+          python -c "import comtypes.client, comtypes.gen"
+          python -m PyInstaller --noconfirm --onedir --windowed --noupx --name EveTech --icon build/EveTech.ico --version-file build/version_info.txt --paths . --distpath dist --workpath build --specpath build --hidden-import _cffi_backend --hidden-import comtypes.gen --hidden-import comtypes.client.dynamic --hidden-import pythoncom --hidden-import win32com.client --hidden-import win32timezone --collect-data pywv2 --hidden-import pywv2 --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --exclude-module PySide6.QtWebChannel main.py
+      - name: Verify new client on previous runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'smoke'
+          curl.exe -sSLf --retry 2 'https://github.com/yhy-202612/classfix/releases/download/v1.9.37/EveTech-1.9.37-Windows-x64.zip' -o original.zip
+          if ((Get-FileHash original.zip).Hash -ne 'e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14') {throw 'base checksum'}
+          tar.exe -xf original.zip
+          Copy-Item dist/EveTech/EveTech.exe EveTech/EveTech.exe -Force
+          Copy-Item test-input/EveTechGoose* EveTech/tools/ -Force
+          $proc=Start-Process -FilePath .\EveTech\EveTech.exe -ArgumentList '--quick-smoke-test',"$pwd\result.json" -Wait -PassThru
+          Get-Content result.json
+          if ($proc.ExitCode -ne 0) {throw 'smoke'}
+          $reply=Get-Content result.json | ConvertFrom-Json
+          if ($reply.version -ne '1.9.38' -or !$reply.window -or !$reply.transfer_sdk) {throw 'wrong window'}
+          mkdir output
+          Copy-Item dist/EveTech/EveTech.exe,build/EveTech.ico output/
+          Get-FileHash output/* | ForEach-Object { Write-Host $_.Hash $_.Path }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-client
+          path: client/output/
+          retention-days: 1
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-client
+          path: build-output
+      - name: Stage verified executable and icon
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          sha256sum build-output/*
+          git add -f build-output/EveTech.exe build-output/EveTech.ico
+          git commit -m 'Stage verified Windows x64 client and icon for release assembly'
+          git push origin HEAD:refs/heads/build/windows-1938

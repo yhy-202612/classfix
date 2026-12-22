@@ -11,6 +11,24 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from .providers import LOCAL_HOSTS, api_answer, api_request
 
 
+def chat_turns(event):
+    messages = event.get("messages")
+    if not isinstance(messages, list) or not 2 <= len(messages) <= 18:
+        return
+    turns = []
+    for i, item in enumerate(messages):
+        role = "system" if i == 0 else "user" if i % 2 else "assistant"
+        if not isinstance(item, dict) or item.get("role") != role:
+            return
+        text = item.get("content")
+        if not isinstance(text, str) or len(text) > (8000 if not i else 2000):
+            return
+        turns.append({"role": role, "content": text})
+    if turns[-1]["role"] != "user":
+        return
+    return turns
+
+
 class GooseAPI(QObject):
     LIMIT = 2 * 1024 * 1024
 
@@ -49,21 +67,9 @@ class GooseAPI(QObject):
             if uid == self.pending:
                 self.cancel()
             return
-        messages = event.get("messages")
-        if not isinstance(messages, list) or not 2 <= len(messages) <= 18:
+        turns = chat_turns(event)
+        if not turns:
             return
-        turns = []
-        for i, item in enumerate(messages):
-            role = "system" if i == 0 else "user" if i % 2 else "assistant"
-            if not isinstance(item, dict) or item.get("role") != role:
-                return
-            text = item.get("content")
-            if not isinstance(text, str) or len(text) > (8000 if not i else 2000):
-                return
-            turns.append({"role": role, "content": text})
-        if turns[-1]["role"] != "user":
-            return
-
         self.cancel()
         headers, body = api_request(config, turns)
         request = QNetworkRequest(QUrl(config.url))
