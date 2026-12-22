@@ -4,8 +4,9 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
+- 1.9.37 在 `fix/goose-input-1937` 上开发，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
 - 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。已发布 [GitHub 正式版 v1.9.36](https://github.com/yhy-202612/classfix/releases/tag/v1.9.36)（d12c3ec），发布时已核实为 Latest，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
-- 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。本次沿用 1.9.35 的客户端分支。后续合并需同时保留两边功能并重建玻璃页面。
+- 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。当前客户端延续 1.9.35 和 1.9.36 的发布线。后续合并需同时保留两边功能并重建玻璃页面。
 - 1.9.33 有同号开发包（Python 3.12），不要混用。正式包 SHA-256 为 32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2。
 - 修复中心网页入口沿用 fix/repair-center-glass（76b8f65）中的 workbench.tsx 和页面注册测试，controls.html 使用与正式版相符的设置界面重新构建。
 - 1.9.36 使用 Windows Python 3.11.4、PySide6 6.8.3、PyInstaller 6.22.3。重新构建客户端和统一下载器，从校验后的 1.9.33 正式包叠加 1.9.35 增量保留配套运行库、控制台和资源。完整 ZIP 的 SHA-256 为 `47d0bb4db90b0aea0059ff068c7b07c951c4169ada8303367c0cbedcb7f1c5b8`。
@@ -34,6 +35,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
 ## 已实现行为和容易回归的地方
+
+### 1.9.37 桌鹅点按和拖动
+
+- 旧版在每帧检查鼠标位置后才切换整屏窗口的 `WS_EX_TRANSPARENT`。按下先于渲染帧时，会把输入送到下面的软件。仅去掉该标志也有问题，Windows 双进程测试发现透明背景会吞掉空白处的点击。
+- `desktop_goose/src/GooseInput.cs` 让原版画布一直穿透。用一个不激活的附属窗口接收输入，区域按身体、头颈和喙裁剪，跟随原版骨架移动。只有收到按下后才跟踪拖动，释放和丢失捕获只结算一次。聊天和隐藏时撤掉区域。`StockGoose.cs` 继续负责原版绘制、步态、站定和聊天。
+- 在隔离 Windows 桌面从 `client/desktop_goose` 编译 `src/Native.cs`、`src/GooseInput.cs` 和 `tests/GooseInputTest.cs` 为 x86 控制台程序（引用 System.Drawing、System.Windows.Forms），传入 `--isolated-desktop`。此测试会移动鼠标。双进程实测通过，覆盖首次直按、头部、右键、透明区域、跨界拖放、关闭聊天、隐藏和旧位置。教室大屏的实体触摸及多屏不同缩放待验。
+- [Windows 联测记录](https://github.com/yhy-202612/classfix/actions/runs/50978370301) 使用与官方 v0.31 ZIP 内 SHA-256 一致的原程序、API 和音频，实际加载待发布 Mod。前台文档上直接点鹅弹出聊天，关气泡后拖动 145 像素，原位置的下一次点击交还文档。测试机从 itch.io 直下遇到 HTTP 429，改用逐文件校验的镜像仅作测试，产品下载源不变。
+- Windows Python 在 Wine 下通过 148 项测试，Linux 运行 148 项、跳过 1 项。打包程序快速冒烟通过。从 1.9.33、1.9.35、1.9.36 本地暂存增量后，均与完整目录 420 个文件逐一匹配。
 
 ### 1.9.36 Lively 识别和应用
 

@@ -94,7 +94,7 @@ namespace ClassroomGoose
         private readonly Control canvas;
         private readonly GooseBlink blink;
         private readonly EventHandler stockIdle;
-        private readonly DesktopWindow desktopWindow;
+        private readonly GooseInput input;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
         private readonly GooseEntity.TickFunction stockTick;
@@ -103,11 +103,7 @@ namespace ClassroomGoose
         private NotepadDelivery notepad;
         private bool audioOpen;
         private bool shown;
-        private bool clickThrough = true;
         private bool allowClicks = true;
-        private bool pressed;
-        private bool dragging;
-        private Point pressCursor;
         private Point pressPosition;
         private Point origin;
         private readonly System.Windows.Forms.Timer dragTimer = new System.Windows.Forms.Timer { Interval = 30 };
@@ -150,17 +146,15 @@ namespace ClassroomGoose
                 draw(entity, graphics);
                 GooseBlink.Draw(entity, graphics, blink.Current);
             };
-            // Capture the press on the goose so a moving body can still be clicked or dragged.
-            canvas.MouseDown += Click;
-            canvas.MouseMove += Drag;
-            canvas.MouseUp += Release;
-            canvas.MouseCaptureChanged += CaptureChanged;
             dragTimer.Tick += DragTick;
-            desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
-            Native.SetGooseWindowStyle(form.Handle, true);
-            desktopWindow.AssignHandle(form.Handle);
+            input = new GooseInput(form);
+            input.Tap += Tap;
+            input.ToggleRest += ToggleRest;
+            input.StartDrag += StartDrag;
+            input.MoveDrag += MoveDrag;
+            input.Drop += SettleToStand;
             InjectionPoints.PostUpdateRigEvent += RenderFrame;
         }
 
@@ -219,26 +213,29 @@ namespace ClassroomGoose
             API.Goose.setTaskRoaming(goose);
         }
         public string ConfigureWander(HostMessage value) { return wanderPause.Configure(value); }
-        public void Show() { shown = true; blink.Start(); }
+        public void Show()
+        {
+            shown = true;
+            input.SetMode(shown, allowClicks);
+            blink.Start();
+        }
+
         public void Hide()
         {
             shown = false;
             blink.Stop();
-            pressed = false;
-            dragging = false;
             resting = false;
             dragTimer.Stop();
             dragSpeed = 0f;
-            canvas.Capture = false;
             goose.velocity = Vector2.zero;
-            SetClickThrough(true);
+            input.SetMode(shown, allowClicks);
         }
 
         public void AllowClicks(bool value)
         {
             if (allowClicks == value) return;
             allowClicks = value;
-            desktopWindow.ChatOpen = !value;
+            input.SetMode(shown, allowClicks);
             if (!value)
             {
                 // Finish the stop in a standing pose instead of freezing the
@@ -248,10 +245,8 @@ namespace ClassroomGoose
                 Application.Idle -= stockIdle;
                 // Exclude the time spent chatting from stock task and footstep timers.
                 Time.timeStopwatch.Stop();
-                SetClickThrough(true);
             }
-            // WS_EX_TRANSPARENT controls hit testing, but a disabled overlay also
-            // cannot become the foreground window while the user edits the chat.
+            // Keep the stock window from taking focus while editing the chat.
             form.Enabled = value;
             if (value)
             {
@@ -264,38 +259,25 @@ namespace ClassroomGoose
         private void RenderFrame(GooseEntity entity)
         {
             if (!allowClicks) return;
-            if (!dragging && Frame != null) Frame();
-            Point center = ScreenPoint(entity.rig.bodyCenter);
-            Point beak = Beak;
-            var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
-                Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            SetClickThrough(!shown || (!pressed && !body.Contains(Cursor.Position)));
+            input.FollowPress();
+            if (!input.Pressed && Frame != null) Frame();
+            if (shown)
+                input.Place(ScreenPoint(entity.rig.bodyCenter), ScreenPoint(entity.rig.neckBase),
+                    ScreenPoint(entity.rig.neckHeadPoint), Beak);
         }
 
         private void Tick(GooseEntity entity)
         {
             // Windows can still repaint the canvas while the chat owns input.
             if (!allowClicks) return;
-            if (resting || (pressed && dragging)) return;
+            if (resting || input.Pressed) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
-        }
-
-        private void SetClickThrough(bool value)
-        {
-            if (value != clickThrough)
-            {
-                clickThrough = value;
-                Native.SetGooseWindowStyle(form.Handle, value);
-            }
         }
 
         private void SettleToStand()
         {
             dragTimer.Stop();
-            pressed = false;
-            dragging = false;
-            canvas.Capture = false;
             dragSpeed = 0f;
             dragDirection = Vector2.zero;
             goose.velocity = Vector2.zero;
@@ -341,7 +323,7 @@ namespace ClassroomGoose
 
         private void DragTick(object sender, EventArgs e)
         {
-            if (!dragging)
+            if (!input.Dragging)
             {
                 dragTimer.Stop();
                 return;
@@ -353,53 +335,30 @@ namespace ClassroomGoose
             if (dragSpeed <= 30f && now - dragLastMove > 0.25f) dragTimer.Stop();
         }
 
-        private void Click(object sender, MouseEventArgs e)
+        private void ToggleRest()
         {
-            if (!allowClicks || !shown || clickThrough) return;
-            if (e.Button == MouseButtons.Right)
-            {
-                if (resting)
-                {
-                    resting = false;
-                    Wander();
-                }
-                else
-                {
-                    resting = true;
-                    SettleToStand();
-                }
-                return;
-            }
-            if (e.Button != MouseButtons.Left) return;
-            pressed = true;
-            dragging = false;
-            pressCursor = Cursor.Position;
-            pressPosition = Position;
-            canvas.Capture = true;
+            resting = !resting;
+            if (resting) SettleToStand();
+            else Wander();
         }
 
-        private void Drag(object sender, MouseEventArgs e)
+        private void StartDrag(Point cursor)
         {
-            if (!pressed) return;
-            Point cursor = Cursor.Position;
-            int dx = cursor.X - pressCursor.X;
-            int dy = cursor.Y - pressCursor.Y;
-            if (!dragging && Math.Abs(dx) < SystemInformation.DragSize.Width / 2 &&
-                Math.Abs(dy) < SystemInformation.DragSize.Height / 2) return;
-            if (!dragging)
-            {
-                dragging = true;
-                resting = false;
-                dragPhase = 0f;
-                dragSpeed = 0f;
-                dragDirection = Vector2.zero;
-                dragClock.Restart();
-                dragLastSample = 0f;
-                dragTickSample = 0f;
-                dragLastMove = 0f;
-                dragLastCursor = cursor;
-                dragTimer.Start();
-            }
+            pressPosition = Position;
+            resting = false;
+            dragPhase = 0f;
+            dragSpeed = 0f;
+            dragDirection = Vector2.zero;
+            dragClock.Restart();
+            dragLastSample = 0f;
+            dragTickSample = 0f;
+            dragLastMove = 0f;
+            dragLastCursor = cursor;
+            dragTimer.Start();
+        }
+
+        private void MoveDrag(Point cursor, int dx, int dy)
+        {
             Rectangle area = form.Bounds;
             Point next = new Point(
                 Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
@@ -431,33 +390,13 @@ namespace ClassroomGoose
             canvas.Invalidate();
         }
 
-        private void Release(object sender, MouseEventArgs e)
+        private void Tap()
         {
-            if (!pressed || e.Button != MouseButtons.Left) return;
-            bool wasDragging = dragging;
-            pressed = false;
-            canvas.Capture = false;
-            dragging = false;
-            if (wasDragging)
-            {
-                SettleToStand();
-                return;
-            }
             Point beak = Beak;
             form.BeginInvoke(new MethodInvoker(delegate
             {
                 if (allowClicks && shown && Tapped != null) Tapped(beak);
             }));
-        }
-
-        private void CaptureChanged(object sender, EventArgs e)
-        {
-            if (!canvas.Capture)
-            {
-                if (dragging) SettleToStand();
-                pressed = false;
-                dragging = false;
-            }
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
@@ -543,30 +482,10 @@ namespace ClassroomGoose
             goose.render = draw;
             goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
-            canvas.MouseDown -= Click;
-            canvas.MouseMove -= Drag;
-            canvas.MouseUp -= Release;
-            canvas.MouseCaptureChanged -= CaptureChanged;
-            desktopWindow.ReleaseHandle();
+            input.Dispose();
             if (audioOpen) Native.mciSendString("close evetechDelivery", null, 0, IntPtr.Zero);
         }
 
-        private sealed class DesktopWindow : NativeWindow
-        {
-            internal bool ChatOpen;
-
-            protected override void WndProc(ref Message message)
-            {
-                if (message.Msg == 0x0021) // WM_MOUSEACTIVATE
-                {
-                    message.Result = new IntPtr(3); // MA_NOACTIVATE
-                    return;
-                }
-                if (ChatOpen && message.Msg == Native.WindowPositionChanging && message.LParam != IntPtr.Zero)
-                    Native.KeepWindowBehindChat(message.LParam);
-                base.WndProc(ref message);
-            }
-        }
     }
 
     internal sealed class StockWanderPause
