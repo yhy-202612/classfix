@@ -58,6 +58,12 @@ namespace ClassroomGoose
                 point, WindowFromPoint(point), Native.GetForegroundWindow(), Cursor.Position);
         }
 
+        private static void Place(Point center)
+        {
+            input.Place(center, new Point(center.X + 9, center.Y - 4),
+                        new Point(center.X + 16, center.Y - 30), new Point(center.X + 30, center.Y - 31));
+        }
+
         private static void RunTest(EventWaitHandle underneath, IntPtr target)
         {
             using (var overlay = new Form())
@@ -80,7 +86,7 @@ namespace ClassroomGoose
                     { Console.WriteLine("canvas down {0}", e.Location); };
                 overlay.Show();
                 Native.SetGooseWindowStyle(overlay.Handle, true); // original v0.31
-                using (input = new GooseInput(overlay, canvas))
+                using (input = new GooseInput(overlay))
                 {
                     int taps = 0, starts = 0, drops = 0, right = 0;
                     Point delta = Point.Empty;
@@ -90,6 +96,7 @@ namespace ClassroomGoose
                     input.Drop += delegate { drops++; };
                     input.ToggleRest += delegate { right++; };
                     input.SetMode(true, true);
+                    Place(Body);
                     Native.SetForegroundWindow(target);
                     Cursor.Position = Empty;
                     Wait(300);
@@ -129,6 +136,7 @@ namespace ClassroomGoose
                     Click(Body, false);
                     Check(taps == 1 && underneath.WaitOne(500), "chat owns input");
                     input.SetMode(true, true);
+                    Place(Body);
                     overlay.Enabled = true;
                     Click(Body, false);
                     Check(taps == 2 && !underneath.WaitOne(0), "first tap after chat closes");
@@ -136,7 +144,9 @@ namespace ClassroomGoose
                     Click(Body, false);
                     Check(taps == 2 && underneath.WaitOne(500), "hidden canvas passes through");
                     input.SetMode(true, true);
+                    Place(Body);
                     spot.Offset(170, 70);
+                    Place(Empty);
                     canvas.Refresh();
                     Wait(100);
                     Click(Body, false);

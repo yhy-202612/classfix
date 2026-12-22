@@ -1,16 +1,16 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace ClassroomGoose
 {
-    // v0.31 draws into a layered, colour-keyed form. Windows already ignores
-    // transparent pixels. WS_EX_TRANSPARENT would also discard a direct press
-    // on an opaque pixel before the first hover/paint (especially on touch).
+    // The full-screen stock canvas always passes input through. Only the small
+    // owned window over the goose accepts a down, including a touch without hover.
     internal sealed class GooseInput : NativeWindow, IDisposable
     {
         private readonly Form form;
-        private readonly Control canvas;
+        private readonly HitSurface surface = new HitSurface();
         private bool interactive;
         private bool chatOpen;
         private Point origin;
@@ -23,36 +23,39 @@ namespace ClassroomGoose
         internal event Action<Point, int, int> MoveDrag;
         internal event Action Drop;
 
-        internal GooseInput(Form form, Control canvas)
+        internal GooseInput(Form form)
         {
             this.form = form;
-            this.canvas = canvas;
             form.HandleCreated += Attach;
-            canvas.MouseDown += Down;
-            canvas.MouseMove += Move;
-            canvas.MouseUp += Up;
-            canvas.MouseCaptureChanged += CaptureChanged;
+            surface.MouseDown += Down;
+            surface.MouseMove += Move;
+            surface.MouseUp += Up;
+            surface.MouseCaptureChanged += CaptureChanged;
             if (form.IsHandleCreated) Attach(form, EventArgs.Empty);
         }
 
         private void Attach(object sender, EventArgs e)
         {
             AssignHandle(form.Handle);
-            ApplyStyle();
-        }
-
-        private void ApplyStyle()
-        {
-            // Fail open to the underlying app if the stock colour key is absent.
-            Native.SetGooseWindowStyle(Handle, !interactive || form.TransparencyKey.IsEmpty);
+            Native.SetGooseWindowStyle(Handle, true);
         }
 
         internal void SetMode(bool visible, bool allowClicks)
         {
             chatOpen = !allowClicks;
             interactive = visible && allowClicks;
-            if (!interactive) Reset();
-            if (Handle != IntPtr.Zero) ApplyStyle();
+            if (!interactive)
+            {
+                Reset();
+                surface.Hide();
+            }
+        }
+
+        internal void Place(Point body, Point neck, Point head, Point beak)
+        {
+            if (!interactive) return;
+            surface.Follow(body, neck, head, beak);
+            if (!surface.Visible) surface.Show(form);
         }
 
         private void Down(object sender, MouseEventArgs e)
@@ -64,14 +67,14 @@ namespace ClassroomGoose
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
-            origin = last = canvas.PointToScreen(e.Location);
+            origin = last = surface.PointToScreen(e.Location);
             Pressed = true;
-            canvas.Capture = true;
+            surface.Capture = true;
         }
 
         private void Move(object sender, MouseEventArgs e)
         {
-            if (Pressed) Track(canvas.PointToScreen(e.Location));
+            if (Pressed) Track(Cursor.Position);
         }
 
         private void Track(Point cursor)
@@ -90,7 +93,7 @@ namespace ClassroomGoose
         }
 
         // A non-activating window can lose mouse moves outside its visible
-        // pixels. Only follow a gesture whose down was delivered to this canvas.
+        // pixels. Only follow a gesture whose down was delivered to this surface.
         internal void FollowPress()
         {
             if (!Pressed) return;
@@ -101,20 +104,20 @@ namespace ClassroomGoose
         private void Up(object sender, MouseEventArgs e)
         {
             if (!Pressed || e.Button != MouseButtons.Left) return;
-            Track(canvas.PointToScreen(e.Location));
+            Track(Cursor.Position);
             Finish(true);
         }
 
         private void CaptureChanged(object sender, EventArgs e)
         {
-            if (Pressed && !canvas.Capture) Finish(false);
+            if (Pressed && !surface.Capture) Finish(false);
         }
 
         private void Reset()
         {
             // Releasing capture can synchronously raise MouseCaptureChanged.
             Pressed = Dragging = false;
-            if (canvas.Capture) canvas.Capture = false;
+            if (surface.Capture) surface.Capture = false;
         }
 
         private void Finish(bool released)
@@ -140,14 +143,88 @@ namespace ClassroomGoose
             base.WndProc(ref message);
         }
 
+        private sealed class HitSurface : Form
+        {
+            private const int Radius = 96;
+            private Point lastNeck, lastHead, lastBeak;
+
+            internal HitSurface()
+            {
+                AutoScaleMode = AutoScaleMode.None;
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.Manual;
+                ShowInTaskbar = false;
+                TopMost = true;
+                ClientSize = new Size(2 * Radius, 2 * Radius);
+                BackColor = Color.White;
+                Opacity = 1.0 / 255; // Alpha zero would make the target itself click-through.
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams value = base.CreateParams;
+                    value.ExStyle |= Native.NoActivate | Native.ToolWindow;
+                    return value;
+                }
+            }
+
+            protected override void WndProc(ref Message message)
+            {
+                if (message.Msg == 0x0021) // WM_MOUSEACTIVATE
+                {
+                    message.Result = new IntPtr(3); // MA_NOACTIVATE, keep the press
+                    return;
+                }
+                base.WndProc(ref message);
+            }
+
+            internal void Follow(Point body, Point neck, Point head, Point beak)
+            {
+                var corner = new Point(body.X - Radius, body.Y - Radius);
+                neck.Offset(-corner.X, -corner.Y);
+                head.Offset(-corner.X, -corner.Y);
+                beak.Offset(-corner.X, -corner.Y);
+                // Pure translation reuses the existing native region.
+                if (Region == null || neck != lastNeck || head != lastHead || beak != lastBeak)
+                {
+                    using (var shape = new GraphicsPath(FillMode.Winding))
+                    {
+                        shape.AddEllipse(Radius - 23, Radius - 14, 46, 33);
+                        shape.AddEllipse(head.X - 10, head.Y - 10, 20, 20);
+                        var region = new Region(shape);
+                        using (var line = new GraphicsPath())
+                        using (var pen = new Pen(Color.White, 17))
+                        {
+                            pen.StartCap = pen.EndCap = LineCap.Round;
+                            pen.LineJoin = LineJoin.Round;
+                            line.AddLine(neck, head);
+                            line.AddLine(head, beak);
+                            line.Widen(pen);
+                            region.Union(line);
+                        }
+                        Region = region;
+                    }
+                    lastNeck = neck;
+                    lastHead = head;
+                    lastBeak = beak;
+                }
+                if (Location != corner) Location = corner;
+            }
+        }
+
         public void Dispose()
         {
             SetMode(false, true);
             form.HandleCreated -= Attach;
-            canvas.MouseDown -= Down;
-            canvas.MouseMove -= Move;
-            canvas.MouseUp -= Up;
-            canvas.MouseCaptureChanged -= CaptureChanged;
+            surface.MouseDown -= Down;
+            surface.MouseMove -= Move;
+            surface.MouseUp -= Up;
+            surface.MouseCaptureChanged -= CaptureChanged;
+            surface.Dispose();
             ReleaseHandle();
         }
     }
