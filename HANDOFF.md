@@ -4,7 +4,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。发布目标为 GitHub 正式版 `v1.9.36`，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
+- 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。已发布 [GitHub 正式版 v1.9.36](https://github.com/yhy-202612/classfix/releases/tag/v1.9.36)（d12c3ec），发布时已核实为 Latest，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
 - 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。本次沿用 1.9.35 的客户端分支。后续合并需同时保留两边功能并重建玻璃页面。
 - 1.9.33 有同号开发包（Python 3.12），不要混用。正式包 SHA-256 为 32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2。
 - 修复中心网页入口沿用 fix/repair-center-glass（76b8f65）中的 workbench.tsx 和页面注册测试，controls.html 使用与正式版相符的设置界面重新构建。
@@ -40,6 +40,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 旧版从进程名判断运行状态，却只用卸载注册表和默认目录查找应用入口。现在 `wallpaper._lively_state` 统一处理状态和指令目标。优先使用同会话同用户进程的绝对路径，保留安装目录和商店注册查询。进程路径不可读和扫描失败都有独立提示，避免重复下载。软件区安装按钮在点击时重新核对状态。
 - 商店版通过 `IApplicationActivationManager` 调用注册的应用标识。极光和在线完整项目写到商店独立的壁纸库，`_library_paths` 区分本地磁盘路径和 Lively 校验的 WallpaperDir 路径。不要直接假设 WindowsApps 目录内可执行文件可以启动。商店版卸载使用 Windows 设置。
 - 在 client 下将 tests 加入 PYTHONPATH，以离屏 Qt 运行 test_wallpaper、test_wallpaper_online、test_glass_workspace、test_glass_routes、test_download_progress、test_update、test_update_wiring、test_delta、test_repairs 和 test_ppt_console。Linux 和 Wine 各通过 152 项。Wine 中用隔离的同名测试进程确认自定义路径识别及应用、打开、暂停、恢复指令，商店版测试覆盖参数和库路径映射。已通过新版封装后的 --quick-smoke-test。两份增量通过 verify_delta.py 还原并逐项比对 420 个文件。
+- 发布后使用 3e00ac8 与 c562c0a 两版原更新代码请求 GitHub Latest 的 update.json，均发现 1.9.36，分别下载 17,895,515 与 3,766,283 字节并通过 stage_patch 校验。两个暂存结果与完整目录均比对 420 个文件一致。下载器和完整包通过公开链接回下载后与本地逐字节一致。未执行目标机器上的替换及重启。
+- 当前云环境从 uploads.github.com 直接上传附件曾返回 401。此次用仓库的 [GitHub Actions 发布任务](https://github.com/yhy-202612/classfix/actions/runs/50950407539) 从正式 1.9.33 完整包、已验证增量及 ZIP 配方重组并上传，核对 8 个附件的摘要后再发布。辅助分支 `release/assemble-1.9.36` 仅供核查此次打包，含本版固定 ID 和校验值，后续开发从源码分支开始。
 - 后续真机验证 Windows 10/11 的商店版与桌面版、两版共存、不同权限及自定义库。确认桌面实际播放、重启后选中项与暂停/恢复。Wine 无法证明商店激活成功或桌面已变化。
 
 ### 1.9.35 课件右键跟踪
