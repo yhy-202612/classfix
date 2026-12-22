@@ -1,0 +1,50 @@
+{
+  "version": "1.9.37",
+  "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.37/EveTech-1.9.37-Windows-x64.zip",
+  "sha256": "e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14",
+  "size": 120602166,
+  "published": "2026-12-22T05:06:53",
+  "notes": [
+    "修复桌鹅走在其他窗口上方时，快速点击可能误操作下方软件、拖动没有反应的问题。点击鹅身打开对话，按住拖动，右键停下或继续。",
+    "鼠标无需先悬停。鹅身外的透明区域仍可操作下方窗口。聊天期间桌鹅让出输入，关闭气泡后恢复。",
+    "更新后请通过 EveTech 启动桌鹅。若仍有独立运行的旧版桌鹅，请先退出旧实例，再从托盘关闭并重新启用 Desktop Goose。全屏时的草窝规则保持不变。"
+  ],
+  "patches": [
+    {
+      "from": "1.9.36",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.37/1.9.36-to-1.9.37.zip",
+      "sha256": "197396e7205e9fdd0c2a6374784a43bc403276ad813cdff6b1adb59b32062c62",
+      "size": 3915540,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.33",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.37/1.9.33-to-1.9.37.zip",
+      "sha256": "a7745e647af316ce64fb5eac7d7eb4d484353d7e9a9ac121f5ceadee48b150e0",
+      "size": 18126035,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.35",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.37/1.9.35-to-1.9.37.zip",
+      "sha256": "2713320a812e901abecf21ae358c0452886be9a73db9c9cd092707b88c7b07d2",
+      "size": 3996814,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    }
+  ]
+}
