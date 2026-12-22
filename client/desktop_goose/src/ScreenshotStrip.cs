@@ -2,6 +2,8 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace ClassroomGoose
@@ -109,56 +111,105 @@ namespace ClassroomGoose
         }
     }
 
-    // A single small, non-interactive preview. The bubble owns its animation clock.
-    internal sealed class CaptureFlight : Form
+    // UpdateLayeredWindow presents pixels, position and size atomically. Resizing
+    // a normal Form first can leave the previous, larger image clipped for a frame.
+    internal sealed class CaptureFlight : NativeWindow, IDisposable
     {
         private readonly Image preview;
         private readonly Rectangle origin;
+        private IntPtr dc, dib, previous;
+        private Bitmap surface;
+        private Graphics graphics;
+
         internal CaptureFlight(Image preview, Rectangle screen, double[] source)
         {
             this.preview = preview;
-            AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
-            TopMost = true;
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            BackColor = GooseStyle.Paper;
-            Opacity = .97;
             double w = Math.Max(1, screen.Width * source[2]), h = Math.Max(1, screen.Height * source[3]);
             double scale = Math.Min(1, Math.Min(408 / w, 260 / h));
             int width = Math.Max(72, (int)(w * scale)), height = Math.Max(56, (int)(h * scale));
-            Bounds = origin = new Rectangle(screen.X + (int)(screen.Width * source[0]) - width / 2,
+            origin = new Rectangle(screen.X + (int)(screen.Width * source[0]) - width / 2,
                 screen.Y + (int)(screen.Height * source[1]) - height / 2, width, height);
         }
-        protected override bool ShowWithoutActivation { get { return true; } }
-        protected override CreateParams CreateParams
+
+        internal bool Show(Form owner)
         {
-            get
-            {
-                var p = base.CreateParams;
-                p.ExStyle |= Native.Transparent | Native.ToolWindow | Native.NoActivate;
-                return p;
-            }
+            const int layered = 0x80000, topmost = 8;
+            CreateHandle(new CreateParams {
+                Style = unchecked((int)0x80000000), // WS_POPUP
+                ExStyle = layered | topmost | Native.Transparent | Native.ToolWindow | Native.NoActivate,
+                Parent = owner.Handle, X = origin.X, Y = origin.Y, Width = origin.Width, Height = origin.Height
+            });
+            // Reuse one top-down premultiplied buffer for the entire flight.
+            dc = CreateCompatibleDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return false;
+            IntPtr pixels;
+            var header = new BitmapInfo { Size = 40, Width = origin.Width, Height = -origin.Height,
+                Planes = 1, Bits = 32 };
+            dib = CreateDIBSection(dc, ref header, 0, out pixels, IntPtr.Zero, 0);
+            if (dib == IntPtr.Zero) return false;
+            previous = SelectObject(dc, dib);
+            if (previous == IntPtr.Zero) return false;
+            surface = new Bitmap(origin.Width, origin.Height, origin.Width * 4, PixelFormat.Format32bppPArgb, pixels);
+            graphics = Graphics.FromImage(surface);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (!Step(origin, 0)) return false;
+            ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE
+            return true;
         }
-        internal void Step(Rectangle end, double t)
+
+        internal bool Step(Rectangle end, double t)
         {
             double u = 1 - t;
-            Bounds = new Rectangle((int)Math.Round(origin.X * u + end.X * t),
-                (int)Math.Round(origin.Y * u + end.Y * t - 64 * t * u),
-                (int)Math.Round(origin.Width * u + end.Width * t),
-                (int)Math.Round(origin.Height * u + end.Height * t));
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            double scale = Math.Min((Width - 8.0) / preview.Width, (Height - 8.0) / preview.Height);
+            var at = new Point((int)Math.Round(origin.X * u + end.X * t),
+                (int)Math.Round(origin.Y * u + end.Y * t - 64 * t * u));
+            int width = (int)Math.Round(origin.Width * u + end.Width * t);
+            int height = (int)Math.Round(origin.Height * u + end.Height * t);
+            var size = new Size(width, height);
+            var zero = Point.Empty;
+            graphics.Clear(Color.Transparent);
+            double scale = Math.Min((width - 10.0) / preview.Width, (height - 10.0) / preview.Height);
             int w = Math.Max(1, (int)(preview.Width * scale)), h = Math.Max(1, (int)(preview.Height * scale));
-            g.DrawImage(preview, (Width - w) / 2, (Height - h) / 2, w, h);
+            using (var shape = GooseStyle.Rounded(new RectangleF(1, 1, width - 2, height - 2), 9))
             using (var pen = new Pen(GooseStyle.Orange, 2))
-                g.DrawRectangle(pen, 1, 1, Width - 2, Height - 2);
+            {
+                graphics.FillPath(Brushes.White, shape);
+                graphics.DrawImage(preview, (width - w) / 2, (height - h) / 2, w, h);
+                graphics.DrawPath(pen, shape);
+            }
+            graphics.Flush(FlushIntention.Sync);
+            var blend = new Blend { Opacity = 255, AlphaFormat = 1 };
+            return UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref size, dc, ref zero, 0, ref blend, 2);
         }
+
+        public void Dispose()
+        {
+            if (Handle != IntPtr.Zero) DestroyHandle();
+            if (graphics != null) graphics.Dispose();
+            if (surface != null) surface.Dispose();
+            if (previous != IntPtr.Zero) SelectObject(dc, previous);
+            if (dib != IntPtr.Zero) DeleteObject(dib);
+            if (dc != IntPtr.Zero) DeleteDC(dc);
+            previous = dib = dc = IntPtr.Zero;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfo
+        {
+            internal int Size, Width, Height;
+            internal ushort Planes, Bits;
+            internal int Compression, ImageBytes, XScale, YScale, Colors, Important;
+        }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct Blend { internal byte Operation, Flags, Opacity, AlphaFormat; }
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr source);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref BitmapInfo info,
+            int usage, out IntPtr pixels, IntPtr section, int offset);
+        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+        [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr dst,
+            ref Point position, ref Size size, IntPtr src, ref Point from, int key, ref Blend blend, int flags);
     }
 }

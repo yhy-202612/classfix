@@ -205,7 +205,7 @@ namespace ClassroomGoose
             shots.InFlight = true;
             shots.Invalidate();
             flight = new CaptureFlight(shots.LastImage, Screen.FromPoint(anchor).Bounds, source);
-            flight.Show(this);
+            if (!flight.Show(this)) { FinishFlight(); return; }
             flightClock.Restart();
             timer.Start();
         }
@@ -345,8 +345,7 @@ namespace ClassroomGoose
             if (flight != null)
             {
                 double t = Math.Min(1, flightClock.Elapsed.TotalMilliseconds / 285.0);
-                if (t >= 1) FinishFlight();
-                else flight.Step(shots.Destination, t * t * (3 - 2 * t));
+                if (t >= 1 || !flight.Step(shots.Destination, t * t * (3 - 2 * t))) FinishFlight();
             }
             if (!sizeClock.IsRunning && !revealClock.IsRunning && flight == null) timer.Stop();
         }
