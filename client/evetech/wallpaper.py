@@ -1,5 +1,6 @@
 """Launch supported Windows wallpaper hosts and export the bundled Aurora scene."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ try:
 except ImportError:  # Non-Windows test hosts.
     winreg = None
 
+LIVELY_FAMILY = "12030rocksdanister.LivelyWallpaper_97hta09mmv6hy"
+LIVELY_APP_ID = LIVELY_FAMILY + "!App"
 LIVELY_SITE = "https://livelywallpaper.net/"
 LIVELY_SETUP_URL = ("https://github.com/lively-community/lively/releases/download/"
                     "v2.2.1.0/lively_setup_x86_full_v2210.exe")
@@ -152,8 +155,8 @@ def _windows_user_data():
 
 
 def lively_executable(local):
-    import winreg
-
+    if winreg is None:
+        return None
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
             try:
@@ -170,6 +173,102 @@ def lively_executable(local):
     return next((exe for root in parents if (exe := root / "Lively Wallpaper" / "Lively.exe").is_file()), None)
 
 
+def _session_id(pid):
+    session = ctypes.c_uint32()
+    if not ctypes.windll.kernel32.ProcessIdToSessionId(pid, ctypes.byref(session)):
+        raise OSError("ProcessIdToSessionId")
+    return session.value
+
+
+def _running_lively():
+    """Only use a binary from our own interactive Windows user and session."""
+    seen = False
+    try:
+        for process in psutil.process_iter(["name"]):
+            if (process.info.get("name") or "").casefold() != "lively.exe":
+                continue
+            try:
+                if _session_id(process.pid) != _session_id(os.getpid()):
+                    continue
+                if process.username().casefold() != psutil.Process().username().casefold():
+                    continue
+                seen = True
+                exe = Path(process.exe() or "")
+                if not exe.is_absolute() or exe.name.casefold() != "lively.exe":
+                    continue
+                if _store_binary(exe) or exe.is_file():
+                    return True, exe
+            except psutil.NoSuchProcess:
+                continue
+            except (psutil.Error, OSError):
+                # Access denied does not mean the user needs another download.
+                seen = True
+    except (psutil.Error, OSError):
+        return None, None
+    return seen, None
+
+
+def _store_binary(exe):
+    return any(part.casefold().startswith("12030rocksdanister.livelywallpaper_")
+               and part.casefold().endswith("__97hta09mmv6hy") for part in exe.parts)
+
+
+def _lively_store_installed():
+    if sys.platform != "win32":
+        return False
+    # Query the current user's registered packages without enumerating WindowsApps
+    # or starting PowerShell during a UI refresh.
+    count, length = ctypes.c_uint32(), ctypes.c_uint32()
+    try:
+        result = ctypes.windll.kernel32.GetPackagesByPackageFamily(
+            LIVELY_FAMILY, ctypes.byref(count), None, ctypes.byref(length), None)
+    except (AttributeError, OSError):
+        return False
+    return result in (0, 122) and count.value > 0  # ERROR_INSUFFICIENT_BUFFER
+
+
+def _lively_state(local):
+    running, exe = _running_lively()
+    store = bool(exe and _store_binary(exe))
+    if not exe:
+        exe = lively_executable(local)
+        store = not exe and _lively_store_installed()
+    return {"key": "lively", "name": dependency_name("lively"),
+            "installed": bool(exe or store or running), "running": running,
+            "path": exe, "store": store, "available": bool(exe or store)}
+
+
+def _store_data(local):
+    return local / "Packages" / LIVELY_FAMILY / "LocalCache" / "Local" / "Lively Wallpaper"
+
+
+def _activate_store_lively(arguments):
+    """Use the registered App ID. WindowsApps binaries cannot always be run directly."""
+    import comtypes
+    from ctypes import c_uint32, c_wchar_p, POINTER
+
+    class ActivationManager(comtypes.IUnknown):
+        _iid_ = comtypes.GUID("{2E941141-7F97-4756-BA1D-9DECDE894A3D}")
+        _methods_ = [comtypes.COMMETHOD(
+            [], comtypes.HRESULT, "ActivateApplication",
+            (["in"], c_wchar_p, "appId"), (["in"], c_wchar_p, "arguments"),
+            (["in"], c_uint32, "options"), (["out"], POINTER(c_uint32), "pid"))]
+
+    comtypes.CoInitialize()
+    try:
+        manager = comtypes.CoCreateInstance(
+            comtypes.GUID("{45BA127D-10A8-46EA-8AB7-56EA9078943C}"),
+            interface=ActivationManager, clsctx=comtypes.CLSCTX_LOCAL_SERVER)
+        try:
+            manager.ActivateApplication(LIVELY_APP_ID, subprocess.list2cmdline(arguments), 0)
+        finally:
+            del manager
+    except (OSError, comtypes.COMError) as error:
+        raise WallpaperError("无法向商店版 Lively 发送指令。请从开始菜单打开 Lively 后重试。") from error
+    finally:
+        comtypes.CoUninitialize()
+
+
 def _read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -177,11 +276,33 @@ def _read_json(path):
         return None
 
 
-def lively_library(data):
+def _library_paths(data):
+    """Return both our on-disk path and the path expected by Lively's setwp."""
     settings = _read_json(data / "Settings.json")
     configured = settings.get("WallpaperDir") if isinstance(settings, dict) else None
     library = Path(configured) if isinstance(configured, str) else None
-    return (library if library and library.is_absolute() else data / "Library") / "wallpapers"
+    if not library or not library.is_absolute():
+        library = data / "Library"
+    target = library / "wallpapers"
+    # MSIX redirects writes below LocalAppData. Lively checks the argument
+    # against its own WallpaperDir, which can still contain the virtual path.
+    if len(data.parents) >= 5 and data == _store_data(data.parents[4]):
+        virtual = data.parents[4] / "Lively Wallpaper"
+        if target.is_relative_to(virtual):
+            return data / target.relative_to(virtual), target
+    return target, target
+
+
+def lively_library(data):
+    return _library_paths(data)[0]
+
+
+def _command_path(exe, data, path):
+    if exe == LIVELY_APP_ID:
+        disk, target = _library_paths(data)
+        if path.is_relative_to(disk):
+            return target / path.relative_to(disk)
+    return path
 
 
 def install_aurora(library):
@@ -211,29 +332,38 @@ def install_aurora(library):
 
 
 def _launch(exe, *arguments):
+    if exe == LIVELY_APP_ID:
+        return _activate_store_lively(arguments)
     subprocess.Popen([str(exe), *map(str, arguments)], cwd=exe.parent,
                      creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def _lively_host():
     local = _windows_user_data()
-    exe = lively_executable(local)
-    if not exe:
-        raise WallpaperDependencyMissing("lively")
-    return exe, local / "Lively Wallpaper"
+    state = _lively_state(local)
+    if state["store"]:
+        return LIVELY_APP_ID, _store_data(local)
+    if state["path"]:
+        return state["path"], local / "Lively Wallpaper"
+    if state["running"]:
+        raise WallpaperError("Lively 正在运行，但无法读取程序路径。请以相同用户和权限运行两个程序，再刷新状态。")
+    if state["running"] is None:
+        raise WallpaperError("无法检查 Lively 进程。请打开 Lively 后刷新状态。")
+    raise WallpaperDependencyMissing("lively")
 
 
 def apply_aurora():
     aurora_source()  # Do not offer to install a player if the scene itself is missing.
     exe, data = _lively_host()
     destination = install_aurora(lively_library(data))
-    _launch(exe, "setwp", "--file", destination)
+    command_path = _command_path(exe, data, destination)
+    _launch(exe, "setwp", "--file", command_path)
     for _ in range(24):
         layout = _read_json(data / "WallpaperLayout.json")
         if isinstance(layout, list):
             for record in layout:
                 info_path = record.get("LivelyInfoPath") if isinstance(record, dict) else None
-                if isinstance(info_path, str) and Path(info_path) == destination:
+                if isinstance(info_path, str) and Path(info_path) in (destination, command_path):
                     return "Lively 已选用极光天幕。"
         time.sleep(.5)
     return "已向 Lively 发送应用指令。若桌面没变化，可在 Lively 壁纸库选择极光天幕。"
@@ -316,12 +446,10 @@ def dependency_state(key):
     """What the manager UI needs: installed, running and where it lives."""
     if key == "lively":
         try:
-            exe = lively_executable(_windows_user_data())
+            return _lively_state(_windows_user_data())
         except WallpaperError:
             return {"key": key, "name": dependency_name(key), "installed": False,
                     "running": False, "path": None}
-        return {"key": key, "name": dependency_name(key), "installed": bool(exe),
-                "running": _process_running("Lively.exe"), "path": exe}
     exe = None
     try:
         exe = bing_executable()
@@ -430,12 +558,12 @@ def lively_wallpapers():
     return found
 
 
-def apply_lively_wallpaper(path):
-    exe, _data = _lively_host()
+def apply_lively_wallpaper(path, *, host=None):
+    exe, data = host or _lively_host()
     path = Path(path)
     if not (path / "LivelyInfo.json").is_file():
         raise WallpaperError("这个文件夹不是 Lively 壁纸。请选择含 LivelyInfo.json 的文件夹。")
-    _launch(exe, "setwp", "--file", path)
+    _launch(exe, "setwp", "--file", _command_path(exe, data, path))
     return f"已向 Lively 发送应用指令：{path.name}。若桌面没变化，可在 Lively 壁纸库中选择。"
 
 

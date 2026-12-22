@@ -4,10 +4,11 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 本次为 1.9.35 增量预发布，基于 GitHub 正式版 v1.9.33（3e00ac8，Python 3.11.4）合入 ppt-console-1935（c086185）的音效和右键跟踪，保留正式版启动和壁纸缓存优化。保留主线未发布的多服务商设置、DPAPI 改动在原分支，未混入本次增量。发布标签为 v1.9.35-delta，不改变 Latest。
+- 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。发布目标为 GitHub 正式版 `v1.9.36`，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
+- 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。本次沿用 1.9.35 的客户端分支。后续合并需同时保留两边功能并重建玻璃页面。
 - 1.9.33 有同号开发包（Python 3.12），不要混用。正式包 SHA-256 为 32b68f2ff3cc4dc0b2ae07933df48ea9ee08bda5533cb4a9478db7152fdd86c2。
 - 修复中心网页入口沿用 fix/repair-center-glass（76b8f65）中的 workbench.tsx 和页面注册测试，controls.html 使用与正式版相符的设置界面重新构建。
-- 验证：在隔离的 Wine 中，Python 3.11.4 / PySide6 6.8.3 下 153 项针对性测试通过。使用 3e00ac8 版本的更新器，正式版目录解压后变更 9 个文件，保留 411 个文件，无删除，逐文件比对 420 项一致。新版 --quick-smoke-test 通过。未在原生 Windows 下验证 Office 对话框和 Lively 的最终显示。
+- 1.9.36 使用 Windows Python 3.11.4、PySide6 6.8.3、PyInstaller 6.22.3。重新构建客户端和统一下载器，从校验后的 1.9.33 正式包叠加 1.9.35 增量保留配套运行库、控制台和资源。完整 ZIP 的 SHA-256 为 `47d0bb4db90b0aea0059ff068c7b07c951c4169ada8303367c0cbedcb7f1c5b8`。
 - 接手先运行 `git status -sb`、`git fetch origin --tags`、`git branch -vv` 和 `git log --oneline --left-right HEAD...@{upstream}`（PowerShell 中给最后一个参数加引号）。没有上游时与 `origin/main` 比较。保留协作者和本地未提交的改动，先确认基线再修改。
 
 ## 代码入口与职责
@@ -33,6 +34,13 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
 ## 已实现行为和容易回归的地方
+
+### 1.9.36 Lively 识别和应用
+
+- 旧版从进程名判断运行状态，却只用卸载注册表和默认目录查找应用入口。现在 `wallpaper._lively_state` 统一处理状态和指令目标。优先使用同会话同用户进程的绝对路径，保留安装目录和商店注册查询。进程路径不可读和扫描失败都有独立提示，避免重复下载。软件区安装按钮在点击时重新核对状态。
+- 商店版通过 `IApplicationActivationManager` 调用注册的应用标识。极光和在线完整项目写到商店独立的壁纸库，`_library_paths` 区分本地磁盘路径和 Lively 校验的 WallpaperDir 路径。不要直接假设 WindowsApps 目录内可执行文件可以启动。商店版卸载使用 Windows 设置。
+- 在 client 下将 tests 加入 PYTHONPATH，以离屏 Qt 运行 test_wallpaper、test_wallpaper_online、test_glass_workspace、test_glass_routes、test_download_progress、test_update、test_update_wiring、test_delta、test_repairs 和 test_ppt_console。Linux 和 Wine 各通过 152 项。Wine 中用隔离的同名测试进程确认自定义路径识别及应用、打开、暂停、恢复指令，商店版测试覆盖参数和库路径映射。已通过新版封装后的 --quick-smoke-test。两份增量通过 verify_delta.py 还原并逐项比对 420 个文件。
+- 后续真机验证 Windows 10/11 的商店版与桌面版、两版共存、不同权限及自定义库。确认桌面实际播放、重启后选中项与暂停/恢复。Wine 无法证明商店激活成功或桌面已变化。
 
 ### 1.9.35 课件右键跟踪
 
