@@ -29,3 +29,9 @@ jobs:
           $env:PYTHONUTF8='1'
           python -m pip install -q PySide6-Essentials==6.8.3 psutil pillow PyNaCl
           python -u check_native.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goose-chat
+          path: client/*.png
+          retention-days: 2

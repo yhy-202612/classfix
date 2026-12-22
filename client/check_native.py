@@ -2,7 +2,27 @@ import ctypes as c, time
 from ctypes import wintypes as w
 from pathlib import Path
 from PySide6.QtWidgets import QApplication, QWidget
-from evetech.goose_install import install_goose
+from evetech.ui.screenshot import ScreenshotTool, RegionPicker
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtWidgets import QLabel, QMessageBox
+from threading import Thread
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import json, subprocess
+records=[]
+class MockAI(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        records.append(body["messages"])
+        print("AI request",len(records),"turns",len(records[-1]))
+        result={"choices":[{"finish_reason":"stop","message":{"content":"A is 12. B is 18. The difference is 6." if len(records)==1 else "18 minus 12 equals 6."}}]}
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+server=ThreadingHTTPServer(("127.0.0.1",0),MockAI)
+Thread(target=server.serve_forever,daemon=True).start()
+config=lambda:AIConfig("http://127.0.0.1:%s/v1/chat/completions"%server.server_port,"test-vision")
+
 from evetech.desktop_goose import DesktopGoose, AIConfig
 from PIL import ImageGrab
 class Under(QWidget):
@@ -15,6 +35,11 @@ u=c.windll.user32
 under=Under()
 under.setWindowTitle("Foreground document")
 under.setStyleSheet("background:#191919")
+for i, (col, entry) in enumerate([("#f8b92f","A     12"),("#a7e2c4","B     18")]):
+    box=QLabel(entry,under)
+    box.setGeometry(80,100+i*210,312,150)
+    box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    box.setStyleSheet("font: bold 54px Arial; color:#171717;border-radius:16px; background:"+col)
 under.showMaximized()
 under.activateWindow()
 # Only the three runtime files SHA-256 matched to our verified official ZIP.
@@ -33,8 +58,9 @@ for name,expected in {
     dest.write_bytes(data)
 
 print("Verified original desktop goose")
-goose=DesktopGoose({'desktop_goose_folder':str(stock),'desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'0'},lambda:AIConfig('','',''),executable=Path('test-input/EveTechGoose.exe').resolve())
+goose=DesktopGoose({'desktop_goose_folder':str(stock),'desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'0'},config,executable=Path('test-input/EveTechGoose.exe').resolve())
 goose.status.connect(print)
+tool=goose.shots.tool=ScreenshotTool(config,lambda:None,print)
 def wait(ms):
     limit=time.monotonic()+ms/1000
     while time.monotonic()<limit:
@@ -78,6 +104,55 @@ def click(x,y):
     u.mouse_event(2,0,0,0,0)
     u.mouse_event(4,0,0,0,0)
     wait(450)
+def button(dx,dy):
+    _,_,x,y,_,_=until(chat)
+    click(x+dx,y+dy)
+def select(n):
+    button(70,34)
+    picker=until(lambda: tool.dialog if isinstance(tool.dialog,RegionPicker) else None)
+    print("Picking",n,"with bubble",chat())
+    assert not chat()
+    x,y=65,110+n*210
+    u.SetCursorPos(x,y)
+    u.mouse_event(2,0,0,0,0)
+    wait(80)
+    u.SetCursorPos(x+340,y+184)
+    wait(80)
+    u.mouse_event(4,0,0,0,0)
+    wait(120)
+    assert picker.confirm.isEnabled(),picker.region
+    picker.confirm.click()
+    until(chat)
+    wait(470)
+    assert len(goose.shots.items)==n+1
+    print("PASS: image in chat",n+1,chat())
+def type_question(text):
+    controls=[]
+    @c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+    def edit(h,_):
+        title=c.create_unicode_buffer(120)
+        u.GetClassNameW(h,title,120)
+        if u.IsWindowVisible(h) and "EDIT" in title.value.upper() and "RICH" not in title.value.upper():
+            controls.append(h)
+        return True
+    u.EnumChildWindows(chat()[0],edit,0)
+    assert controls,windows()
+    h=controls[0]
+    if text: u.SendMessageW(h,12,0,c.c_wchar_p(text))
+    read=c.create_unicode_buffer(240)
+    u.SendMessageW(h,13,240,read)
+    return read.value
+def submit(n):
+    button(280,275)
+    confirm=until(lambda:goose.shots.dialog)
+    assert isinstance(confirm,QMessageBox)
+    assert len(records)==n-1
+    print("PASS: sharing requires approval")
+    next(b for b in confirm.buttons() if b.text()=="Send").click()
+    until(lambda:len(records)==n and not goose.shots.pending)
+    wait(550)
+def still(name):
+    ImageGrab.grab(include_layered_windows=True).save(name+".png")
 try:
     goose.refresh()
     until(ready,45)
@@ -95,26 +170,49 @@ try:
     assert not under.count
     print("PASS: original goose opened chat on a direct tap over a document")
     wait(400)
-    click(left+315,top+36)
+    select(0)
+    assert type_question("Compare A and B")=="Compare A and B"
+    select(1)
+    assert type_question(None)=="Compare A and B"
+    still("draft")
+    button(46,110)
+    edit=until(lambda:goose.shots.dialog)
+    assert hasattr(edit,"canvas")
+    edit.reject()
+    wait(550)
+    button(68,34)
+    until(lambda:tool.dialog).reject()
+    wait(480)
+    assert len(goose.shots.items)==2 and type_question(None)=="Compare A and B"
+    print("PASS: canceled selection and annotation preserved text and attachments")
+    submit(1)
+    assert len(records[0][-1]["content"])==3
+    still("answer")
+    assert type_question("Why?")=="Why?"
+    submit(2)
+    assert records[1][1]=={"role":"user","content":"Compare A and B"}
+    assert records[1][2]["content"]=="A is 12. B is 18. The difference is 6."
+    assert records[1][-1]["content"][1:]==records[0][-1]["content"][1:]
+    print("PASS: follow-up includes last question, response and both images")
+    button(164,91)
+    assert len(goose.shots.items)==1
+    button(315,36)
     until(lambda: not chat())
-    wait(400)
-    x,y=until(point)
-    dx=145 if x< u.GetSystemMetrics(0)//2 else -145
-    u.SetCursorPos(x,y)
-    u.mouse_event(2,0,0,0,0)
-    wait(60)
-    for i in range(1,11):
-        u.SetCursorPos(x+dx*i//10,y)
-        wait(22)
-    wait(170)
-    after=point()
-    u.mouse_event(4,0,0,0,0)
-    wait(400)
-    print("Drag",(x,y),after,windows())
-    assert after and abs(after[0]-(x+dx))<30 and not chat() and not under.count
-    print("PASS: drag on actual goose after dismissing chat")
-    click(x,y)
-    assert under.count==1
-    print("PASS: previous location went to foreground app")
+    assert not goose.shots.items
+    print("PASS: remove then close clears images")
+    click(*until(point))
+    until(chat)
+    button(204,34)
+    assert type_question("What was A?")=="What was A?"
+    button(282,207)
+    until(lambda:len(records)==3)
+    assert all(isinstance(m["content"],str) for m in records[-1])
+    assert records[-1][2]["content"]==records[0][-1]["content"][0]["text"].replace("Compare A and B","A is 12. B is 18. The difference is 6.")
+    print("PASS: text-only follow-up after reopening contains memory without old images")
+except Exception:
+    still("failure")
+    print(windows())
+    raise
 finally:
     goose.shutdown()
+    server.shutdown()

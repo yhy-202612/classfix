@@ -25,6 +25,11 @@ namespace ClassroomGoose
         private readonly ChatButton send;
         private readonly ChatButton cancel;
         private readonly ChatButton type;
+        private readonly ChatButton circle;
+        private readonly ScreenshotStrip shots = new ScreenshotStrip();
+        private readonly Stopwatch flightClock = new Stopwatch();
+        private CaptureFlight flight;
+        internal int ShotCount { get { return shots.Count; } }
         private readonly Timer timer = new Timer { Interval = 15 };
         private readonly Stopwatch revealClock = new Stopwatch();
         private readonly Stopwatch sizeClock = new Stopwatch();
@@ -47,7 +52,7 @@ namespace ClassroomGoose
         private string historyNotice = "";
         internal event Action<string> Submitted;
         internal event Action CancellationRequested;
-        internal event Action CircleRequested;
+        internal event Action<int> CircleRequested, RemoveRequested;
         internal event Action BubbleHidden;
 
         internal ChatWindow()
@@ -66,8 +71,15 @@ namespace ClassroomGoose
             ForeColor = GooseStyle.Ink;
             ClientSize = new Size(BubbleWidth, CompactHeight);
 
-            var circle = new ChatButton("Circle Screen", new Rectangle(Inset, 14, 122, 44), Symbol.Frame, dark: true);
-            circle.Click += delegate { if (!closing && CircleRequested != null) CircleRequested(); };
+            circle = new ChatButton("Circle Screen", new Rectangle(Inset, 14, 122, 44), Symbol.Frame, dark: true);
+            circle.Click += delegate { if (!closing && CircleRequested != null) CircleRequested(-1); };
+            shots.Edit += i => { if (!closing && CircleRequested != null) CircleRequested(i); };
+            shots.Remove += i =>
+            {
+                if (closing || RemoveRequested == null) return;
+                shots.Enabled = send.Enabled = false;
+                RemoveRequested(i);
+            };
             type = new ChatButton("Type Question", new Rectangle(154, 14, 132, 44), Symbol.Message, primary: true);
             type.Click += delegate
             {
@@ -108,7 +120,7 @@ namespace ClassroomGoose
             };
             answerBox.Controls.Add(answer);
             answerBox.Paint += (sender, e) => PaintField(e.Graphics, answerBox, false);
-            Controls.AddRange(new Control[] { circle, type, close, questionTitle, editorBox, status, send, cancel, answerTitle, answerBox });
+            Controls.AddRange(new Control[] { circle, type, close, shots, questionTitle, editorBox, status, send, cancel, answerTitle, answerBox });
             UpdateContent(false);
             timer.Tick += delegate { Animate(); };
         }
@@ -134,7 +146,7 @@ namespace ClassroomGoose
             editor.Focus();
         }
 
-        internal void Present(Point source, bool nearGoose, Rectangle keyboard)
+        internal void Present(Point source, bool nearGoose, Rectangle keyboard, bool compose = false)
         {
             bool wasVisible = Visible;
             bool opening = !wasVisible || closing;
@@ -143,7 +155,7 @@ namespace ClassroomGoose
             closing = false;
             if (!wasVisible)
             {
-                typing = false;
+                typing = compose;
                 UpdateContent(false);
                 reveal = Native.AnimationsEnabled() ? 0.08 : 1;
                 Opacity = reveal;
@@ -157,7 +169,8 @@ namespace ClassroomGoose
             Native.RaiseWithoutFocus(Handle);
             Native.SetForegroundWindow(Handle);
             Activate();
-            if (!wasVisible) type.Focus();
+            if (compose) FocusEditor();
+            else if (!wasVisible) type.Focus();
         }
 
         internal void SetState(bool waiting, Reply reply)
@@ -177,8 +190,52 @@ namespace ClassroomGoose
             if (showingNotice) status.Text = historyNotice;
         }
 
+        internal void SetShots(string[] previews)
+        {
+            FinishFlight();
+            shots.Replace(previews);
+            send.Enabled = true;
+            UpdateContent(Visible && !closing);
+        }
+
+        internal void LandShot(double[] source, string error)
+        {
+            if (!String.IsNullOrEmpty(error)) status.Text = error;
+            if (source == null || source.Length != 4 || shots.Count == 0 || !Native.AnimationsEnabled()) return;
+            shots.InFlight = true;
+            shots.Invalidate();
+            flight = new CaptureFlight(shots.LastImage, Screen.FromPoint(anchor).Bounds, source);
+            flight.Show(this);
+            flightClock.Restart();
+            timer.Start();
+        }
+
+        private void FinishFlight()
+        {
+            if (flight == null) return;
+            flightClock.Reset();
+            flight.Dispose();
+            flight = null;
+            shots.InFlight = false;
+            shots.Invalidate();
+        }
+
         private void UpdateContent(bool animate)
         {
+            int extra = typing && shots.Count > 0 ? 68 : 0;
+            shots.Visible = extra != 0;
+            shots.Enabled = !waiting;
+            circle.Enabled = !waiting && shots.Count < ScreenshotStrip.Limit;
+            circle.Text = shots.Count == 0 ? "Circle Screen" : shots.Count == ScreenshotStrip.Limit ? "4 / 4" : "Add shot";
+            type.Text = shots.Count == 0 ? "Type Question" : "Question";
+            questionTitle.Text = extra == 0 ? "Question" : "Question  ·  Tap an image to mark it";
+            questionTitle.Top = 76 + extra;
+            editorBox.Top = 103 + extra;
+            status.Top = 190 + extra;
+            send.Top = cancel.Top = 188 + extra;
+            answerTitle.Top = 249 + extra;
+            answerBox.Top = 276 + extra;
+            editor.ReadOnly = waiting;
             questionTitle.Visible = typing;
             editorBox.Visible = typing;
             status.Visible = typing;
@@ -187,7 +244,7 @@ namespace ClassroomGoose
             var hasAnswer = typing && answer.TextLength != 0;
             answerTitle.Visible = hasAnswer;
             answerBox.Visible = hasAnswer;
-            int nextHeight = hasAnswer ? AnswerHeight : typing ? ComposeHeight : CompactHeight;
+            int nextHeight = (hasAnswer ? AnswerHeight : typing ? ComposeHeight : CompactHeight) + extra;
             if (!animate || !Native.AnimationsEnabled())
             {
                 sizeClock.Reset();
@@ -285,12 +342,19 @@ namespace ClassroomGoose
                 if (t >= 1) sizeClock.Reset();
             }
             Place(keyboardBounds);
-            if (!sizeClock.IsRunning && !revealClock.IsRunning) timer.Stop();
+            if (flight != null)
+            {
+                double t = Math.Min(1, flightClock.Elapsed.TotalMilliseconds / 285.0);
+                if (t >= 1) FinishFlight();
+                else flight.Step(shots.Destination, t * t * (3 - 2 * t));
+            }
+            if (!sizeClock.IsRunning && !revealClock.IsRunning && flight == null) timer.Stop();
         }
 
         private void FinishClosing()
         {
             timer.Stop();
+            FinishFlight();
             revealClock.Reset();
             sizeClock.Reset();
             Hide();
@@ -337,7 +401,7 @@ namespace ClassroomGoose
 
         private void Submit()
         {
-            if (closing || !send.Visible) return;
+            if (closing || !send.Visible || !send.Enabled || waiting) return;
             string text = editor.Text.Trim();
             if (text.Length == 0)
             {
@@ -368,6 +432,7 @@ namespace ClassroomGoose
         {
             if (disposing)
             {
+                FinishFlight();
                 timer.Dispose();
                 if (outline != null) outline.Dispose();
             }
