@@ -18,3 +18,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
           .\GooseInputTest.exe --isolated-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Goose input checks failed' }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify original Goose and EveTech Mod
+        working-directory: client
+        shell: pwsh
+        run: |
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'eve-goose-qa'
+          $env:PYTHONUTF8='1'
+          python -m pip install -q PySide6-Essentials==6.8.3 psutil pillow PyNaCl
+          python -u check_native.py
