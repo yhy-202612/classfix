@@ -32,6 +32,12 @@ class Under(QWidget):
         print("Underneath received press",event.position())
 app=QApplication([])
 u=c.windll.user32
+old_motion=w.BOOL()
+assert u.SystemParametersInfoW(0x1042,0,c.byref(old_motion),0)
+print("Previous client animation setting",old_motion.value)
+assert u.SystemParametersInfoW(0x1043,0,c.c_void_p(1),0)
+check=w.BOOL()
+assert u.SystemParametersInfoW(0x1042,0,c.byref(check),0) and check.value
 under=Under()
 under.setWindowTitle("Foreground document")
 under.setStyleSheet("background:#191919")
@@ -130,6 +136,8 @@ def select(n):
             if not name and w1<500 and h1<350:
                 samples.append([int((time.monotonic()-t)*1000),x,y,w1,h1])
     print("FRAME",n,samples[::2])
+    sizes={w for t,x,y,w,h in samples}
+    assert len(sizes)>5,sizes
     until(chat)
     assert len(goose.shots.items)==n+1
     print("PASS: image in chat",n+1,chat())
@@ -229,5 +237,6 @@ except Exception:
     print(windows())
     raise
 finally:
+    u.SystemParametersInfoW(0x1043,0,c.c_void_p(old_motion.value),0)
     goose.shutdown()
     server.shutdown()
