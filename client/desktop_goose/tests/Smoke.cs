@@ -142,6 +142,13 @@ namespace ClassroomGoose
                 cancel.Cancel();
                 Check(pending.IsCanceled && Equals(sent["kind"], "cancel_chat"), "request cancellation");
             }
+            var imageTurn = relay.Ask("draft", turns, System.Threading.CancellationToken.None, 2);
+            Check(Equals(sent["kind"], "ask_shots") && Equals(sent["count"], 2) &&
+                  !sent.ContainsKey("images"), "image request refers to host-side attachments");
+            response.ApiSession = "draft";
+            response.ReplyId = (string)sent["id"];
+            relay.Receive(response);
+            Check(imageTurn.IsCompleted && imageTurn.Result.CanDeliver, "image answer delivered");
             Console.WriteLine("Provider chat relay passed");
         }
 

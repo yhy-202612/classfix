@@ -64,6 +64,7 @@ for name,expected in {
     dest.write_bytes(data)
 
 print("Verified original desktop goose")
+subprocess.run(["test-input/Smoke.exe"],check=True,timeout=30)
 goose=DesktopGoose({'desktop_goose_folder':str(stock),'desktop_goose_enabled':'1','desktop_goose_debug_always_show':'1','touch_keyboard_enabled':'0'},config,executable=Path('test-input/EveTechGoose.exe').resolve())
 goose.status.connect(print)
 tool=goose.shots.tool=ScreenshotTool(config,lambda:None,print)
@@ -127,17 +128,33 @@ def select(n):
     u.mouse_event(4,0,0,0,0)
     wait(120)
     assert picker.confirm.isEnabled(),picker.region
+    frames=[]
+    if n:
+        u.SetCursorPos(11,55)
+        frames.append(ImageGrab.grab(bbox=(40,294,925,715),include_layered_windows=True))
     picker.confirm.click()
     t=time.monotonic()
     samples=[]
     while time.monotonic()-t < .48:
-        wait(9)
+        wait(5)
+        if n:
+            frames.append(ImageGrab.grab(bbox=(40,294,925,715),include_layered_windows=True))
         for _,name,x,y,w1,h1 in windows():
             if not name and w1<500 and h1<350:
                 samples.append([int((time.monotonic()-t)*1000),x,y,w1,h1])
     print("FRAME",n,samples[::2])
     sizes={w for t,x,y,w,h in samples}
     assert len(sizes)>5,sizes
+    if n:
+        import base64
+        times=[v[0] for v in samples]
+        duration=[900]+[max(10,round(480/(len(frames)-1)))]*(len(frames)-2)+[1500]
+        frames[0].save("capture.gif",save_all=True,append_images=frames[1:],duration=duration,loop=0)
+        data=base64.b64encode(Path("capture.gif").read_bytes()).decode()
+        print("Captured",len(frames),"frames")
+        if len(data)<850000:
+            for a in range(0,len(data),4000):
+                print("CLIP "+data[a:a+4000])
     until(chat)
     assert len(goose.shots.items)==n+1
     print("PASS: image in chat",n+1,chat())
