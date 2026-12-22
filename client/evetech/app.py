@@ -728,7 +728,7 @@ def main():
         preferences.config, open_screenshot_ai_settings,
         lambda message: QMessageBox.warning(window, "截图问 AI", message),
     )
-    desktop_goose.circle_requested.connect(lambda: screenshot.start(english=True))
+    desktop_goose.shots.tool = screenshot
     window.capture_button = button("截图问 AI", screenshot.start)
     window.bar_extra.insertWidget(0, window.capture_button)
     window.sync_workspace()

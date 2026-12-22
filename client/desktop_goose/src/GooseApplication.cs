@@ -44,7 +44,9 @@ namespace ClassroomGoose
         private bool fullScreen;
         private bool pendingDelivery;
         private bool closed;
-        private bool captureAfterClose;
+        private int? captureAfterClose;
+        private bool capturing;
+        private string shotSession;
         private string apiKey;
         private bool useOllama;
         private string ollamaUrl;
@@ -54,7 +56,6 @@ namespace ClassroomGoose
         private IntPtr returnFocus;
         private IntPtr previewHost;
         private Rectangle previewWork;
-        internal event Action CircleRequested;
         internal event Action<string> VisibilityChanged;
         internal string VisibilityStatus { get; private set; }
         internal event Action<string> WanderChanged;
@@ -85,22 +86,36 @@ namespace ClassroomGoose
             chat = new ChatWindow();
             chat.Submitted += Submit;
             chat.CancellationRequested += CancelQuestion;
-            chat.CircleRequested += () =>
+            chat.CircleRequested += index =>
             {
-                captureAfterClose = true;
+                if (request != null || capturing || String.IsNullOrEmpty(shotSession)) return;
+                captureAfterClose = index;
                 chat.Dismiss(true);
             };
+            chat.RemoveRequested += index => Provider.ShotEvent("remove_shot", shotSession, index);
             chat.BubbleHidden += () =>
             {
+                if (captureAfterClose.HasValue && enabled)
+                {
+                    int index = captureAfterClose.Value;
+                    captureAfterClose = null;
+                    capturing = true;
+                    // Leave stock physics paused. Neither the goose nor its bubble
+                    // should end up inside the selected screen pixels.
+                    if (goose != null) goose.SetCapturing(true);
+                    Provider.ShotEvent("circle_screen", shotSession, index);
+                    return;
+                }
+                if (chat.ShotCount != 0)
+                {
+                    CancelQuestion();
+                    Provider.ShotEvent("clear_shots", shotSession);
+                    chat.SetShots(null);
+                }
                 if (goose != null) goose.AllowClicks(true);
                 if (returnFocus != IntPtr.Zero && OwnForeground())
                     Native.SetForegroundWindow(returnFocus);
                 returnFocus = IntPtr.Zero;
-                if (captureAfterClose)
-                {
-                    captureAfterClose = false;
-                    if (enabled && CircleRequested != null) CircleRequested();
-                }
             };
 
             hotkey = new HotkeyWindow(OpenFromHost);
@@ -136,6 +151,18 @@ namespace ClassroomGoose
             if (!enabled || apiKey != updatedKey || useOllama != value.UseOllama || apiSession != value.ApiSession ||
                 ollamaUrl != value.OllamaUrl || ollamaModel != value.OllamaModel)
                 CancelQuestion();
+            if (shotSession != value.ShotSession)
+            {
+                if (chat.ShotCount != 0) CancelQuestion();
+                shotSession = value.ShotSession;
+                captureAfterClose = null;
+                chat.SetShots(null);
+                if (capturing)
+                {
+                    capturing = false;
+                    if (goose != null) { goose.SetCapturing(false); goose.AllowClicks(true); }
+                }
+            }
             apiSession = value.ApiSession;
             if (conversation == null || historyScope != value.HistoryScope)
             {
@@ -167,9 +194,21 @@ namespace ClassroomGoose
             ApplyPolicy();
         }
 
+        internal void ReceiveShots(HostMessage message)
+        {
+            if (closed || !enabled || message.ShotSession != shotSession || message.Resume != capturing) return;
+            chat.SetShots(message.Thumbnails);
+            if (!capturing) return;
+            capturing = false;
+            if (goose != null) goose.SetCapturing(false);
+            bool near = CanAppear && goose.Visible && phase != Motion.Delivering;
+            ShowChat(near ? goose.Beak : Cursor.Position, near, true);
+            chat.LandShot(message.Source, message.Answer);
+        }
+
         internal void OpenFromHost()
         {
-            if (!enabled) return;
+            if (!enabled || capturing) return;
             RegisterNestActivity();
             bool nearGoose = CanAppear && goose.Visible && phase != Motion.Delivering;
             ShowChat(nearGoose ? goose.Beak : Cursor.Position, nearGoose);
@@ -206,12 +245,12 @@ namespace ClassroomGoose
             if (VisibilityChanged != null) VisibilityChanged(message);
         }
 
-        private void ShowChat(Point anchor, bool nearGoose)
+        private void ShowChat(Point anchor, bool nearGoose, bool compose = false)
         {
-            if (!OwnForeground()) returnFocus = Native.GetForegroundWindow();
+            if (!compose && !OwnForeground()) returnFocus = Native.GetForegroundWindow();
             if (goose != null) goose.AllowClicks(false);
             chat.SetState(request != null, latest);
-            chat.Present(anchor, nearGoose, keyboard.Bounds);
+            chat.Present(anchor, nearGoose, keyboard.Bounds, compose);
         }
 
         private bool OwnForeground()
@@ -223,6 +262,7 @@ namespace ClassroomGoose
 
         private void ApplyPolicy()
         {
+            if (capturing) return;
             IntPtr slide = Native.SlideshowWindow();
             if (slide != IntPtr.Zero) hasNativeSlideshow = true;
             else if (!slideshow) hasNativeSlideshow = false;
@@ -462,24 +502,30 @@ namespace ClassroomGoose
                 return;
             }
 
-            bool mayDeliver = enabled && InSchedule;
+            int count = chat.ShotCount;
+            bool mayDeliver = count == 0 && enabled && InSchedule;
             pendingDelivery = false;
 
             var current = new CancellationTokenSource();
             request = current;
             latest = null;
-            chat.ClearQuestion();
+            if (count == 0) chat.ClearQuestion();
             chat.SetState(true, null);
             try
             {
                 bool custom = !String.IsNullOrEmpty(apiSession);
-                var messages = conversation.Messages(question, canSearch: !useOllama && !custom);
-                var response = await (useOllama ? AskOllama(messages, current.Token)
+                var messages = conversation.Messages(question, canSearch: count == 0 && !useOllama && !custom);
+                var response = await (count > 0 ? Provider.Ask(shotSession, messages, current.Token, count)
+                                    : useOllama ? AskOllama(messages, current.Token)
                                     : custom ? Provider.Ask(apiSession, messages, current.Token)
                                     : AskDeepSeek(messages, current.Token));
                 if (closed || request != current || current.IsCancellationRequested) return;
                 latest = response;
-                if (response.CanDeliver) conversation.Remember(question, response.Text);
+                if (response.CanDeliver)
+                {
+                    if (count > 0) chat.ClearQuestion();
+                    conversation.Remember(question, response.Text);
+                }
                 pendingDelivery = response.CanDeliver && mayDeliver && InSchedule && goose != null &&
                                   Work.Width >= 460 && Work.Height >= 350;
                 if (pendingDelivery && CanAppear) chat.Dismiss(true);

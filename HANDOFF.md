@@ -4,6 +4,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
+- 1.9.38 在 `feat/goose-screenshots-1938` 上接续 1.9.37 交接提交 68fcdf8。重建主程序、桌鹅助手、Mod 和统一下载器，复用核验过的 1.9.37 配套文件。上游 main 的独立改动仍待合并。
 - 已发布 [GitHub 正式版 v1.9.37](https://github.com/yhy-202612/classfix/releases/tag/v1.9.37)（d7124d7），发布时已核实为 Latest。源码分支为 `fix/goose-input-1937`，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
 - 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。已发布 [GitHub 正式版 v1.9.36](https://github.com/yhy-202612/classfix/releases/tag/v1.9.36)（d12c3ec），发布时已核实为 Latest，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
 - 上游 `main` 核对到 d98fac4，其基线为 v1.9.33，包含尚未发布的 AI 设置和 DPAPI 变更。当前客户端延续 1.9.35 和 1.9.36 的发布线。后续合并需同时保留两边功能并重建玻璃页面。
@@ -35,6 +36,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
 ## 已实现行为和容易回归的地方
+
+### 1.9.38 桌鹅连续截图
+
+- `evetech/ui/screenshot.py` 的选区器增加回调，主窗口单图问答仍单独走 `ScreenshotQuestion`。桌鹅通过 `ui/goose_screenshots.py` 管理最多四张内存附件，长边上限 1600 像素。小预览经用户专属管道回到 Mod，原图和 API 请求留在 Python。切换 AI 配置或断线时废弃旧会话及其迟到的回调。
+- `GooseApplication.cs` 在选区期间暂停走动、隐藏鹅和气泡，结束后在原聊天栏恢复草稿。`ScreenshotStrip.cs` 绘制带序号的缩略图，点图可放大标注，× 移除。`ChatWindow.cs` 复用现有动画计时器，按经过时间把小预览滑入对应位置（285 ms），尊重系统关闭动画设置。使用 UpdateLayeredWindow 同时提交位置、尺寸和画面，分开调整窗口和重绘会在缩小时裁掉右下角。不要在动画帧中处理原图。
+- 带图提问使用 `GooseConversation.Messages` 的同一组文字历史（最近六轮及最多两轮相关内容），通过 `ProviderChat` 请求 Python 确认与发送。仅成功的文字问答写入历史。关闭气泡移除全部截图，文字回答中提及的图片内容可能留在本机历史内。再次发图需重新确认，取消发送保留草稿。纯文字沿用原有便签。不要将图片写进 JSONL、命令行或日志。
+- [Windows 原版联测](https://github.com/yhy-202612/classfix/actions/runs/51030788114) 验证两次从选区缩入不同位置、标注与补截取消、确认前无请求、第二轮包含上一轮问答及两图、单张移除、关闭后纯文字续问不重发图片。测试机默认关闭系统动画，另在隔离桌面开启后采样位置，测试后恢复。网络端使用回环模拟服务。实体触屏、混合 DPI、真实云端模型和本机 Ollama 的视觉效果仍待验。测试入口为 `tests/test_goose_screenshots.py`、`tests/test_screenshot.py`、`tests/test_api_providers.py` 和 `desktop_goose/tests/Smoke.cs`。
+- [Windows 构建](https://github.com/yhy-202612/classfix/actions/runs/51030590593) 以 Qt 离屏模式跑通 173 项单元测试，重建的 EXE 在上一版运行库上通过启动测试。使用 PyInstaller 时版本文件路径用绝对路径，避免相对 spec 再附加一层 build。
 
 ### 1.9.37 桌鹅点按和拖动
 
