@@ -1,88 +1,20 @@
-name: EveTech experience screenshots
+name: EveTech desktop input checks
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
-  screenshot:
+  input:
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        working-directory: client
-        run: |
-          python -m pip install -r requirements.txt
-          python tools/bundle_components.py . --transfer-only
-      - name: Launch app and capture screenshots
-        working-directory: client
+      - name: Verify press routing on an isolated Windows desktop
+        working-directory: client/desktop_goose
         shell: pwsh
         run: |
-          $env:EVETECH_DATA_DIR = "$env:RUNNER_TEMP\evetech-data"
-          $proc = Start-Process python -ArgumentList "main.py" -PassThru
-          Start-Sleep -Seconds 20
-          Add-Type -AssemblyName System.Windows.Forms
-          Add-Type -AssemblyName System.Drawing
-          Add-Type @"
-          using System;
-          using System.Runtime.InteropServices;
-          public class Mouse {
-            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
-          }
-          "@
-          function Shot($name) {
-            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-            $gfx = [System.Drawing.Graphics]::FromImage($bmp)
-            $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-            $bmp.Save("$env:GITHUB_WORKSPACE\$name.png")
-            $bmp.Dispose(); $gfx.Dispose()
-          }
-          function Click($x, $y, $name) {
-            [Mouse]::SetCursorPos($x, $y) | Out-Null
-            Start-Sleep -Milliseconds 400
-            [Mouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
-            [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-            Start-Sleep -Seconds 3
-            Shot $name
-          }
-          Shot "01-settings"
-          Click 495 214 "02-monitor"
-          Click 455 62 "03-modules"
-          Click 557 62 "04-device"
-          Click 655 62 "05-history"
-          Click 65 183 "06-rescue"
-          Click 75 237 "07-ppt-video"
-          Click 65 291 "08-sound"
-          Click 65 345 "09-preflight"
-          Click 65 399 "10-ppt-track"
-          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-      - uses: actions/upload-artifact@v4
-        with:
-          name: evetech-screenshots
-          path: "*.png"
-
-  diagnose-test:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        working-directory: client
-        run: |
-          python -m pip install -r requirements.txt pytest
-          python tools/bundle_components.py . --transfer-only
-      - name: Run diagnosis-related tests
-        working-directory: client
-        shell: pwsh
-        run: |
-          python -m pytest tests/test_find.py tests/test_layered.py tests/test_opencheck.py tests/test_monitor.py -v 2>&1 | Tee-Object "$env:GITHUB_WORKSPACE\test-log.txt"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: evetech-test-log
-          path: test-log.txt
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /langversion:5 /platform:x86 /target:exe /out:GooseInputTest.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll src/Native.cs src/GooseInput.cs tests/GooseInputTest.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
+          .\GooseInputTest.exe --isolated-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Goose input checks failed' }
