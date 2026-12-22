@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 import urllib.error
 import urllib.request
@@ -52,13 +53,10 @@ def main():
     root.mkdir()
     release = api('/releases/' + str(release_id))
     assert release['draft'] and release['tag_name'] == tag, release['tag_name']
-    names = {asset['name']: asset['id'] for asset in release['assets'] if asset['state'] == 'uploaded'}
-    patch = next((name for name in names if name != 'zip-recipe.json' and name.endswith('.zip')
-                  and '-to-' in name), None)
-    if patch is None or 'zip-recipe.json' not in names:
-        raise SystemExit('Release is missing the patch or the recipe')
-    download(names[patch], root / 'patch.zip')
-    download(names['zip-recipe.json'], root / 'zip-recipe.json')
+    assert (tag, release_id) == ('v1.9.38', 492611762)
+    staged = Path('release-input')
+    shutil.copyfile(staged / '1.9.37-to-1.9.38.zip', root / 'patch.zip')
+    shutil.copyfile(staged / 'zip-recipe.json', root / 'zip-recipe.json')
     download(int(os.environ['BASE_ASSET']), root / 'base.zip')
     assert hashlib.sha256((root / 'base.zip').read_bytes()).hexdigest() == os.environ['BASE_SHA256']
     recipe = json.loads((root / 'zip-recipe.json').read_text(encoding='utf-8'))
@@ -80,6 +78,22 @@ def main():
     assert full.stat().st_size == recipe['size'], full.stat().st_size
     assert hashlib.sha256(full.read_bytes()).hexdigest() == recipe['sha256']
     print('Exact full ZIP verified', recipe['sha256'])
+
+    source = root / 'EqualizerAPO-src-1.4.2.zip'
+    download(889526432, source)
+    checks = {name: digest for digest, name in
+              (line.split() for line in (staged / 'sha256.txt').read_text().splitlines())}
+    files = [source, staged / '1.9.37-to-1.9.38.zip', staged / '1.9.36-to-1.9.38.zip', staged / '1.9.33-to-1.9.38.zip', staged / '1.9.35-to-1.9.38.zip',
+             staged / 'EveTechSetup.exe', staged / 'update.json', staged / 'sha256.txt',
+             staged / 'zip-recipe.json']
+    checks.update({'sha256.txt': 'f978b3c61605119d9739f754d3252042cc0c27bb711b56a5bef7fc0a47e57897', 'update.json': '87792187956fd97f046a94ecb95cc6fbf866ef53d2e282c19eed82d48c10c002', 'zip-recipe.json': 'e61666086a969b9c967a3e6a598f5e63e161d607428e745c4d1304477ecd25d7'})
+    for path in [*files, full]:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == checks[path.name], path.name
+    uploaded = {a['name']: a.get('digest') for a in release['assets']}
+    for path in files:
+        if uploaded.get(path.name) == 'sha256:' + checks[path.name]:
+            continue
+        subprocess.run(['gh', 'release', 'upload', tag, str(path), '--repo', REPO], check=True)
 
 
 if __name__ == '__main__':

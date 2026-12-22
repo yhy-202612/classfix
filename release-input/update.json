@@ -1,0 +1,62 @@
+{
+  "version": "1.9.38",
+  "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.38/EveTech-1.9.38-Windows-x64.zip",
+  "sha256": "b7898c2925242373446111d7a5cb326d3844df7fe07b56e3dbe9fb5bef0552d6",
+  "size": 120547738,
+  "published": "2026-12-22T10:14:58",
+  "notes": [
+    "点击桌鹅的 Circle Screen，框选后点 Use selection，截图会缩进鹅旁的聊天栏，直接输入问题即可。点 Add shot 可继续截取，每次最多 4 张，按选择顺序编号。点图可放大圈画，点角上的 × 可单独移除。取消补截会保留草稿。",
+    "带图回答在气泡内显示，追问时继续带上可见的图片。每次发图前都会要求确认。关闭气泡会清空截图，文字问答仍沿用桌鹅的本地聊天记录。",
+    "请选用支持图片输入的模型。原有纯文字拖便签和主窗口的「截图问 AI」保留。关闭 Windows 动画效果时，截图直接显示为缩略图。"
+  ],
+  "patches": [
+    {
+      "from": "1.9.37",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.38/1.9.37-to-1.9.38.zip",
+      "sha256": "490738d50e5b466757fa16f57c27bc570aa2e97da7665c1e8bf10e1ba553c86b",
+      "size": 3861034,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.36",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.38/1.9.36-to-1.9.38.zip",
+      "sha256": "3a3cc1e2bf446a215462fca0d44e23211cdfa062abb11241427bc9b3058f0e2e",
+      "size": 3861034,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.35",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.38/1.9.35-to-1.9.38.zip",
+      "sha256": "b9402aeb7dc76ad0a6de602f3ca620edb96844c4af04902dded6d6ed02ae7fe0",
+      "size": 3942309,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.33",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.38/1.9.33-to-1.9.38.zip",
+      "sha256": "0c1859da4a26a343741dca2dd812b037fb6d849d7df7ec93fe68f00d8123c7d6",
+      "size": 18071530,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    }
+  ]
+}
