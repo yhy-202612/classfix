@@ -53,7 +53,10 @@ namespace ClassroomGoose
 
         internal void Place(Point body, Point neck, Point head, Point beak)
         {
-            if (!interactive) return;
+            // Mouse capture keeps delivering the gesture. Repositioning this
+            // transparent window on every captured move queues more mouse
+            // messages and window updates ahead of the next canvas paint.
+            if (!interactive || (Dragging && surface.Capture)) return;
             surface.Follow(body, neck, head, beak);
             if (!surface.Visible) surface.Show(form);
         }
