@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..native_transfer import NativeTransferSession, local_ipv4_addresses
-from ..transfer import SITE, TransferSession, official_origin
+from ..transfer import SITE, TransferSession, official_origin, prepare_sdk, sdk_enabled
+from .jobs import run_job
 from .qr import qr_image
 from .widgets import button, horizontal, label, panel
 
@@ -94,6 +95,8 @@ class FileTransferPage(QWidget):
         self.mode_stack.setCurrentWidget(self._panel_for_mode())
         self._sync_mode_buttons()
 
+        self.open_timer = QTimer(self, interval=0, singleShot=True)
+        self.open_timer.timeout.connect(self._open_if_current)
         self.login_check = QTimer(self, interval=1500)
         self.login_check.timeout.connect(self._check_login)
         self.deadline = QTimer(self, interval=20000, singleShot=True)
@@ -107,6 +110,14 @@ class FileTransferPage(QWidget):
         app = QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.end_session)
+        if self.mode == MODE_WECHAT:
+            QTimer.singleShot(1800, self._warm_wechat)
+
+    def _warm_wechat(self):
+        # Only prepare local bindings for a saved preference. No page, profile
+        # or network session is created. A failed warm-up can retry on open.
+        if self.mode == MODE_WECHAT and self.session is None and sdk_enabled():
+            run_job(prepare_sdk, lambda _: None, lambda _: None)
 
     def _panel_for_mode(self):
         return self.native_panel if self.mode == MODE_NATIVE else self.wechat_panel
@@ -295,11 +306,13 @@ class FileTransferPage(QWidget):
             self.start_session()
 
     def showEvent(self, event):
+        if self.mode == MODE_WECHAT and self.session is None:
+            self._notice("loading")
         super().showEvent(event)
-        QTimer.singleShot(0, self._open_if_current)
+        self.open_timer.start()
 
     def refresh_on_open(self):
-        QTimer.singleShot(0, self._open_if_current)
+        self.open_timer.start()
 
     def _open_if_current(self):
         if not self._is_currently_open():
@@ -316,6 +329,7 @@ class FileTransferPage(QWidget):
 
     def end_session(self, state="closed"):
         """Stop both backends; safe to call repeatedly from navigation/hide/quit."""
+        self.open_timer.stop()
         self._end_wechat(state)
         self.stop_native()
 
@@ -607,10 +621,14 @@ class FileTransferPage(QWidget):
     def start_session(self):
         if self.mode != MODE_WECHAT or not self.isVisible() or getattr(self.window(), "current_key", None) != "transfer":
             return
-        self._end_wechat()
+        self.open_timer.stop()
+        self._end_wechat("loading")
         try:
+            # A hidden stacked widget still has its default size. Size the HWND
+            # before the controller paints its first frame, including on HiDPI.
+            self.host.setGeometry(self.stack.contentsRect())
             self.session = TransferSession(int(self.host.winId()), self.status_changed.emit)
-            self._notice("loading")
+            self.finish.setEnabled(True)
             self.deadline.start()
             self.adjust_browser()
             self.session.start()

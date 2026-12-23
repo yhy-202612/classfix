@@ -4,6 +4,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
+- 1.9.39 在 `fix/transfer-startup-1939`，从 1.9.38 交接提交 0a879b3 接续。已构建并核对离线包。交接时 GitHub 认证返回 401，尚未推送、打标签或发布。待恢复发布账号权限后按下方发布流程操作，核实线上清单和下载器。完整包 SHA-256 为 `594eedefe258672c31bb581b234fe19a5f49abeef8a37bcb304679413370fcc0`。
 - 已发布 [GitHub 正式版 v1.9.38](https://github.com/yhy-202612/classfix/releases/tag/v1.9.38)（93f6509），发布后已确认 Latest。源码在 `feat/goose-screenshots-1938` 上接续 1.9.37 交接提交 68fcdf8。重建主程序、桌鹅助手、Mod 和统一下载器，复用核验过的 1.9.37 配套文件。完整 ZIP 的 SHA-256 为 `b7898c2925242373446111d7a5cb326d3844df7fe07b56e3dbe9fb5bef0552d6`。上游 main 的独立改动仍待合并。
 - 已发布 [GitHub 正式版 v1.9.37](https://github.com/yhy-202612/classfix/releases/tag/v1.9.37)（d7124d7），发布时已核实为 Latest。源码分支为 `fix/goose-input-1937`，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
 - 1.9.36 的发布分支为 `fix/lively-host-1936`，基于 `v1.9.35-delta`（c562c0a）。已发布 [GitHub 正式版 v1.9.36](https://github.com/yhy-202612/classfix/releases/tag/v1.9.36)（d12c3ec），发布时已核实为 Latest，包含完整包、下载器、APO 对应源码和 1.9.33、1.9.35 直升补丁。发布状态以 GitHub Latest Release 和 `update.json` 为准。
@@ -36,6 +37,14 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 仓库根目录的 `server/` 是早期 Node 服务，`server-v2/` 为 TypeScript 服务、管理后台和共享类型。`site/`、`site-eeo/` 是独立部署的下载页。发布客户端不会自动部署网站或服务端。
 
 ## 已实现行为和容易回归的地方
+
+### 1.9.39 文件传输和桌鹅
+
+- 微信模式入口合并首次显示和刷新请求，先显示连接进度，按实际可用尺寸初始化网页宿主。液态玻璃切换到原生页时跳过中间页投影并立即重绘。已选微信模式时后台提前加载本地 WebView2 类型库和 DLL。工作线程串行初始化，Qt 主线程创建控制器。结束会话后忽略迟到回调。不要预建联网会话或跨线程共享 COM 对象。
+- `StockGoose` 拖动时按每次指针移动和绘制帧同步更新双脚，替代独立的 30 ms 定时器。`DragFeet` 按原版朝向和脚距定位，惯性最多 6 像素，交替摆幅最多 3 像素。松手或丢失捕获时沿用站姿复位。用 v0.31 SDK 引用编译 `DragFeetTest.cs`、`DragFeet.cs` 和 `WanderStop.cs`，覆盖单次大跳、急转、停住和松手。
+- `GooseApplication` 在可见且允许投递时，纯文字提交立即切换到 `Fetching`，恢复原版移动并保留聊天栏取消按钮。离开最近一侧且得到有效回答才开始 `CollectNotepad`。取消或失败时空手返回。带图请求仍走原有气泡，保留暂停、课表和全屏入窝规则。
+- 验证通过 Linux 针对性测试 206 项（另跳过 2 项 Windows 测试，均已在 Wine 补测）、`quick_check.py`、Wine 下 25 项文件传输和 30 项桌鹅等相关测试。打包 EXE 在 Wine 独立显示环境下完成窗口、设置和传输 SDK 启动检查并退出。C# 助手、Mod 和 Smoke 编译通过，运行了 29 组拖脚测试、84 组停步测试及使用模拟宿主和模型的 14 个取便签场景。未运行完整 Smoke 和原版 Windows 联测。真机优先检查快速往返拖动、慢速回复与取消、全屏切换、微信首次打开及扫码。
+- 沿用已校验的 1.9.38 配套资源，重建主程序、助手、Mod 及下载器。分别从 1.9.33、1.9.35、1.9.36、1.9.37、1.9.38 还原补丁，420 个文件均与完整包一致。另用 1.9.38 原更新代码验证本地清单选包、离线识别和暂存，通过逐文件校验。
 
 ### 1.9.38 桌鹅连续截图
 
@@ -138,7 +147,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - **音频平衡器一键校准。** 新增 `evetech/calibrate.py`（纯 Python 分析 + QtMultimedia 录音）及 `ui/tuner.py` 的按钮、确认框、进度、取消流程。`analyze_calibration(samples, sr, freqs, ref_freq=1000, max_boost=9.0, max_cut=9.0)` 用 Goertzel 测 12 个 1 s 窗口，以 1 kHz 为 0 dB 参照；增益限制 ±9 dB（31/63 Hz 为 ±6 dB），四舍五入到 0.5 dB；全静音/缺少参照抛出中文 `ValueError`。录音按 12×(1.2 s 正弦 + 0.3 s 静音) 播放；默认请求 48 kHz 单声道 16 位，设备不支持时（本机默认麦克风只报告 48 kHz 立体声 Float）改用受支持的 48 kHz 格式并在内存中转换为单声道 16 位再分析。校准只写入当前 `Profile.bands`，不自动应用；取消/失败不改参数；成功提示走窗口状态栏与 `note`（不是弹窗）。**未用真实扬声器/麦克风做端到端录音，未验证 Windows 麦克风权限提示、蓝牙/独占设备的 48 kHz 支持与声学效果**。
 - **本轮验证（2026-12-18）。** 在 Python 3.12.2 / PySide6 6.8.3 / PyInstaller 6.22.3、`QT_QPA_PLATFORM=offscreen` 下运行 `tests.test_calibrate tests.test_equalizer tests.test_glass_workspace tests.test_settings_layout`：`Ran 37 tests in 280.628s / OK`；`tools/quick_check.py` 通过（4.78 s）。`client/setup/*.cs` 用 stub `Release.cs` 编译通过。**1.9.32 构建**（Python 3.12.2）：`build-exe.ps1` exit 0，`EveTech.exe --quick-smoke-test` exit 0（`{"version":"1.9.32","window":true,"sections":["appearance","monitor","ai","updates"],"transfer_sdk":true}`），`tools/release.py` 生成完整包 108,109,045 字节，`make_delta.py` 生成 1.9.31→1.9.32 增量包 14,816,942 字节（`verify_delta.py` 还原一致；因 1.9.31 为 Python 3.11 而本版为 3.12，1.9.31 客户端会回退完整包），`tools/build_setup.py` exit 0。已在 GitHub 发布 [v1.9.32](https://github.com/yhy-202612/classfix/releases/tag/v1.9.32)。
 - **触控键盘语音入口（③）。** 新增 `client/desktop_goose/src/SpeechBar.cs`：在 `TouchKeyboard.ControlPane` 同一 STA 线程创建无激活置顶条（`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW`，拦截 `WM_MOUSEACTIVATE`），`TouchKeyboard` 每次 tick 用 `pane.Bounds` 把它放到键盘上沿上方；键盘隐藏时隐藏并停止识别。点击优先用 `System.Speech.Recognition.SpeechRecognitionEngine` + `DictationGrammar`（优先 zh-CN）；结果用 `SendInput` 的 `KEYEVENTF_UNICODE` 送入原焦点，并恢复原焦点窗口；无可用识别器/麦克风或启动失败时回退模拟 Win+H。再次点击/隐藏/30 秒超时会停止。`build.ps1` 三处 csc 命令都加 `/r:System.Speech.dll`（从 GAC 探测）。本机 `InstalledRecognizers()` 有 1 个 zh-CN `MS-2052-80-DESK`，引擎+语法构造通过；**真实说话识别、SendInput 注入和 Win+H 回退未实际触发**。
-- **桌鹅拖动/停步/草窝（④）。** `StockGoose.cs`：拖动时不再调用 `Relocate()` 重建 `feets`，改为保留同一实例、按 30 ms 计时器把两脚朝拖动反方向交替扑腾（幅度随速度），速度≈0 时收成站姿；拖动期间主动 `Invalidate()`。原代码没有右键路径；现新增右键=站姿停住/再右键=继续（走同一个 `SettleToStand()`），并在呼出对话（`AllowClicks(false)`）前先把两脚落到站立位、`updateRig` 并刷新画面后冻结，避免步态定格。`NestArt.cs` 不再用 GDI+ 绘制，改为从嵌入资源 `nest-back.png` / `nest-front.png` 读取 Bitmap（保留 `Size=165×114`、`Seat=(83,80)` 和 `Dispose`）；素材位于 `client/desktop_goose/assets/`，由 `build.ps1` 三处 csc 加 `/resource:` 嵌入。资源名已在 exe/mod/Smoke 中核对为 `nest-back.png,nest-front.png`。
+- **桌鹅拖动/停步/草窝（④）。** `StockGoose.cs`：拖动时保留同一 `feets` 实例，脚部动画已在 1.9.39 改用 `DragFeet` 同步跟随身体。原代码没有右键路径；现新增右键=站姿停住/再右键=继续（走同一个 `SettleToStand()`），并在呼出对话（`AllowClicks(false)`）前先把两脚落到站立位、`updateRig` 并刷新画面后冻结，避免步态定格。`NestArt.cs` 不再用 GDI+ 绘制，改为从嵌入资源 `nest-back.png` / `nest-front.png` 读取 Bitmap（保留 `Size=165×114`、`Seat=(83,80)` 和 `Dispose`）；素材位于 `client/desktop_goose/assets/`，由 `build.ps1` 三处 csc 加 `/resource:` 嵌入。资源名已在 exe/mod/Smoke 中核对为 `nest-back.png,nest-front.png`。
 - **③④ 验证（2026-12-18）。** 用 `client/desktop_goose/build.ps1 -DesktopGooseFolder D:\work\cf-172\goose-v031-official` 构建 x64 `EveTechGoose.exe`、`EveTechGooseMod.dll`、`Smoke.exe`，exit 0；`Smoke.exe` 输出含 `Schedule boundaries passed`、`Touch keyboard activation passed`、`Goose blink cycle passed`、`Nest resources passed`、`DeepSeek reply safety passed`、`Persistent Goose history... passed`、`Provider chat relay passed`（exit 0）。**未进行桌鹅真实窗口拖动/右键/聊天的视觉验证，未截图/录屏；触控键盘未在真机弹出验证语音条位置与识别注入。**
 
 ## 构建与测试

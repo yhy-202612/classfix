@@ -13,7 +13,7 @@ namespace ClassroomGoose
     {
         private enum Motion
         {
-            Hidden, Entering, Wandering, Departing, Delivering,
+            Hidden, Entering, Wandering, Departing, Fetching, Delivering,
             WalkingToNest, InNest, WalkingOutOfNest, AwakeNearNest
         }
 
@@ -75,7 +75,7 @@ namespace ClassroomGoose
                 {
                     if (nest.IsPresented)
                         RegisterNestActivity();
-                    else if (CanAppear && phase != Motion.Delivering)
+                    else if (CanAppear && phase != Motion.Delivering && phase != Motion.Fetching)
                         ShowChat(point, true);
                 };
             }
@@ -210,7 +210,7 @@ namespace ClassroomGoose
         {
             if (!enabled || capturing) return;
             RegisterNestActivity();
-            bool nearGoose = CanAppear && goose.Visible && phase != Motion.Delivering;
+            bool nearGoose = CanAppear && goose.Visible && phase != Motion.Delivering && phase != Motion.Fetching;
             ShowChat(nearGoose ? goose.Beak : Cursor.Position, nearGoose);
         }
 
@@ -248,7 +248,7 @@ namespace ClassroomGoose
         private void ShowChat(Point anchor, bool nearGoose, bool compose = false)
         {
             if (!compose && !OwnForeground()) returnFocus = Native.GetForegroundWindow();
-            if (goose != null) goose.AllowClicks(false);
+            if (goose != null && phase != Motion.Fetching) goose.AllowClicks(false);
             chat.SetState(request != null, latest);
             chat.Present(anchor, nearGoose, keyboard.Bounds, compose);
         }
@@ -420,6 +420,21 @@ namespace ClassroomGoose
                 return;
             }
 
+            if (phase == Motion.Fetching)
+            {
+                // The original CollectNotepad task can show a window on its own
+                // thread. Only start it once the goose AND the answer are ready.
+                if (!CanAppear) return; // The policy timer handles hiding and the nest.
+                if (request == null && !pendingDelivery)
+                {
+                    // Canceled, rejected or failed. Walk back from the same side.
+                    target = new Point(Math.Max(Work.Left + 100, Math.Min(Work.Right - 100, goose.Position.X)), target.Y);
+                    StartMotion(Motion.Entering);
+                }
+                else if (goose.Move(target) && pendingDelivery)
+                    TryBeginDelivery();
+                return;
+            }
             if (phase == Motion.Delivering)
             {
                 if (!goose.IsBringingNotepad)
@@ -511,6 +526,18 @@ namespace ClassroomGoose
             latest = null;
             if (count == 0) chat.ClearQuestion();
             chat.SetState(true, null);
+            if (mayDeliver && CanAppear && Work.Width >= 460 && Work.Height >= 350 &&
+                (phase == Motion.Wandering || phase == Motion.Entering))
+            {
+                // Leave the cancel button available, but resume the stock idle
+                // loop now instead of waiting for the chat bubble to close.
+                Point here = goose.Position;
+                bool right = here.X >= Work.Left + Work.Width / 2;
+                target = new Point(right ? Work.Right + 104 : Work.Left - 104,
+                                   Math.Max(Work.Top + 60, Math.Min(Work.Bottom - 60, here.Y)));
+                StartMotion(Motion.Fetching);
+                goose.AllowClicks(true);
+            }
             try
             {
                 bool custom = !String.IsNullOrEmpty(apiSession);

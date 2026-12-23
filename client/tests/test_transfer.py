@@ -1,10 +1,12 @@
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from evetech.app import create_window
@@ -13,6 +15,45 @@ from evetech.ui.workspace import Workspace
 
 
 class TransferPolicyTest(unittest.TestCase):
+    def test_slow_sdk_does_not_block_gui_and_late_results_are_ignored(self):
+        app = QApplication.instance() or QApplication([])
+        loop = QEventLoop()
+        gate = threading.Event()
+        worker = []
+        main = threading.get_ident()
+        ready = []
+        loader = Mock()
+        session = TransferSession(510, Mock())
+        session._handler = lambda name, callback: callback
+
+        def prepare():
+            worker.append(threading.get_ident())
+            if not gate.wait(3):
+                raise TimeoutError()
+            return Mock(), loader
+
+        def create(*args):
+            ready.append(threading.get_ident())
+            loop.quit()
+
+        loader.CreateCoreWebView2EnvironmentWithOptions.side_effect = create
+        deadline = QTimer(singleShot=True)
+        deadline.timeout.connect(loop.quit)
+        deadline.start(5000)
+        with patch("evetech.transfer.os", SimpleNamespace(name="nt", environ={"LOCALAPPDATA": "."})), \
+             patch("evetech.transfer.prepare_sdk", prepare):
+            session.start()
+            QTimer.singleShot(0, gate.set)
+            loop.exec()
+        self.assertEqual(len(worker), 1)
+        self.assertNotEqual(worker[0], main)
+        self.assertEqual(ready, [main])
+        session.close()
+        session._sdk_ready((Mock(), loader))
+        session._sdk_failed("error")
+        loader.CreateCoreWebView2EnvironmentWithOptions.assert_called_once()
+        session.report.assert_not_called()
+
     def test_only_official_page_in_trusted_area(self):
         for url in (SITE, SITE + "?a=b", "https://filehelper.weixin.qq.com:443/path"):
             self.assertTrue(official_url(url))
@@ -212,6 +253,24 @@ class TransferPageTest(unittest.TestCase):
         self.win.show()
         self.app.processEvents()
 
+    def test_first_frame_is_loading_and_end_cancels_queued_open(self):
+        self.win.navigate("transfer")
+        self.assertIn("正在连接", self.page.message.text())
+        self.page.end_session()
+        self.app.processEvents()
+        self.assertFalse(self.created)
+        self.assertIn("已结束", self.page.message.text())
+
+    def test_synchronous_start_failure_does_not_start_twice(self):
+        def fail(hwnd, report):
+            raise OSError("unavailable")
+
+        with patch("evetech.ui.file_transfer.TransferSession", side_effect=fail) as factory:
+            self.win.navigate("transfer")
+            self.app.processEvents()
+            factory.assert_called_once()
+            self.assertIn("无法启动", self.page.message.text())
+
     def test_explicit_module_open_then_hide_and_return(self):
         modules = self.win.navigate("modules")
         self.app.processEvents()
@@ -249,10 +308,14 @@ class TransferPageTest(unittest.TestCase):
         self.assertNotIn("transfer", crossing)
         self.assertFalse(self.created)
         self.win.navigate("transfer")
+        self.assertIn("正在连接", self.page.message.text())
         self.app.processEvents()
         self.assertTrue(self.page.isVisible())
         first, = self.created
-        self.assertNotIn("page", ws.snapshot())
+        self.assertEqual(self.page.host.size(), self.page.stack.contentsRect().size())
+        state = ws.snapshot()
+        self.assertNotIn("page", state)
+        self.assertFalse(state["crossing"])
         self.win.navigate("history")
         self.assertTrue(glass.isVisible())
         first.close.assert_called_once()
