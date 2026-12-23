@@ -102,6 +102,27 @@ def main():
     assert {p.name for p in files + [full]} == set(checks)
     for path in files + [full]:
         assert hashlib.sha256(path.read_bytes()).hexdigest() == checks[path.name], path.name
+    print('All 12 local SHA-256 digests verified', flush=True)
+    # Ensure the downloader displays its main window without starting an install.
+    subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', """
+        $ErrorActionPreference = 'Stop'
+        $app = Start-Process -FilePath (Resolve-Path 'release-input/EveTechSetup.exe').Path -PassThru
+        try {
+            for ($i=0; $i -lt 100; $i++) {
+                Start-Sleep -Milliseconds 200
+                $app.Refresh()
+                if ($app.HasExited) { throw 'Downloader exited before showing the window' }
+                if ($app.MainWindowTitle -like 'EveTech*') { break }
+            }
+            if ($app.MainWindowTitle -notlike 'EveTech*') { throw 'Downloader window missing' }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000) -or $app.ExitCode -ne 0) {
+                throw 'Downloader did not close cleanly'
+            }
+            Write-Host 'Windows downloader startup and exit passed'
+        } finally {
+            if (!$app.HasExited) { $app.Kill() }
+        }
+    """], check=True, env=env, timeout=45)
     uploaded = {a['name']: a.get('digest') for a in release['assets']}
     for path in files:
         if uploaded.get(path.name) != 'sha256:' + checks[path.name]:

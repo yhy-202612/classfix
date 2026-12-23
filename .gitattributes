@@ -1,0 +1,2 @@
+# Preserve the exact bytes hashed in the release manifest on Windows.
+release-input/** -text
