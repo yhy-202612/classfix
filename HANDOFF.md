@@ -4,7 +4,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线
 
-- 1.9.40 发布分支为 `feat/evetech-splash-goose-motion`，从 1.9.38 交接提交 0a879b3 接续，包含 1.9.39 的改动。选择性合入 `feat/goose-santa-2026` 的 63dc5df，保留新版鼠标捕获、惯性和截图时隐藏桌鹅的逻辑。上游 main 的 AI 设置和 DPAPI 变更仍单独维护。正式状态以 GitHub Release 和 update.json 为准。
+- 已由 ltxfish 发布 [GitHub 正式版 v1.9.40](https://github.com/yhy-202612/classfix/releases/tag/v1.9.40)（575e371），发布后已确认 Latest。源码分支为 `feat/evetech-splash-goose-motion`，从 1.9.38 交接提交 0a879b3 接续，包含 1.9.39 的改动。选择性合入 `feat/goose-santa-2026` 的 63dc5df，保留新版鼠标捕获、惯性和截图时隐藏桌鹅的逻辑。上游 main 的 AI 设置和 DPAPI 变更仍单独维护。完整 ZIP 的 SHA-256 为 `fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5`。
 - 1.9.39 为离线测试版，未正式发布。
 - 已发布 [GitHub 正式版 v1.9.38](https://github.com/yhy-202612/classfix/releases/tag/v1.9.38)（93f6509），发布后已确认 Latest。源码在 `feat/goose-screenshots-1938` 上接续 1.9.37 交接提交 68fcdf8。重建主程序、桌鹅助手、Mod 和统一下载器，复用核验过的 1.9.37 配套文件。完整 ZIP 的 SHA-256 为 `b7898c2925242373446111d7a5cb326d3844df7fe07b56e3dbe9fb5bef0552d6`。上游 main 的独立改动仍待合并。
 - 已发布 [GitHub 正式版 v1.9.37](https://github.com/yhy-202612/classfix/releases/tag/v1.9.37)（d7124d7），发布时已核实为 Latest。源码分支为 `fix/goose-input-1937`，接续 1.9.36 发布后的交接提交 90dd50c。沿用经校验的 1.9.36 运行库和资源，重建主程序、桌鹅助手、Mod 和统一下载器。完整 ZIP 的 SHA-256 为 `e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14`。
@@ -41,6 +41,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ### 1.9.40 启动画面和桌鹅运动
 
+- [Windows 发布任务](https://github.com/yhy-202612/classfix/actions/runs/51368784276) 使用 1.9.38 正式包、直升补丁和 ZIP 配方重建完整包，验证主窗口、设置页、文件传输 SDK 以及下载器的启动和退出。12 个附件的大小和 SHA-256 与本地一致。通过公开链接下载的完整包和下载器也逐字节一致。辅助分支 `release/assemble-1.9.40` 仅供复核，Windows 检出时要用 `release-input/** -text` 保留发布文件的原始换行。
+- 从 1.9.33、1.9.35、1.9.36、1.9.37、1.9.38、1.9.39 的源码分别运行更新逻辑，读取线上 Latest 清单，全部选中直升补丁并通过下载、校验和暂存。每条路径还原后的 420 个文件与完整包逐个一致。未在教室电脑上执行实际替换、重启或全新安装。
 - `SantaHat.cs` 按 Windows 本地日期仅在 2026 年 12 月 23 日至 25 日显示。保留 `StockGoose` 中正常绘制与窝内姿势的两处 `DrawFace` 调用。窝内使用既有的眨眼重绘在跨日后更新缓存。鼠标捕获由 GooseInput 管理。[合并后 Windows 测试](https://github.com/yhy-202612/classfix/actions/runs/51366784166)通过，含原版 v0.31、圣诞日期边界、Smoke、340 项拖动和 84 组停步检查。录屏确认戴帽时快速拖动和松手滑行。未实际等待午夜跨日。
 - `evetech/ui/splash.py` 在单实例检查通过后使用独立的 Qt 浮窗覆盖主界面，兼容 WebView2 子窗口。配置、账号、设置页、功能页与导航各阶段完成后更新进度，最后一段为定时动画。1 秒内有两次粉紫变化，随后红色插值和窗口透明度共用 1.4 秒的缓动曲线。后台自启、已有实例唤起、关闭系统动画和冒烟测试均跳过。主界面就绪后可点按或按 Esc 跳过。
 - `DragFeet.cs` 用世界坐标分别计算脚的静摩擦、滑动摩擦及弹性腿的反作用力。以不超过 2.5 毫秒的子步积分，拖动期间持续交替摆脚。松开鼠标后撤掉外力，重新按住、丢失捕获、隐藏或开始交谈时中断滑行。不使用固定的脚部距离上限。仅限制释放速度和屏幕边界。
@@ -199,7 +201,7 @@ Get-Content .\quick.json
 
 1. 每版同步更新根目录 `README.md`、`client/README.md`、`client/evetech/__init__.py`、`client/release-notes-<版本>.md` 和本交接。`write_package_meta.py` 自动将本版发布说明作为 `README.md` 放入完整包和增量包。核实待发布提交、版本和构建内容一致。用干净的发布目录，避免从用户实际运行目录打包。
 2. 运行 `tools/release.py`，指定 `--source dist/EveTech --output release --base-url https://github.com/yhy-202612/classfix/releases/download/v<版本>/ --notes release-notes-<版本>.md`。必须把占位符替换成实际版本。默认地址仍指向旧站。此步骤会重写包元数据，先生成完整 ZIP 和清单，再做增量。
-3. 每个支持的旧版都解压官方完整包。用同一解释器运行 `tools/make_delta.py --old <旧版EveTech目录> --new dist/EveTech --out delta --update-json release/update.json --patch-url <最终补丁URL>`。将输出 ZIP 按 URL 文件名复制到 `release/`，用 `tools/verify_delta.py --old <旧版EveTech目录> --new dist/EveTech --patch <补丁路径>` 比对还原结果。
+3. 每次发布默认提供前三个正式版各自直升新版的增量包。按实际发布顺序选取，跳过草稿、预发布和未公开的版本。额外支持的测试版不占这三个名额。逐版解压经校验的官方完整包，只有补丁的版本先用原基线还原。用同一解释器运行 `tools/make_delta.py --old <旧版EveTech目录> --new dist/EveTech --out delta --update-json release/update.json --patch-url <最终补丁URL>`。将输出 ZIP 按 URL 文件名复制到 `release/`，用 `tools/verify_delta.py --old <旧版EveTech目录> --new dist/EveTech --patch <补丁路径>` 逐文件比对还原结果。核对清单包含全部目标版本。若运行库不兼容或补丁体积超过客户端阈值，验证完整包回退并在发布说明中标明。
 4. 将 `dist/sources/EqualizerAPO-src-1.4.2.zip` 复制到 `release/`，运行 `& $py tools/build_setup.py release` 生成统一下载器 `EveTechSetup.exe`。构建脚本另外生成的 `EveTechGooseSetup.exe` 只用于桌鹅。下载器绑定完整包，重新打包后须重新生成下载器。核对 `sha256.txt`、清单、所有资产的大小和摘要。
 5. 将分支推送至 GitHub 后，以核对过的提交创建版本标签和草稿 Release。上传完整包、补丁、APO 对应源码、下载器、`update.json`、`sha256.txt`。确认资产完整后发布为 Latest 正式版。仅推代码不会触发客户端更新。可选的 `.github/workflows/assemble-release.yml` 用上版完整包和增量重建 ZIP，需要手动触发，不能代替构建新客户端。
 6. 用旧客户端实际读取 [主清单](https://github.com/yhy-202612/classfix/releases/latest/download/update.json)，检查选包、下载、校验和暂存，并复核完整包及下载器链接。1.9.28 提供从 1.9.23、1.9.27 直升的补丁，已用 1.9.23 更新逻辑在线验证到暂存阶段。
