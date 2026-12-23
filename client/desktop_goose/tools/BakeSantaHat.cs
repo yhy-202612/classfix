@@ -47,12 +47,19 @@ internal static class BakeSantaHat
         using (var brush = new SolidBrush(Paint(color))) g.FillEllipse(brush, x, y, w, h);
     }
 
+    // The crown's apex is asymmetric in profile. Centre its outer contour
+    // as the pom crosses the middle so the silhouette cannot flip sideways.
+    static float Apex(float lean)
+    {
+        return -8.2f*lean - 2.1f*(1-lean)*(1-lean);
+    }
+
     // The felt bulges above the band, with a deep tuck on the inside of the bend.
     static void Crown(Graphics g, float lean, float top)
     {
-        float x = -8.2f*lean;
+        float x = Apex(lean);
         Fill(g, Curve(-10.4f,1,
-            -10.8f,-4, x-3,top+7, x-3.6f,top+3,
+            -10.8f,-4, x-5+2*lean,top+7, x-3.6f,top+3,
             x-2.7f,top-2, x+4.5f,top-1, x+7.4f,top+3.4f,
             8,-8, 10.5f,-5.2f, 10,1,
             5,.4f, -6,.4f, -10.4f,1), Berry, Ink, 1.4f);
@@ -80,9 +87,9 @@ internal static class BakeSantaHat
     // The falling tail folds over the crown towards the viewer, behind it otherwise.
     static void Fold(Graphics g, float lean, float top, float end, float drop, bool near)
     {
-        float x = -8.2f*lean;
+        float x = Apex(lean);
         var tail = Curve(end,drop,
-            end-1.4f,drop-7, end+1,top-1.6f, x+2,top+.1f,
+            end-1.4f,drop-7, end-5+6*lean,top-1.6f, x+2,top+.1f,
             x+5,top+1, x+6,top+2, x+6,top+3.7f,
             x+2,top+2.9f, end+4,drop-5, end+1,drop+.9f);
         Fill(g, tail, Ruby, Ink, 1.4f);
@@ -130,7 +137,7 @@ internal static class BakeSantaHat
     {
         var state = g.Save();
         g.RotateTransform(-8*side);
-        float arc = 1.2f*facing;
+        float arc = .55f + .65f*facing;
         Fill(g, Curve(-11.8f,1,
             -13,-1, -11.8f,-4.3f, -10,-4.1f,
             -8.6f,-5.3f, -6.7f,-4.6f, -6,-4.6f,

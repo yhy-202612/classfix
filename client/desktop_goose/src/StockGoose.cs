@@ -360,10 +360,11 @@ namespace ClassroomGoose
 
         private static void DrawFace(GooseEntity entity, Graphics graphics, GooseBlink.Pose pose)
         {
+            // Eyelids and the far eye sit behind the cuff, including in the nest.
+            GooseBlink.Draw(entity, graphics, pose);
+            if (!SantaHat.VisibleOn(DateTime.Today)) return;
             var head = entity.rig.neckHeadPoint;
-            bool wearingHat = SantaHat.VisibleOn(DateTime.Today);
-            if (wearingHat) SantaHat.Draw(graphics, head.x, head.y, entity.direction);
-            GooseBlink.Draw(entity, graphics, pose, wearingHat);
+            SantaHat.Draw(graphics, head.x, head.y, entity.direction);
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
