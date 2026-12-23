@@ -107,6 +107,7 @@ namespace ClassroomGoose
         private bool allowClicks = true;
         private bool capturing;
         private Point pressPosition;
+        private Vector2 dragTarget;
         private Point origin;
         private readonly Stopwatch dragClock = new Stopwatch();
         private readonly DragFeet dragFeet = new DragFeet();
@@ -146,9 +147,18 @@ namespace ClassroomGoose
             input = new GooseInput(form);
             input.Tap += Tap;
             input.ToggleRest += ToggleRest;
+            input.Press += delegate
+            {
+                if (dragFeet.Gliding) SettleToStand();
+                dragClock.Restart();
+            };
             input.StartDrag += StartDrag;
             input.MoveDrag += MoveDrag;
-            input.Drop += SettleToStand;
+            input.Drop += released =>
+            {
+                if (released) UpdateDragFeet();
+                if (!released || !dragFeet.Release()) SettleToStand();
+            };
             InjectionPoints.PostUpdateRigEvent += RenderFrame;
         }
 
@@ -180,6 +190,7 @@ namespace ClassroomGoose
 
         public void Relocate(Point point)
         {
+            dragFeet.Stop();
             goose.position = LocalPoint(point);
             goose.velocity = Vector2.zero;
             // Clear a step that was in progress before moving between monitors or starting a preview.
@@ -220,6 +231,7 @@ namespace ClassroomGoose
             blink.Stop();
             resting = false;
             dragClock.Reset();
+            dragFeet.Stop();
             goose.velocity = Vector2.zero;
             input.SetMode(shown, allowClicks);
         }
@@ -260,8 +272,8 @@ namespace ClassroomGoose
         {
             if (!allowClicks) return;
             input.FollowPress();
-            if (input.Dragging) UpdateDragFeet();
-            if (!input.Pressed && Frame != null) Frame();
+            if (input.Dragging || dragFeet.Gliding) UpdateDragFeet();
+            if (!input.Pressed && !dragFeet.Gliding && Frame != null) Frame();
             if (shown)
                 input.Place(ScreenPoint(entity.rig.bodyCenter), ScreenPoint(entity.rig.neckBase),
                     ScreenPoint(entity.rig.neckHeadPoint), Beak);
@@ -271,13 +283,14 @@ namespace ClassroomGoose
         {
             // Windows can still repaint the canvas while the chat owns input.
             if (!allowClicks) return;
-            if (resting || input.Pressed) return;
+            if (resting || input.Pressed || dragFeet.Gliding) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
         }
 
         private void SettleToStand()
         {
+            dragFeet.Stop();
             dragClock.Reset();
             goose.velocity = Vector2.zero;
             goose.targetPos = goose.position;
@@ -293,7 +306,17 @@ namespace ClassroomGoose
 
         private void UpdateDragFeet()
         {
-            dragFeet.Update(goose.rig.feets, goose.position, goose.direction, (float)dragClock.Elapsed.TotalSeconds);
+            bool sliding = dragFeet.Gliding;
+            dragFeet.Update(goose.rig.feets, dragTarget, goose.direction, (float)dragClock.Elapsed.TotalSeconds);
+            goose.position = dragFeet.Position;
+            goose.velocity = Vector2.zero;
+            if (sliding && !dragFeet.Gliding)
+            {
+                dragClock.Reset();
+                goose.targetPos = goose.position;
+                WanderStop.Stand(goose.rig.feets, goose.position, goose.direction);
+            }
+            goose.updateRig(goose.rig, goose.position, goose.direction);
         }
 
         private void ToggleRest()
@@ -308,21 +331,22 @@ namespace ClassroomGoose
             pressPosition = Position;
             resting = false;
             wanderPause.Interrupt();
-            dragFeet.Begin(goose.position);
-            dragClock.Restart();
+            dragFeet.Begin(goose.rig.feets, goose.position, form.Width, form.Height);
         }
 
         private void MoveDrag(Point cursor, int dx, int dy)
         {
-            Rectangle area = form.Bounds;
-            Point next = new Point(
-                Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
-                Math.Max(area.Top + 50, Math.Min(area.Bottom - 10, pressPosition.Y + dy)));
-            goose.position = LocalPoint(next);
-            goose.velocity = Vector2.zero;
+            Vector2 before = goose.position;
+            dragTarget = LocalPoint(new Point(pressPosition.X + dx, pressPosition.Y + dy));
             UpdateDragFeet();
-            goose.updateRig(goose.rig, goose.position, goose.direction);
-            canvas.Invalidate();
+            // A pointer burst only dirties the old and new sprite bounds.
+            InvalidateGoose(before);
+            InvalidateGoose(goose.position);
+        }
+
+        private void InvalidateGoose(Vector2 position)
+        {
+            canvas.Invalidate(new Rectangle((int)position.x - 96, (int)position.y - 96, 192, 192));
         }
 
         private void Tap()
@@ -504,10 +528,11 @@ namespace ClassroomGoose
 
             if (brakingTime > 0f)
             {
-                float elapsed = (Time.time - start) / brakingTime;
-                if (elapsed < 1f)
+                float ratio = WanderStop.SpeedRatio(Time.time - start, brakingTime, activeFalloff,
+                                                   Vector2.Magnitude(arrivalVelocity));
+                if (ratio > 0f)
                 {
-                    entity.velocity = arrivalVelocity * WanderStop.SpeedRatio(elapsed, activeFalloff);
+                    entity.velocity = arrivalVelocity * ratio;
                     KeepWanderUntil(data, Time.time);
                     BrakeWithStockSteps(entity, stockTick, data, start);
                     return;

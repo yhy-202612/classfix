@@ -11,17 +11,24 @@ namespace ClassroomGoose
         private Vector2 left, right;
         private bool leftFirst;
 
-        internal static float SpeedRatio(float elapsed, float falloff)
+        internal const float TailSeconds = 1.4f;
+
+        internal static float SpeedRatio(float seconds, float brakingTime, float falloff, float entrySpeed)
         {
-            if (elapsed <= 0f) return 1f;
-            if (elapsed >= 1f) return 0f;
+            if (entrySpeed <= 0f || brakingTime <= 0f || seconds >= brakingTime + TailSeconds) return 0f;
+            if (seconds <= 0f) return 1f;
+            // Roll into the final few pixels without stopping and accelerating again.
+            float crawl = Math.Min(.10f, 6f / entrySpeed);
+            if (seconds >= brakingTime)
+                return crawl * (1f - Ease((seconds - brakingTime) / TailSeconds));
+            float elapsed = seconds / brakingTime;
             // Ease into a slow final stride. Retain momentum relative to the
             // incoming speed so a goose already moving slowly never speeds up.
             const float carry = 0.20f;
             if (elapsed < 0.60f)
                 return carry + (1f - carry) * (float)Math.Pow(1f - elapsed / 0.60f, falloff);
             if (elapsed < 0.74f) return carry;
-            return carry * (1f - Ease((elapsed - 0.74f) / 0.26f));
+            return crawl + (carry - crawl) * (1f - Ease((elapsed - 0.74f) / 0.26f));
         }
 
         private static float Ease(float t)

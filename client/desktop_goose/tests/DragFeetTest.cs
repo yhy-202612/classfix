@@ -7,82 +7,103 @@ namespace ClassroomGoose
     // Compile with DragFeet.cs, WanderStop.cs and the stock v0.31 SDK.
     internal static class DragFeetTest
     {
-        private static void Check(bool condition)
+        private static int cases;
+
+        private static void Check(bool condition, string message)
         {
-            if (!condition) throw new InvalidOperationException("Unexpected foot position during drag.");
+            if (!condition) throw new InvalidOperationException(message);
+            cases++;
         }
 
-        private static void CheckReversal()
+        private static void CheckContact()
         {
-            // A fast pull up and left, a pause, then a diagonal reversal.
-            // Each pointer event can be painted before the next physics tick.
+            var foot = new DragFeet.Foot();
+            foot.Position = Vector2.zero;
+            Vector2 pull = foot.Pull(new Vector2(3, 0), Vector2.zero, 1f, .002f);
+            Check(foot.Position.x == 0 && pull.x > 0, "A planted foot must resist the leg");
+            foot.Pull(new Vector2(14, 0), Vector2.zero, 1f, .002f);
+            Check(foot.Position.x > 0, "Static friction should break away");
+            Vector2 before = foot.Velocity;
+            foot.Pull(foot.Position, before, 1f, .002f);
+            Check(foot.Velocity.x < before.x && foot.Velocity.x > 0, "Sliding friction should slow a moving foot");
+            foot.Velocity = new Vector2(1, 0);
+            foot.Pull(foot.Position, foot.Velocity, 1f, .002f);
+            Check(foot.Velocity.x == 0, "Friction reversed the foot");
+        }
+
+        private static float Throw(int fps, float angle, float speed, bool pause)
+        {
+            var motion = new DragFeet();
+            var feet = new ProceduralFeets();
+            Vector2 home = new Vector2(320, 320);
+            WanderStop.Stand(feet, home, angle);
+            motion.Begin(feet, home, 1920, 1080);
+            float low = 0, high = 0, lag = 0;
+            for (int i = 1; i <= fps; i++)
+            {
+                home = new Vector2(320 + speed * i / fps, 320);
+                motion.Update(feet, home, angle, (float)i / fps);
+                float swing = feet.lFootPos.x - feet.rFootPos.x;
+                low = Math.Min(low, swing);
+                high = Math.Max(high, swing);
+                lag = Math.Max(lag, motion.Position.x - Math.Min(feet.lFootPos.x, feet.rFootPos.x));
+            }
+            if (speed >= 800f)
+            {
+                Check(low < -5f && high > 5f, "Alternating kicks lost");
+                Check(lag > 16f, "No inertia during drag");
+            }
+            Vector2 last = motion.Position;
+            motion.Update(feet, home, angle, 1f);
+            Check(Vector2.Distance(last, motion.Position) < 0.001f, "Double integration on repaint");
+            if (pause) motion.Update(feet, home, angle, 1.25f);
+            if (pause || speed < 90f)
+            {
+                Check(!motion.Release(), "A slow or stationary release must not slide");
+                return 0;
+            }
+            Check(motion.Release(), "No glide on throw");
+            int frame = 0;
+            while (motion.Gliding && frame < fps * 2)
+                motion.Update(feet, home, angle, 1f + (float)++frame / fps);
+            float travel = motion.Position.x - last.x;
+            Check(!motion.Gliding && frame <= fps, "Foot reaction did not stop the body");
+            Check(travel > 0 && travel < 240, "Unexpected travel " + travel);
+            return travel;
+        }
+
+        private static void CheckReversalAndBounds()
+        {
             var feet = new ProceduralFeets();
             var motion = new DragFeet();
-            var home = new Vector2(1530, 800);
-            const float angle = 180f;
-            WanderStop.Stand(feet, home, angle);
-            motion.Begin(home);
-            var side = Vector2.GetFromAngleDegrees(angle + 90f) * feet.feetDistanceApart;
-            float now = 0f;
-            foreach (var move in new[] {
-                new Vector2(-60, -50), new Vector2(-42, -5), new Vector2(-80, 6),
-                new Vector2(-65, 14), new Vector2(-51, -8), new Vector2(-76, 16),
-                new Vector2(-10, 10), Vector2.zero, new Vector2(52, -28), new Vector2(94, -65)
-            })
+            Vector2 home = new Vector2(600, 300);
+            WanderStop.Stand(feet, home, 180);
+            motion.Begin(feet, home, 1000, 600);
+            for (int i = 1; i <= 12; i++)
             {
-                home += move;
-                now += 0.016f;
-                motion.Update(feet, home, angle, now);
-                Check(Vector2.Distance(feet.lFootPos, home) <= 9.01f);
-                Check(Vector2.Distance(feet.rFootPos, home + side) <= 9.01f);
+                Vector2 target = i < 7 ? new Vector2(940, 420) : new Vector2(-200, -400);
+                motion.Update(feet, target, 180, i * .016f);
+                Check(motion.Position.x >= 35 && motion.Position.y >= 50 &&
+                      motion.Position.x <= 965 && motion.Position.y <= 590, "Escaped the display");
+                Check(Vector2.Distance(feet.lFootPos, motion.Position) < 160 &&
+                      Vector2.Distance(feet.rFootPos, motion.Position) < 160, "Unstable leg after reversal");
             }
-            // A release can follow the last move without an intervening frame.
-            WanderStop.Stand(feet, home, angle);
-            Check(Vector2.Distance(feet.lFootPos, home) < 0.01f);
-            Check(Vector2.Distance(feet.rFootPos, home + side) < 0.01f);
+            motion.Stop();
+            Check(!motion.Gliding, "Interrupted glide");
         }
 
         public static void Main()
         {
-            CheckReversal();
-            int cases = 1;
-            foreach (int fps in new[] { 15, 30, 60, 144 })
+            CheckContact();
+            CheckReversalAndBounds();
+            Throw(60, 180, 60, false);
+            Throw(60, 180, 850, true);
+            float reference = Throw(60, 180, 850, false);
+            Check(Throw(60, 180, 400, false) < reference, "Throw strength ignored");
+            foreach (int fps in new[] { 15, 24, 30, 60, 120, 144 })
             foreach (float angle in new[] { -179f, -90f, -35f, 0f, 63f, 90f, 180f })
-            {
-                var motion = new DragFeet();
-                var feet = new ProceduralFeets();
-                Vector2 home = new Vector2(520, 320);
-                Vector2 side = Vector2.GetFromAngleDegrees(angle + 90f);
-                Vector2 forward = Vector2.GetFromAngleDegrees(angle);
-                motion.Begin(home);
-                feet.lFootMoveTimeStart = feet.rFootMoveTimeStart = 1f;
-                float low = 0, high = 0;
-                for (int i = 0; i < fps; i++)
-                {
-                    // Large first jump, vertical drag, rapid reversal and a
-                    // stationary frame between pointer events.
-                    home += i == 0 ? new Vector2(740, -190)
-                        : i < fps / 2 ? new Vector2(0, 15) : new Vector2(-18, -3);
-                    for (int j = 0; j < 2; j++)
-                    {
-                        motion.Update(feet, home, angle, (i + j * 0.5f) / fps);
-                        Vector2 span = feet.rFootPos - feet.lFootPos;
-                        Check(Vector2.Distance(home, feet.lFootPos) <= 9.01f);
-                        Check(Vector2.Distance(home + side * feet.feetDistanceApart, feet.rFootPos) <= 9.01f);
-                        Check(Math.Abs(span.x * side.x + span.y * side.y - feet.feetDistanceApart) < 0.01f);
-                        Check(feet.lFootMoveTimeStart < 0 && feet.rFootMoveTimeStart < 0);
-                        float swing = span.x * forward.x + span.y * forward.y;
-                        low = Math.Min(low, swing);
-                        high = Math.Max(high, swing);
-                    }
-                }
-                Check(low < -1f && high > 1f);
-                motion.Update(feet, home, angle, 1.5f);
-                Check(Vector2.Distance(home, feet.lFootPos) < 0.01f);
-                Check(Vector2.Distance(home + side * feet.feetDistanceApart, feet.rFootPos) < 0.01f);
-                cases++;
-            }
-            Console.WriteLine("Drag feet checks passed: " + cases);
+                Check(Math.Abs(Throw(fps, angle, 850, false) - reference) < 8f, "Frame rate dependent glide");
+            Console.WriteLine("Drag feet checks passed: " + cases + ", glide at 850 px/s: " + reference);
         }
     }
 }

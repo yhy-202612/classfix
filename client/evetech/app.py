@@ -41,7 +41,8 @@ from .ui.popup_stack import PopupStack
 from .ui.preferences import AnalysisDialog, SettingsPage
 from .ui.report import set_rule_provider
 from .ui.jobs import run_job
-from .ui.screenshot import ScreenshotTool
+from .ui.screenshot import ScreenshotTool, motion_enabled
+from .ui.splash import StartupSplash
 from .ui.tray import TrayIcon
 from .ui.theme import apply_theme
 from .ui.video import VideoPage
@@ -211,9 +212,11 @@ def replace_blocking_instance(instance):
     return False
 
 
-def create_window(directory=None, *, offline=False):
+def create_window(directory=None, *, offline=False, splash=None):
     app = QApplication.instance()
     window = MainWindow()
+    if splash is not None:
+        splash.begin(window)
     go = window.navigate
     root = Path(directory) if directory is not None else data_directory()
     settings = {}
@@ -231,6 +234,8 @@ def create_window(directory=None, *, offline=False):
         settings["ui_material"] = "classic"
 
     use_portable_goose(settings)
+    if splash is not None:
+        splash.advance(.12)
 
     def records(limit=150, kind=None):
         if store:
@@ -439,9 +444,13 @@ def create_window(directory=None, *, offline=False):
 
     account_bar = AccountBar(account, open_account)
     window.set_account_bar(account_bar)
+    if splash is not None:
+        splash.advance(.24)
 
     preferences = SettingsPage(app, settings, save_settings, root, runtime_changed, open_module=go)
     diagnostics.log_status_changed.connect(preferences.event_log_status.setText)
+    if splash is not None:
+        splash.advance(.4)
 
     home = HomePage(go, lambda: go("check").start(), refresh_home)
     window.add_page("home", home)
@@ -459,6 +468,8 @@ def create_window(directory=None, *, offline=False):
     window.add_page("history", HistoryPage(records))
     window.add_page("repairs", RepairCenterPage(store))
     window.add_page("settings", preferences)
+    if splash is not None:
+        splash.advance(.54)
 
     def build_track_operations(deck):
         """各模块针对当前放映课件的操作；没有课件时统一标注原因。"""
@@ -553,6 +564,8 @@ def create_window(directory=None, *, offline=False):
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")
     window.watcher = watcher
+    if splash is not None:
+        splash.advance(.68)
     window.layered_diagnostics = diagnostics
     window.settings_values = settings
     window.save_settings = save_settings
@@ -643,7 +656,9 @@ def main():
         if state == "blocked" and not replace_blocking_instance(instance):
             return 0
 
-    window = create_window(offline=smoke_mode)
+    background = "--background" in sys.argv
+    splash = StartupSplash() if not (smoke_mode or background) and motion_enabled() else None
+    window = create_window(offline=smoke_mode, splash=splash)
     if instance:
         pending["window"] = window
 
@@ -773,13 +788,8 @@ def main():
         window.background_enabled = False
         app.setQuitOnLastWindowClosed(True)
 
-    background = "--background" in sys.argv
     if not background:
         window.show()
-        if not wallpaper_page.loaded:
-            # Warm the wallpaper manager after the first frame instead of
-            # delaying startup or leaving the first visit to pay for it.
-            QTimer.singleShot(500, wallpaper_page.refresh_on_open)
     elif window.settings_values.get("wallpaper_bing_at_login") == "1":
         def start_bing():
             if window.settings_values.get("wallpaper_bing_at_login") == "1":
@@ -856,8 +866,18 @@ def main():
             window.tray.showMessage("EveTech 上次更新未完成", message,
                                     QSystemTrayIcon.MessageIcon.Warning, 15000)
 
-    if not background:
+    def after_startup():
+        if not window.isVisible():
+            return
+        if not wallpaper_page.loaded:
+            QTimer.singleShot(500, wallpaper_page.refresh_on_open)
         QTimer.singleShot(500, configure_startup)
+
+    if splash is not None:
+        splash.finished.connect(after_startup)
+        splash.ready()
+    elif not background:
+        after_startup()
     QTimer.singleShot(4000, silent_update_check)
     QTimer.singleShot(6000, report_update_problem)
     return app.exec()

@@ -19,9 +19,10 @@ namespace ClassroomGoose
         internal bool Dragging { get; private set; }
         internal event Action Tap;
         internal event Action ToggleRest;
+        internal event Action Press;
         internal event Action<Point> StartDrag;
         internal event Action<Point, int, int> MoveDrag;
-        internal event Action Drop;
+        internal event Action<bool> Drop;
 
         internal GooseInput(Form form)
         {
@@ -53,7 +54,10 @@ namespace ClassroomGoose
 
         internal void Place(Point body, Point neck, Point head, Point beak)
         {
-            if (!interactive) return;
+            // Mouse capture keeps delivering the gesture. Repositioning this
+            // transparent window on every captured move queues more mouse
+            // messages and window updates ahead of the next canvas paint.
+            if (!interactive || (Dragging && surface.Capture)) return;
             surface.Follow(body, neck, head, beak);
             if (!surface.Visible) surface.Show(form);
         }
@@ -70,6 +74,7 @@ namespace ClassroomGoose
             origin = last = surface.PointToScreen(e.Location);
             Pressed = true;
             surface.Capture = true;
+            if (Press != null) Press();
         }
 
         private void Move(object sender, MouseEventArgs e)
@@ -126,7 +131,7 @@ namespace ClassroomGoose
             Reset();
             if (dragged)
             {
-                if (Drop != null) Drop();
+                if (Drop != null) Drop(released);
             }
             else if (released && Tap != null) Tap();
         }
