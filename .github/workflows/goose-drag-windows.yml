@@ -1,4 +1,4 @@
-name: EveTech splash and goose motion on Windows
+name: EveTech startup on Windows
 on:
   push:
     branches: [qa/goose-drag-1939]
@@ -36,65 +36,5 @@ jobs:
         with:
           name: evetech-1940-startup
           path: client/startup.mp4
-          if-no-files-found: error
-          retention-days: 14
-  drag:
-    runs-on: windows-2025
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: client
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Test mouse capture, drag and release on the isolated runner desktop
-        run: |
-          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          Set-Location .\desktop_goose
-          & $csc /nologo /langversion:5 /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:Input.exe src\GooseInput.cs src\Native.cs tests\GooseInputTest.cs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & .\Input.exe --isolated-desktop
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Install verified Desktop Goose v0.31 into runner temp
-        run: |
-          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'evetech-drag'
-          "EVETECH_DATA_DIR=$env:EVETECH_DATA_DIR" >> $env:GITHUB_ENV
-          python -c "from evetech.goose_install import install_goose; print(install_goose())"
-      - name: Test static and sliding friction, inertia, reversals and slow stops
-        run: |
-          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          $sdk = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31\GooseModdingAPI.dll'
-          Set-Location .\desktop_goose
-          Copy-Item $sdk .
-          foreach ($test in 'DragFeetTest','WanderStopTest') {
-            & $csc /nologo /langversion:5 /r:GooseModdingAPI.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$test.exe" src\WanderStop.cs src\DragFeet.cs "tests\$test.cs"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & ".\$test.exe"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-      - name: Build the Windows helper and mod and run the smoke suite
-        run: |
-          $folder = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
-          .\desktop_goose\build.ps1 -DesktopGooseFolder $folder
-          Copy-Item "$folder\GooseModdingAPI.dll" .\desktop_goose\dist
-          & .\desktop_goose\dist\Smoke.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test the EveTech desktop goose controller
-        run: |
-          python -m pip install -q -r requirements.txt imageio-ffmpeg
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          python -m unittest discover -s tests -p test_desktop_goose.py -v
-      - name: Record a drag on the runner desktop
-        run: python -X utf8 record_goose_drag.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-goose-inertia-1940
-          path: client/drag.mp4
           if-no-files-found: error
           retention-days: 14

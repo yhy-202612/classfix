@@ -31,10 +31,12 @@ class StartupSplashTest(unittest.TestCase):
         self.assertTrue(splash.isVisible())
         splash.ready()
         colours = []
-        for ms in [0, 350, 550, 850, 999, 1000]:
+        for ms in [0, 350, 550, 850, 1000, 1700, 2399]:
             splash.clock.elapsed.return_value = 3000 + ms
             splash._tick()
             image = splash.grab().toImage()
+            if ms == 1700:
+                self.assertAlmostEqual(splash.windowOpacity(), .5, delta=.01)
             colours.append(image.pixelColor(4, 4))
             self.assertEqual(colours[-1], image.pixelColor(image.width() - 5, image.height() - 5))
         self.assertGreater(colours[0].red(), colours[0].blue())
@@ -42,7 +44,10 @@ class StartupSplashTest(unittest.TestCase):
         self.assertLess(colours[2].blue(), colours[1].blue())
         self.assertGreater(colours[3].blue(), colours[2].blue())
         self.assertEqual(colours[3], colours[4])
-        self.assertEqual(colours[5].name(), "#fa3258")
+        self.assertEqual(colours[6].name(), "#fa3258")
+        for channel in ("red", "green", "blue"):
+            start, mid, end = [getattr(c, channel)() for c in colours[4:]]
+            self.assertAlmostEqual(mid, (start + end) / 2, delta=1)
         self.assertEqual(self.done.count(), 0)
         splash.clock.elapsed.return_value = 3000 + splash.COLOUR_MS + splash.FADE_MS
         splash._tick()

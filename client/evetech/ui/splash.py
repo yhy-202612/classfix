@@ -1,7 +1,7 @@
 """EveTech startup overlay with a time-based colour and opacity transition."""
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QEventLoop, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath
+from PySide6.QtGui import QCursor, QFont, QPainter, QPainterPath
 from PySide6.QtWidgets import QApplication, QWidget
 
 from .glass import blend
@@ -34,6 +34,7 @@ class StartupSplash(QWidget):
         self.clock = QElapsedTimer()
         self.transition_start = None
         self.loaded = .04
+        self.fade = 0.
         self.timer = QTimer(self, interval=16, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
 
@@ -91,7 +92,9 @@ class StartupSplash(QWidget):
             self.dismiss()
             return
         if fade > 0:
-            self.setWindowOpacity(1 - _ease(fade))
+            # Use one sample for both the red tint and the reveal underneath.
+            self.fade = _ease(fade)
+            self.setWindowOpacity(1 - self.fade)
         self.update()
 
     def dismiss(self):
@@ -115,7 +118,7 @@ class StartupSplash(QWidget):
         t = self._phase()
         # Pulse the whole background twice without blinking the lettering.
         violet = _ease(t / .35) - .48 * _ease((t - .35) / .20) + .42 * _ease((t - .55) / .30)
-        colour = blend("#e65a97", "#cb8fe5", violet) if t < 1 else QColor("#fa3258")
+        colour = blend(blend("#e65a97", "#cb8fe5", violet), "#fa3258", self.fade)
         p = QPainter(self)
         p.fillRect(self.rect(), colour)
         p.translate(self.width() / 2, self.height() / 2)
