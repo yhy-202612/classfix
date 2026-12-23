@@ -2,6 +2,12 @@
 
 EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint 与 WPS 演示。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 的文件级诊断、打包和加载已接入；放映自动化按 WPS 版本能力尝试，目标教室的多版本真机验收仍待完成。
 
+## 1.9.40 后续开发 · 桌鹅圣诞帽（未发布）
+
+- 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。帽子依据原版方向和头部骨架定位，帽檐上方重绘眼睛，扩大窝内姿势及重绘范围。未更改拖动、截图隐藏、更新源及版本号。
+- `desktop_goose/tools/BakeSantaHat.cs` 离线生成 96 个方向的帽身、卷边和毛球，`build.ps1` 将 `assets/santa-hat.png` 嵌入助手、Mod 和 Smoke。仅替换源码而不重建资源会缺图。
+- Mono C# 5 通过 6 个日期边界、96 视图和环绕测试。使用校验过的官方 v0.31 UpdateRig 与 RenderGoose、测试画笔和离屏画布，在 360 个整度方向、3 档颈长和 2 组坐标下核对帽子接触与睁眼像素。待 Windows 构建、完整 Smoke 以及高 DPI、入窝和跨日实机复查。
+
 ## 当前基线
 
 - 已由 ltxfish 发布 [GitHub 正式版 v1.9.40](https://github.com/yhy-202612/classfix/releases/tag/v1.9.40)（575e371），发布后已确认 Latest。源码分支为 `feat/evetech-splash-goose-motion`，从 1.9.38 交接提交 0a879b3 接续，包含 1.9.39 的改动。选择性合入 `feat/goose-santa-2026` 的 63dc5df，保留新版鼠标捕获、惯性和截图时隐藏桌鹅的逻辑。上游 main 的 AI 设置和 DPAPI 变更仍单独维护。完整 ZIP 的 SHA-256 为 `fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5`。

@@ -13,7 +13,9 @@ namespace ClassroomGoose
         private readonly Timer transition = new Timer { Interval = 16 };
         private readonly Stopwatch motion = new Stopwatch();
         private readonly Stopwatch posture = new Stopwatch();
-        private static readonly Point PoseOrigin = new Point(64, 80);
+        // Leave headroom for a north-facing bird, including the walk's 7 px arrival tolerance.
+        private const int Headroom = 16;
+        private static readonly Point PoseOrigin = new Point(72, 96);
         private Rectangle area;
         private Point placement;
         private Point? draggedOffset;
@@ -51,7 +53,7 @@ namespace ClassroomGoose
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            ClientSize = NestArt.Size;
+            ClientSize = new Size(NestArt.Size.Width, NestArt.Size.Height + Headroom);
             BackColor = Color.FromArgb(1, 1, 1);
             TransparencyKey = BackColor;
             Cursor = Cursors.SizeAll;
@@ -97,7 +99,7 @@ namespace ClassroomGoose
             else Location = placement;
         }
 
-        internal Point RestPoint { get { return new Point(placement.X + NestArt.Seat.X, placement.Y + NestArt.Seat.Y); } }
+        internal Point RestPoint { get { return new Point(placement.X + NestArt.Seat.X, placement.Y + Headroom + NestArt.Seat.Y); } }
 
         internal Point StandAsidePoint
         {
@@ -136,7 +138,7 @@ namespace ClassroomGoose
         private Bitmap CaptureGoose(bool hideFeet, GooseBlink.Pose poseEyes = GooseBlink.Pose.Open)
         {
             // Capture the original renderer once at the end of the walk. The pose then moves with the nest.
-            var pose = new Bitmap(128, 95, PixelFormat.Format32bppPArgb);
+            var pose = new Bitmap(144, 111, PixelFormat.Format32bppPArgb);
             using (var graphics = Graphics.FromImage(pose))
             {
                 graphics.TranslateTransform(PoseOrigin.X - goose.Position.X, PoseOrigin.Y - goose.Position.Y);
@@ -326,7 +328,7 @@ namespace ClassroomGoose
         protected override void OnPaint(PaintEventArgs e)
         {
             var graphics = e.Graphics;
-            graphics.DrawImageUnscaled(art.Back, 0, 0);
+            graphics.DrawImageUnscaled(art.Back, 0, Headroom);
             if (standing != null)
             {
                 // The existing blink repaint also updates a goose resting across midnight.
@@ -341,7 +343,7 @@ namespace ClassroomGoose
                 graphics.DrawImageUnscaled(crouch >= 0.5 ? resting : standing,
                     guestOffset.X - PoseOrigin.X, guestOffset.Y - PoseOrigin.Y + offset);
             }
-            graphics.DrawImageUnscaled(art.Front, 0, 0);
+            graphics.DrawImageUnscaled(art.Front, 0, Headroom);
         }
 
         protected override void Dispose(bool disposing)

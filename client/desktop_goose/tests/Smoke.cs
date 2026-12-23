@@ -33,6 +33,7 @@ namespace ClassroomGoose
 
             CheckKeyboardActivation();
             CheckBlink();
+            CheckHatViews();
             Check(!SantaHat.VisibleOn(new DateTime(2026, 12, 22, 23, 59, 59)), "before Christmas event");
             Check(SantaHat.VisibleOn(new DateTime(2026, 12, 23)), "first hat day");
             Check(SantaHat.VisibleOn(new DateTime(2026, 12, 24)), "Christmas Eve");
@@ -66,6 +67,36 @@ namespace ClassroomGoose
                   diagnostic.Contains("0x80070002") && !diagnostic.Contains(@"C:\Goose"),
                   "missing dependency reports the stage, code and filename without the local path");
 
+        }
+
+        private static void CheckHatViews()
+        {
+            var views = new HashSet<int>();
+            using (var image = new System.Drawing.Bitmap(56, 48))
+            using (var g = System.Drawing.Graphics.FromImage(image))
+            {
+                g.TranslateTransform(4, 2);
+                for (int i = 0; i <= 96; i++)
+                {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    SantaHat.Draw(g, 24, 36, (i - 48) * 3.75f);
+                    int red = 0, fur = 0, signature = 0;
+                    for (int y = 0; y < image.Height; y++)
+                    for (int x = 0; x < image.Width; x++)
+                    {
+                        var c = image.GetPixel(x, y);
+                        if (c.A == 0) continue;
+                        Check(c.A == 255, "no alpha fringe on the color key");
+                        Check(x > 4 && x < 52 && y > 0 && y < 42, "hat inside repaint area");
+                        if (c.R > 2 * c.G) red++;
+                        if (c.B > 200 && c.G > 160) fur++;
+                        signature = unchecked(31 * signature + c.ToArgb() + 56 * y + x);
+                    }
+                    Check(red > 60 && fur > 60, "red crown and white trim at every angle");
+                    Check(views.Add(signature) == (i < 96), "distinct views and wrap at 180 degrees");
+                }
+            }
+            Console.WriteLine("96 Santa hat views passed");
         }
 
         private static void CheckBlink()

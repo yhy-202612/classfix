@@ -134,7 +134,7 @@ namespace ClassroomGoose
             {
                 if (allowClicks || !shown) return;
                 var head = goose.rig.neckHeadPoint;
-                canvas.Invalidate(new Rectangle((int)head.x - 20, (int)head.y - 30, 40, 46));
+                canvas.Invalidate(new Rectangle((int)head.x - 24, (int)head.y - 38, 48, 54));
             });
             goose.render = (entity, graphics) =>
             {
@@ -360,9 +360,10 @@ namespace ClassroomGoose
 
         private static void DrawFace(GooseEntity entity, Graphics graphics, GooseBlink.Pose pose)
         {
-            GooseBlink.Draw(entity, graphics, pose);
             var head = entity.rig.neckHeadPoint;
-            SantaHat.Draw(graphics, head.x, head.y);
+            bool wearingHat = SantaHat.VisibleOn(DateTime.Today);
+            if (wearingHat) SantaHat.Draw(graphics, head.x, head.y, entity.direction);
+            GooseBlink.Draw(entity, graphics, pose, wearingHat);
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
