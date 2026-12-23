@@ -1,0 +1,89 @@
+{
+  "version": "1.9.40",
+  "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/EveTech-1.9.40-Windows-x64.zip",
+  "sha256": "fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5",
+  "size": 120565518,
+  "published": "2026-12-23T15:20:32",
+  "notes": [
+    "圣诞帽会在电脑本地时间 2026 年 12 月 23 日至 25 日自动出现。桌鹅走动、拖动、入窝时都能戴帽，跨日后会自动更新。请通过 EveTech 启动桌鹅。",
+    "拖动时，双脚会交替抓地和滑动，腿部拉力会影响鹅身。快速松手会顺势滑行，重新按住即可停下。「桌鹅 → 停步与驻足」中的 EveTech 停步会缓慢走完最后几像素，原版停步不变。",
+    "发送纯文字问题后，桌鹅会在等待回答时向屏幕边缘走去，准备好后拖回便签。可以取消请求，带截图的问答仍在气泡内显示。",
+    "前台启动时显示 EveTech 字标和进度条，粉紫背景转红的同时淡入主界面。初始化完成后可点击或按 Esc 跳过。随 Windows 后台启动、唤起已有实例或关闭系统动画时跳过。",
+    "「模块列表 → 文件传输 → 微信文件传输助手」将 WebView2 接口准备移到后台，打开时先显示连接进度。二维码加载仍需要网络。",
+    "在「设置 → 更新 → 检查更新」升级。支持从匹配的 1.9.33、1.9.35、1.9.36、1.9.37、1.9.38 和 1.9.39 增量更新。离线补丁可在「从文件更新」中直接选择对应 ZIP，无需解压。"
+  ],
+  "patches": [
+    {
+      "from": "1.9.33",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.33-to-1.9.40.zip",
+      "sha256": "322dbbf04f45f25d9eb75ae16136a5f4ebc968a9bdb284a4a69b06130d96f89b",
+      "size": 18089181,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.35",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.35-to-1.9.40.zip",
+      "sha256": "2f0dbe247c901af1e4b3973a53d5663ad190f8169ffe7ae0589937d8190bc8ec",
+      "size": 3959963,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.36",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.36-to-1.9.40.zip",
+      "sha256": "a56861bd4b53a5b6747e3ec1620582a5c56d64722b8a9ea87f35b3b795c0393d",
+      "size": 3878689,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.37",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.37-to-1.9.40.zip",
+      "sha256": "30e4a094cf16defc743a64c40553a1fa2f951f29de7c0a14caa101e9ac5d888d",
+      "size": 3878689,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.38",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.38-to-1.9.40.zip",
+      "sha256": "6faced5b8c4cd186fc00ec9c5d13cd709fae501f0e50c0809ca4bf06983969e9",
+      "size": 3878688,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    },
+    {
+      "from": "1.9.39",
+      "url": "https://github.com/yhy-202612/classfix/releases/download/v1.9.40/1.9.39-to-1.9.40.zip",
+      "sha256": "b60f12976998efabc01ce4cb0e5fa81fd7d4c389390376e193ac30affc7eb394",
+      "size": 3878689,
+      "runtime": {
+        "python": "3.11",
+        "pyside6": "6.8.3",
+        "arch": "x64",
+        "onedir": true
+      }
+    }
+  ]
+}

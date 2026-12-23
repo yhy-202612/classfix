@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 import urllib.error
 import urllib.request
@@ -52,13 +53,12 @@ def main():
     root.mkdir()
     release = api('/releases/' + str(release_id))
     assert release['draft'] and release['tag_name'] == tag, release['tag_name']
-    names = {asset['name']: asset['id'] for asset in release['assets'] if asset['state'] == 'uploaded'}
-    patch = next((name for name in names if name != 'zip-recipe.json' and name.endswith('.zip')
-                  and '-to-' in name), None)
-    if patch is None or 'zip-recipe.json' not in names:
-        raise SystemExit('Release is missing the patch or the recipe')
-    download(names[patch], root / 'patch.zip')
-    download(names['zip-recipe.json'], root / 'zip-recipe.json')
+    assert (tag, release_id) == ('v1.9.40', 494791647)
+    assert release['target_commitish'] == '575e371306cd503f83cd54ba516e84938987a18c'
+    assert release['author']['login'] == 'ltxfish'
+    staged = Path('release-input')
+    shutil.copyfile(staged / '1.9.38-to-1.9.40.zip', root / 'patch.zip')
+    shutil.copyfile(staged / 'zip-recipe.json', root / 'zip-recipe.json')
     download(int(os.environ['BASE_ASSET']), root / 'base.zip')
     assert hashlib.sha256((root / 'base.zip').read_bytes()).hexdigest() == os.environ['BASE_SHA256']
     recipe = json.loads((root / 'zip-recipe.json').read_text(encoding='utf-8'))
@@ -80,6 +80,32 @@ def main():
     assert full.stat().st_size == recipe['size'], full.stat().st_size
     assert hashlib.sha256(full.read_bytes()).hexdigest() == recipe['sha256']
     print('Exact full ZIP verified', recipe['sha256'])
+
+
+    assert recipe['sha256'] == 'fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5'
+    with zipfile.ZipFile(full) as package:
+        package.extractall(root / 'check')
+    app = (root / 'check/EveTech/EveTech.exe').resolve()
+    smoke = (root / 'smoke.json').resolve()
+    env = {k: v for k, v in os.environ.items() if k not in ('GH_TOKEN', 'GITHUB_TOKEN')}
+    env['EVETECH_DATA_DIR'] = str((root / 'profile').resolve())
+    subprocess.run([str(app), '--quick-smoke-test', str(smoke)], cwd=app.parent, env=env, timeout=80, check=True)
+    report = json.loads(smoke.read_text(encoding='utf-8'))
+    assert report['window'] and report['version'] == '1.9.40' and report['transfer_sdk']
+    print('Windows smoke passed', report)
+    source = root / 'EqualizerAPO-src-1.4.2.zip'
+    download(920928352, source)
+    checks = {name: digest for digest, name in
+              (line.split() for line in (staged / 'sha256.txt').read_text().splitlines())}
+    checks.update({'update.json': '7a8be444bfe6b4de3a461c792c48c0af4950446623624b04467366ed80a55143', 'zip-recipe.json': 'd7be7de204d5ae28d2a122e77f2f07f4c850fa50e2b2db6af92a07fd83ef9c2c', 'sha256.txt': 'e713388f0799a54c0a6a46f062288e3843274c468c51d1813c612691280e87c3'})
+    files = [source, *sorted(staged.iterdir())]
+    assert {p.name for p in files + [full]} == set(checks)
+    for path in files + [full]:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == checks[path.name], path.name
+    uploaded = {a['name']: a.get('digest') for a in release['assets']}
+    for path in files:
+        if uploaded.get(path.name) != 'sha256:' + checks[path.name]:
+            subprocess.run(['gh', 'release', 'upload', tag, str(path), '--repo', REPO], check=True)
 
 
 if __name__ == '__main__':
