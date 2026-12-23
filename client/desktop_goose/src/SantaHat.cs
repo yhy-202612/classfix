@@ -6,7 +6,7 @@ namespace ClassroomGoose
 {
     internal static class SantaHat
     {
-        private const int Width = 44, Height = 42, Columns = 12, Frames = 96;
+        private const int Width = 54, Height = 48, Columns = 12, Frames = 96;
         private static readonly Lazy<Bitmap> atlas = new Lazy<Bitmap>(Load);
 
         internal static bool VisibleOn(DateTime localTime)
@@ -30,7 +30,7 @@ namespace ClassroomGoose
             if (degrees < 0) degrees += 360.0;
             double angle = degrees * Math.PI / 180;
             int left = (int)(x + 1.4 * Math.Cos(angle)) - Width / 2;
-            int top = (int)(y - 10.3 + 4.7 * Math.Sin(angle)) - Height / 2;
+            int top = (int)(y - 9.0 + 3.15 * Math.Sin(angle)) - Height / 2;
             int frame = (int)Math.Round(degrees * Frames / 360.0) % Frames;
             graphics.DrawImage(atlas.Value, new Rectangle(left, top, Width, Height),
                 new Rectangle(frame % Columns * Width, frame / Columns * Height, Width, Height),

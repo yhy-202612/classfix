@@ -72,27 +72,30 @@ namespace ClassroomGoose
         private static void CheckHatViews()
         {
             var views = new HashSet<int>();
-            using (var image = new System.Drawing.Bitmap(56, 48))
+            using (var image = new System.Drawing.Bitmap(64, 56))
             using (var g = System.Drawing.Graphics.FromImage(image))
             {
-                g.TranslateTransform(4, 2);
+                g.TranslateTransform(8, 6);
                 for (int i = 0; i <= 96; i++)
                 {
                     g.Clear(System.Drawing.Color.Transparent);
                     SantaHat.Draw(g, 24, 36, (i - 48) * 3.75f);
-                    int red = 0, fur = 0, signature = 0;
+                    int red = 0, fur = 0, leaves = 0, signature = 0;
                     for (int y = 0; y < image.Height; y++)
                     for (int x = 0; x < image.Width; x++)
                     {
                         var c = image.GetPixel(x, y);
                         if (c.A == 0) continue;
                         Check(c.A == 255, "no alpha fringe on the color key");
-                        Check(x > 4 && x < 52 && y > 0 && y < 42, "hat inside repaint area");
+                        Check(x > 4 && x < 60 && y > 2 && y < 46, "hat inside repaint area");
                         if (c.R > 2 * c.G) red++;
                         if (c.B > 200 && c.G > 160) fur++;
-                        signature = unchecked(31 * signature + c.ToArgb() + 56 * y + x);
+                        if (c.G > 2 * c.R && c.G > c.B) leaves++;
+                        signature = unchecked(31 * signature + c.ToArgb() + image.Width * y + x);
                     }
                     Check(red > 60 && fur > 60, "red crown and white trim at every angle");
+                    if (i == 72) Check(leaves > 8, "holly is visible from the front");
+                    if (i == 24) Check(leaves == 0, "holly is hidden at the back");
                     Check(views.Add(signature) == (i < 96), "distinct views and wrap at 180 degrees");
                 }
             }

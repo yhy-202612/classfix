@@ -5,9 +5,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 ## 1.9.40 后续开发 · 桌鹅圣诞帽（未发布）
 
 - 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。帽子依据原版方向和头部骨架定位，帽檐上方重绘眼睛，扩大窝内姿势及重绘范围。未更改拖动、截图隐藏、更新源及版本号。
-- `desktop_goose/tools/BakeSantaHat.cs` 离线生成 96 个方向的帽身、卷边和毛球，`build.ps1` 将 `assets/santa-hat.png` 嵌入助手、Mod 和 Smoke。仅替换源码而不重建资源会缺图。
-- Mono C# 5 通过 6 个日期边界、96 视图和环绕测试。使用校验过的官方 v0.31 UpdateRig 与 RenderGoose、测试画笔和离屏画布，在 360 个整度方向、3 档颈长和 2 组坐标下核对帽子接触与睁眼像素。
-- [Windows 构建与完整 Smoke](https://github.com/yhy-202612/classfix/actions/runs/51372599044) 已通过，测试分支 `qa/goose-santa-angles-1940` 相对 0b56a98 仅增加测试工作流。试用 ZIP 包含 `tools/EveTechGoose.exe` 和 `tools/EveTechGooseMod.dll`，SHA-256 为 `d55f380f03e0f37b9cab59416988cedcf551fc2ff49dd200587b2177ca81ab7f`。用包中 DLL 在 Mono 离屏验证 6,480 组含眨眼及窝内坐标变换的姿势，12 个方向预览与源码渲染逐像素一致。未在真实 Windows 桌面检查高 DPI、入窝动画和午夜切换。
+- 12 月 24 日重绘。用 `client/desktop_goose/tools/BakeSantaHat.cs` 分层绘制帽身、翻折、绒边、毛球和冬青，离线输出 96 个朝向，每格 54×48。运行时只从 `assets/santa-hat.png` 读取对应图块。修改图稿要重新生成图片并经 `desktop_goose/build.ps1` 嵌入助手、Mod 和 Smoke。
+- Mono C# 5 的 6 个日期断言、96 个朝向、前后冬青遮挡和首尾环绕测试通过。用原版 v0.31 的 UpdateRig 和 RenderGoose 配合测试画笔离屏检查 8,640 组方向、伸颈和亚像素落点，帽子与头部相接并保留睁眼像素。待重建 Windows 试用包。上一版试用包的校验值不适用于本次重绘。
 
 ## 当前基线
 
