@@ -35,7 +35,6 @@ namespace ClassroomGoose
         public bool Paused { get; set; }
         public bool Slideshow { get; set; }
         public bool GooseStockStop { get; set; }
-        public int? GooseDragReachPx { get; set; }
         public int? GooseBrakeMs { get; set; }
         public int? GooseBrakeFalloff { get; set; }
         public int? GooseRestMinMs { get; set; }

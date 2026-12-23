@@ -50,12 +50,12 @@ def body():
     win32gui.EnumWindows(visit,None)
     return candidates[0] if candidates else None
 
-def travel(x, y, seconds, arc=0):
+def travel(x, y, seconds, arc=0, fling=False):
     a,b = win32api.GetCursorPos()
     start = time.perf_counter()
     while True:
         u = min(1,(time.perf_counter()-start)/seconds)
-        t = .5-.5*math.cos(math.pi*u)
+        t = u if fling else .5-.5*math.cos(math.pi*u)
         win32api.SetCursorPos((round(a+(cx+x-a)*t),round(b+(cy+y-b)*t+arc*math.sin(math.pi*t))))
         if u>=1:
             break
@@ -74,7 +74,7 @@ try:
             break
     else:
         raise RuntimeError(("No visible goose",pos))
-    print("Drag start",pos, "reach",g._configuration()["GooseDragReachPx"])
+    print("Drag start",pos)
     win32api.SetCursorPos(pos)
     wait(.015)
     win32api.mouse_event(2,0,0,0,0)
@@ -103,9 +103,26 @@ try:
     wait(.12)
     drop=body()
     print("Drag end",drop)
+    assert drop and math.dist(drop,(cx+42,cy+18))<32, "Goose did not follow pointer"
+    wait(.35)
+    win32api.SetCursorPos(body())
+    wait(.015)
+    win32api.mouse_event(2,0,0,0,0)
+    pressed=True
+    wait(.06)
+    travel(-180,-23,.62)
+    wait(.19)
+    travel(44,-23,.28,fling=True)
+    win32api.mouse_event(4,0,0,0,0)
+    pressed=False
+    wait(.05)
+    early = body()
+    wait(.22)
+    late = body()
+    print("Released at", (cx+44,cy-23), "coast", early, late)
     travel(295,164,.3)
     wait(.55)
-    assert drop and math.dist(drop,(cx+42,cy+18))<32, "Goose did not follow pointer"
+    assert early and late and late[0] > early[0]+20, "No inertia after release"
 finally:
     if pressed:
         win32api.mouse_event(4,0,0,0,0)

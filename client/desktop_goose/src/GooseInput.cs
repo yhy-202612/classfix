@@ -19,9 +19,10 @@ namespace ClassroomGoose
         internal bool Dragging { get; private set; }
         internal event Action Tap;
         internal event Action ToggleRest;
+        internal event Action Press;
         internal event Action<Point> StartDrag;
         internal event Action<Point, int, int> MoveDrag;
-        internal event Action Drop;
+        internal event Action<bool> Drop;
 
         internal GooseInput(Form form)
         {
@@ -73,6 +74,7 @@ namespace ClassroomGoose
             origin = last = surface.PointToScreen(e.Location);
             Pressed = true;
             surface.Capture = true;
+            if (Press != null) Press();
         }
 
         private void Move(object sender, MouseEventArgs e)
@@ -129,7 +131,7 @@ namespace ClassroomGoose
             Reset();
             if (dragged)
             {
-                if (Drop != null) Drop();
+                if (Drop != null) Drop(released);
             }
             else if (released && Tap != null) Tap();
         }

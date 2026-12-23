@@ -7,8 +7,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDoubleSpinBox, QFileDialog, QGraphicsOpacityEffect, QLineEdit,
                                QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget)
 
-from ..desktop_goose import (DRAG_REACH, GOOSE_MOTION, goose_motion_value, helper_path,
-                             original_goose_available, resolve_goose_folder)
+from ..desktop_goose import GOOSE_MOTION, goose_motion_value, helper_path, original_goose_available, resolve_goose_folder
 from ..goose_install import GOOSE_PAGE, GooseInstallError, install_goose
 from .glass import GlassButton, GlassSwitch
 from .jobs import run_job
@@ -20,7 +19,7 @@ class GoosePage(Page):
     goose_install_progress = Signal(str, int, int)
 
     def __init__(self, settings, save_values, on_runtime_changed=None, open_ai_settings=None):
-        super().__init__("桌鹅", "启用课堂桌鹅和触摸键盘，管理安装、拖动、停步与预览。")
+        super().__init__("桌鹅", "启用课堂桌鹅和触摸键盘，管理安装、停步参数与预览。")
         self.values = settings
         self.save_values = save_values
         self.on_runtime_changed = on_runtime_changed
@@ -72,23 +71,6 @@ class GoosePage(Page):
         self.goose_preview = GlassButton("预览桌鹅")
         self.goose_preview.setToolTip("在当前显示器上显示桌鹅 30 秒，不受课程表限制。")
         controls.addWidget(self.goose_preview, alignment=Qt.AlignmentFlag.AlignLeft)
-        controls.addWidget(label("拖动", "strong"))
-        _, default, minimum, maximum = GOOSE_MOTION[DRAG_REACH]
-        self.drag_reach = QSpinBox()
-        self.drag_reach.setAccessibleName("拖动时脚的最大距离")
-        self.drag_reach.setRange(minimum, maximum)
-        self.drag_reach.setSuffix(" 像素")
-        self.drag_reach.setValue(goose_motion_value(settings, DRAG_REACH))
-        drag_row = horizontal(8)
-        drag_row.addWidget(label("脚离身体中心的最大距离"), 1)
-        drag_row.addWidget(self.drag_reach)
-        self.apply_drag = button("应用距离", self.save_drag_reach)
-        drag_row.addWidget(self.apply_drag)
-        controls.addLayout(drag_row)
-        controls.addWidget(label(f"可调 {minimum}–{maximum} 像素，默认 {default}。数值越大，快速拖动时脚可以落得越远。", "muted"))
-        self.drag_status = label("", "muted")
-        self.drag_reach.valueChanged.connect(self.drag_status.clear)
-        controls.addWidget(self.drag_status)
         controls.addWidget(self.goose_motion_panel(settings))
         content.addWidget(self.goose_controls)
         keyboard_row = horizontal()
@@ -127,17 +109,6 @@ class GoosePage(Page):
         if self.on_runtime_changed:
             self.on_runtime_changed(values)
         self.goose_status.setText("触控键盘设置已保存。")
-        return True
-
-    def save_drag_reach(self):
-        values = {DRAG_REACH: str(self.drag_reach.value())}
-        if not self.save_values(values):
-            self.drag_status.setText("保存失败，请检查本地数据目录。")
-            return False
-        self.values.update(values)
-        if self.on_runtime_changed:
-            self.on_runtime_changed(values)
-        self.drag_status.setText(f"已应用，最大距离为 {self.drag_reach.value()} 像素。")
         return True
 
     def goose_motion_panel(self, settings):
@@ -345,7 +316,6 @@ class GoosePage(Page):
                   "desktop_goose_debug_always_show": "1" if self.goose_debug.isChecked() else "0",
                   "desktop_goose_folder": self.goose_folder.text(),
                   "touch_keyboard_enabled": "1" if self.touch_keyboard.isChecked() else "0"}
-        values[DRAG_REACH] = str(self.drag_reach.value())
         values.update(self.goose_motion_values())
         if values["desktop_goose_enabled"] == "1" and not original_goose_available(values["desktop_goose_folder"]):
             self.goose_status.setText("请先选择解压后的 Desktop Goose v0.31 文件夹，再保存启用。")
