@@ -26,13 +26,14 @@ class StartupSplash(QWidget):
     finished = Signal()
     INTRO_MS = 340
     COLOUR_MS = 1000
-    FADE_MS = 720
+    FADE_MS = 1400
 
     def __init__(self):
         super().__init__()
         self.mark = _wordmark()
         self.clock = QElapsedTimer()
         self.transition_start = None
+        self.loaded = .04
         self.timer = QTimer(self, interval=16, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
 
@@ -55,6 +56,12 @@ class StartupSplash(QWidget):
         self.show()
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
         self.timer.start()
+
+    def advance(self, fraction):
+        # Page construction runs on the GUI thread. Repaint just this surface
+        # between stages without dispatching input to a partially built window.
+        self.loaded = fraction
+        self.repaint()
 
     def ready(self):
         window = self.parentWidget()
@@ -119,9 +126,7 @@ class StartupSplash(QWidget):
         p.fillPath(self.mark, Qt.GlobalColor.white)
 
         if t < 1:
-            intro = _ease(self.clock.elapsed() / self.INTRO_MS)
-            progress = .04 + .08 * intro + .74 * (1 - (1 - min(t / .58, 1)) ** 3)
-            progress += .14 * _ease((t - .63) / .27)
+            progress = self.loaded + (1 - self.loaded) * (1 - (1 - min(t / .9, 1)) ** 2)
             p.setOpacity((1 - .6 * _ease(t / .55)) * (1 - _ease((t - .88) / .12)))
             frame = QPainterPath()
             frame.addRect(QRectF(-233, 144, 466, 18))

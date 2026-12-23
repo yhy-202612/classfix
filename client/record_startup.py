@@ -33,7 +33,12 @@ class RecordingSplash(app.StartupSplash):
     def on_finished(self):
         print("Splash finished", self.clock.elapsed(), self.parentWidget().isVisible())
         assert self.parentWidget().isVisible()
-        QTimer.singleShot(490, QApplication.quit)
+        QTimer.singleShot(540, self.end_recording)
+
+    @staticmethod
+    def end_recording():
+        captures[0].communicate(b"q",timeout=18)
+        QApplication.quit()
 
 try:
     with patch.object(app,"StartupSplash",RecordingSplash), patch.object(app,"motion_enabled",return_value=True), \
@@ -41,6 +46,7 @@ try:
         status = app.main()
 finally:
     for capture in captures:
-        capture.communicate(b"q", timeout=18)
+        if capture.poll() is None:
+            capture.communicate(b"q", timeout=18)
 
 assert len(captures)==1 and captures[0].returncode==0 and status == 0

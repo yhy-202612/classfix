@@ -234,6 +234,8 @@ def create_window(directory=None, *, offline=False, splash=None):
         settings["ui_material"] = "classic"
 
     use_portable_goose(settings)
+    if splash is not None:
+        splash.advance(.12)
 
     def records(limit=150, kind=None):
         if store:
@@ -442,9 +444,13 @@ def create_window(directory=None, *, offline=False, splash=None):
 
     account_bar = AccountBar(account, open_account)
     window.set_account_bar(account_bar)
+    if splash is not None:
+        splash.advance(.24)
 
     preferences = SettingsPage(app, settings, save_settings, root, runtime_changed, open_module=go)
     diagnostics.log_status_changed.connect(preferences.event_log_status.setText)
+    if splash is not None:
+        splash.advance(.4)
 
     home = HomePage(go, lambda: go("check").start(), refresh_home)
     window.add_page("home", home)
@@ -462,6 +468,8 @@ def create_window(directory=None, *, offline=False, splash=None):
     window.add_page("history", HistoryPage(records))
     window.add_page("repairs", RepairCenterPage(store))
     window.add_page("settings", preferences)
+    if splash is not None:
+        splash.advance(.54)
 
     def build_track_operations(deck):
         """各模块针对当前放映课件的操作；没有课件时统一标注原因。"""
@@ -556,6 +564,8 @@ def create_window(directory=None, *, offline=False, splash=None):
     window.set_rail_modules(parse_rail_modules(settings.get("rail_modules", "")))
     window.navigate("settings")
     window.watcher = watcher
+    if splash is not None:
+        splash.advance(.68)
     window.layered_diagnostics = diagnostics
     window.settings_values = settings
     window.save_settings = save_settings
