@@ -13,13 +13,14 @@ namespace ClassroomGoose
         private readonly Timer transition = new Timer { Interval = 16 };
         private readonly Stopwatch motion = new Stopwatch();
         private readonly Stopwatch posture = new Stopwatch();
-        private static readonly Point PoseOrigin = new Point(52, 52);
+        private static readonly Point PoseOrigin = new Point(64, 80);
         private Rectangle area;
         private Point placement;
         private Point? draggedOffset;
         private Point dragStart;
         private Point windowStart;
         private Point guestOffset;
+        private bool capturedHat;
         private Bitmap standing;
         private Bitmap tucked;
         private Bitmap halfEyes;
@@ -113,12 +114,18 @@ namespace ClassroomGoose
         {
             ClearGuest();
             guestOffset = new Point(goose.Position.X - placement.X, goose.Position.Y - placement.Y);
+            CapturePoses();
+            blink.Start();
+            ChangePosture(1);
+        }
+
+        private void CapturePoses()
+        {
+            capturedHat = SantaHat.VisibleOn(DateTime.Today);
             standing = CaptureGoose(false);
             tucked = CaptureGoose(true);
             halfEyes = CaptureGoose(true, GooseBlink.Pose.Half);
             closedEyes = CaptureGoose(true, GooseBlink.Pose.Closed);
-            blink.Start();
-            ChangePosture(1);
         }
 
         internal void Rise()
@@ -129,7 +136,7 @@ namespace ClassroomGoose
         private Bitmap CaptureGoose(bool hideFeet, GooseBlink.Pose poseEyes = GooseBlink.Pose.Open)
         {
             // Capture the original renderer once at the end of the walk. The pose then moves with the nest.
-            var pose = new Bitmap(104, 67, PixelFormat.Format32bppPArgb);
+            var pose = new Bitmap(128, 95, PixelFormat.Format32bppPArgb);
             using (var graphics = Graphics.FromImage(pose))
             {
                 graphics.TranslateTransform(PoseOrigin.X - goose.Position.X, PoseOrigin.Y - goose.Position.Y);
@@ -169,9 +176,14 @@ namespace ClassroomGoose
             posture.Reset();
             crouch = 0;
             targetCrouch = 0;
+            blink.Stop();
+            DisposePoses();
+        }
+
+        private void DisposePoses()
+        {
             if (standing != null) standing.Dispose();
             if (tucked != null) tucked.Dispose();
-            blink.Stop();
             if (halfEyes != null) halfEyes.Dispose();
             if (closedEyes != null) closedEyes.Dispose();
             standing = tucked = halfEyes = closedEyes = null;
@@ -317,6 +329,12 @@ namespace ClassroomGoose
             graphics.DrawImageUnscaled(art.Back, 0, 0);
             if (standing != null)
             {
+                // The existing blink repaint also updates a goose resting across midnight.
+                if (capturedHat != SantaHat.VisibleOn(DateTime.Today))
+                {
+                    DisposePoses();
+                    CapturePoses();
+                }
                 int offset = (int)Math.Round(crouch * 9);
                 var resting = blink.Current == GooseBlink.Pose.Closed ? closedEyes :
                     blink.Current == GooseBlink.Pose.Half ? halfEyes : tucked;

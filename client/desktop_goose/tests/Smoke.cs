@@ -33,6 +33,12 @@ namespace ClassroomGoose
 
             CheckKeyboardActivation();
             CheckBlink();
+            Check(!SantaHat.VisibleOn(new DateTime(2026, 12, 22, 23, 59, 59)), "before Christmas event");
+            Check(SantaHat.VisibleOn(new DateTime(2026, 12, 23)), "first hat day");
+            Check(SantaHat.VisibleOn(new DateTime(2026, 12, 24)), "Christmas Eve");
+            Check(SantaHat.VisibleOn(new DateTime(2026, 12, 25, 23, 59, 59)), "all Christmas Day");
+            Check(!SantaHat.VisibleOn(new DateTime(2026, 12, 26)), "hat expires at midnight");
+            Check(!SantaHat.VisibleOn(new DateTime(2027, 12, 25)), "one season only");
             using (var nest = new NestArt())
             {
                 Check(nest.Back.Width == NestArt.Size.Width && nest.Back.Height == NestArt.Size.Height,
