@@ -80,7 +80,7 @@ namespace ClassroomGoose
                 {
                     g.Clear(System.Drawing.Color.Transparent);
                     SantaHat.Draw(g, 24, 36, (i - 48) * 3.75f);
-                    int red = 0, fur = 0, leaves = 0, signature = 0;
+                    int red = 0, fur = 0, leaves = 0, contact = 0, signature = 0;
                     for (int y = 0; y < image.Height; y++)
                     for (int x = 0; x < image.Width; x++)
                     {
@@ -88,12 +88,29 @@ namespace ClassroomGoose
                         if (c.A == 0) continue;
                         Check(c.A == 255, "no alpha fringe on the color key");
                         Check(x > 4 && x < 60 && y > 2 && y < 46, "hat inside repaint area");
+                        // v0.31 draws a 15 px head at (32,42) after translation.
+                        // Check that a strip of fur lies inside the head.
+                        int dx = x - 32, dy = y - 42;
+                        if (dx * dx + dy * dy <= 49) contact++;
                         if (c.R > 2 * c.G) red++;
                         if (c.B > 200 && c.G > 160) fur++;
                         if (c.G > 2 * c.R && c.G > c.B) leaves++;
                         signature = unchecked(31 * signature + c.ToArgb() + image.Width * y + x);
                     }
                     Check(red > 60 && fur > 60, "red crown and white trim at every angle");
+                    Check(contact >= 20, "brim overlaps the rounded head in every pose");
+                    if (i == 48 || i == 0)
+                    {
+                        int eye = i == 48 ? 37 : 27;
+                        Check(image.GetPixel(eye, 37).A == 255, "far eye behind cuff in profile");
+                        Check(image.GetPixel(eye, 41).A == 0, "near eye visible in profile");
+                    }
+                    if (i == 24)
+                    {
+                        Check(image.GetPixel(25, 34).A == 255 && image.GetPixel(38, 34).A == 255,
+                              "eyes behind cuff when facing away");
+                        Check(image.GetPixel(32, 38).A == 255, "no bill through rear cuff");
+                    }
                     if (i == 72) Check(leaves > 8, "holly is visible from the front");
                     if (i == 24) Check(leaves == 0, "holly is hidden at the back");
                     Check(views.Add(signature) == (i < 96), "distinct views and wrap at 180 degrees");

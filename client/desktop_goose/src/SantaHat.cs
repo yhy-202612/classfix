@@ -25,12 +25,16 @@ namespace ClassroomGoose
         internal static void Draw(Graphics graphics, float x, float y, float direction)
         {
             // The v0.31 rig uses degrees with clockwise angles and 0 pointing right.
-            // The anchor follows the projected forehead continuously between baked views.
+            // The head is drawn as a short rounded line. Seat the band inside it
+            // even when the bill points away and the top of the nape is exposed.
             double degrees = direction % 360.0;
             if (degrees < 0) degrees += 360.0;
             double angle = degrees * Math.PI / 180;
-            int left = (int)(x + 1.4 * Math.Cos(angle)) - Width / 2;
-            int top = (int)(y - 9.0 + 3.15 * Math.Sin(angle)) - Height / 2;
+            double facing = Math.Sin(angle);
+            double rear = Math.Max(0, -facing);
+            double lift = 6.7 - 0.2 * facing - 2.1 * rear * rear;
+            int left = (int)Math.Floor(x + (1.1 + 3.1 * rear) * Math.Cos(angle)) - Width / 2;
+            int top = (int)Math.Floor(y - lift) - Height / 2;
             int frame = (int)Math.Round(degrees * Frames / 360.0) % Frames;
             graphics.DrawImage(atlas.Value, new Rectangle(left, top, Width, Height),
                 new Rectangle(frame % Columns * Width, frame / Columns * Height, Width, Height),
