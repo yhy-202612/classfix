@@ -1,0 +1,42 @@
+name: Desktop Goose 1.9.40 directional hat test
+on:
+  push:
+    branches: [qa/goose-santa-angles-1940]
+permissions:
+  contents: read
+jobs:
+  hat:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the helper and mod against the verified v0.31 SDK
+        run: |
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'evetech-angles'
+          python -c "from evetech.goose_install import install_goose; print(install_goose())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $folder = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
+          .\desktop_goose\build.ps1 -DesktopGooseFolder $folder
+          Copy-Item "$folder\GooseModdingAPI.dll" .\desktop_goose\dist
+      - name: Check all 96 views and run Smoke
+        run: |
+          & .\desktop_goose\dist\Smoke.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path .\trial\tools
+          Copy-Item .\desktop_goose\dist\EveTechGoose.exe,.\desktop_goose\dist\EveTechGooseMod.dll .\trial\tools
+          Get-FileHash .\trial\tools\* | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EveTech-1.9.40-Goose-Hat-96
+          path: client/trial/
+          if-no-files-found: error
+          retention-days: 14
