@@ -7,7 +7,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。没有改动拖动、截图隐藏、更新源及版本号。
 - 12 月 24 日调整帽檐贴合和遮挡。桌面和窝内都先画眼睑，最后画帽子，取消将眼睛重绘到绒边上的逻辑。沿头部朝向调整帽檐高度与前后位置，侧面遮住远眼，转身时遮住眼睛和部分喙。收拢帽尖过中线时的轮廓，修正约 128° 和 308° 的转向突变。
 - `client/desktop_goose/tools/BakeSantaHat.cs` 离线输出 96 个方向的手绘帽子，每格 54×48。修改图稿后重新生成 `assets/santa-hat.png` 并通过 `desktop_goose/build.ps1` 重新嵌入助手、Mod 和 Smoke。
-- Mono C# 5 独立测试了日期、96 个朝向、冬青遮挡、帽檐与头部重叠范围和首尾环绕。用官方 v0.31 UpdateRig、RenderGoose 和测试画笔离屏核查 8,640 组姿势，未出现正面眼睛被挡、背面眼睛透出或喙穿过帽顶。待 Windows 打包复核。
+- Mono C# 5 独立测试了日期、96 个朝向、冬青遮挡、帽檐与头部重叠范围和首尾环绕。用官方 v0.31 UpdateRig、RenderGoose 和测试画笔离屏核查 8,640 组姿势，未出现正面眼睛被挡、背面眼睛透出或喙穿过帽顶。[Windows 构建和完整 Smoke](https://github.com/yhy-202612/classfix/actions/runs/51461746087) 通过。
+- 试用 ZIP 的 SHA-256 为 `ec39635117b0dcfb2967539e9373e6e916a1b2a9cb92edcca0653425ed2640cb`。包内助手和 Mod 的校验值与构建记录一致，Mono 离屏载入成品 DLL 复核 6,480 组眨眼与窝内平移姿势，96 个朝向的头部图像与源码绘制结果逐像素一致。Windows 高 DPI、真实入窝动画和午夜切换仍需实机检查。
 
 ## 当前基线
 
