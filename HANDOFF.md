@@ -2,6 +2,11 @@
 
 EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint 与 WPS 演示。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 的文件级诊断、打包和加载已接入；放映自动化按 WPS 版本能力尝试，目标教室的多版本真机验收仍待完成。
 
+## 2026-12-23 桌鹅圣诞帽（未发布）
+
+- 按 Windows 本地日期，仅 2026 年 12 月 23 至 25 日显示。StockGoose 在眨眼绘制后按头部坐标贴上缓存的帽子，NestWindow 在跨活动边界后随重绘重新生成窝内姿势，无新增定时器。
+- Linux Mono C# 5 单独编译 SantaHat.cs，6 条日期断言和带坐标平移的位图绘制通过。待 Windows 用原版 v0.31 依赖执行 client/desktop_goose/build.ps1 和完整 Smoke，检查走动、拖动、入窝和跨日摘帽。合并其他桌鹅改动时保留两处 DrawFace 调用。
+
 ## 当前基线
 
 - 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近核实的正式版为 [v1.9.33](https://github.com/yhy-202612/classfix/releases/tag/v1.9.33)，发布提交 `3e00ac8`。此处记录发布基线，后续文档提交不会改变软件版本。

@@ -142,13 +142,13 @@ namespace ClassroomGoose
             {
                 if (allowClicks || !shown) return;
                 var head = goose.rig.neckHeadPoint;
-                canvas.Invalidate(new Rectangle((int)head.x - 16, (int)head.y - 16, 32, 32));
+                canvas.Invalidate(new Rectangle((int)head.x - 20, (int)head.y - 30, 40, 46));
             });
             goose.render = (entity, graphics) =>
             {
                 if (!shown) return;
                 draw(entity, graphics);
-                GooseBlink.Draw(entity, graphics, blink.Current);
+                DrawFace(entity, graphics, blink.Current);
             };
             // Capture the press on the goose so a moving body can still be clicked or dragged.
             canvas.MouseDown += Click;
@@ -460,6 +460,13 @@ namespace ClassroomGoose
             }
         }
 
+        private static void DrawFace(GooseEntity entity, Graphics graphics, GooseBlink.Pose pose)
+        {
+            GooseBlink.Draw(entity, graphics, pose);
+            var head = entity.rig.neckHeadPoint;
+            SantaHat.Draw(graphics, head.x, head.y);
+        }
+
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
         {
             var saved = graphics.Save();
@@ -480,7 +487,7 @@ namespace ClassroomGoose
                         goose.rig.feets.rFootPos = offscreen;
                     }
                     draw(goose, graphics);
-                    GooseBlink.Draw(goose, graphics, pose);
+                    DrawFace(goose, graphics, pose);
                 }
                 finally
                 {
