@@ -19,7 +19,9 @@ from .storage import data_directory
 from .update import install_root
 
 
+DRAG_REACH = "desktop_goose_drag_reach_px"
 GOOSE_MOTION = {
+    DRAG_REACH: ("GooseDragReachPx", 36, 18, 48),
     "desktop_goose_brake_ms": ("GooseBrakeMs", 1500, 600, 2600),
     "desktop_goose_brake_falloff": ("GooseBrakeFalloff", 145, 110, 260),
     "desktop_goose_rest_min_ms": ("GooseRestMinMs", 4000, 1000, 15000),

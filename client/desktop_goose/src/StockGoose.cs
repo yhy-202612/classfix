@@ -206,7 +206,11 @@ namespace ClassroomGoose
             goose.targetPos = goose.position;
             API.Goose.setTaskRoaming(goose);
         }
-        public string ConfigureWander(HostMessage value) { return wanderPause.Configure(value); }
+        public string ConfigureWander(HostMessage value)
+        {
+            dragFeet.Configure(value.GooseDragReachPx);
+            return wanderPause.Configure(value);
+        }
         public void Show()
         {
             shown = true;

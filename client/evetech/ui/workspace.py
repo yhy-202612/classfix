@@ -69,6 +69,10 @@ class Workspace:
         # register actions, or open native windows on the way to another page.
         if previous is not page:
             self.crossing = {}
+            if key == "transfer" or ("transfer" in window.pages and previous is window.pages["transfer"][0]):
+                # The native transfer page never plays the web slide animation.
+                state["crossing"] = self.crossing
+                return state
             for group in (state["header"], state["rail"]):
                 routes = [item["value"] for item in group]
                 if key not in routes:

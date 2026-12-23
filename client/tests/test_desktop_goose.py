@@ -42,6 +42,37 @@ class DesktopGooseTest(unittest.TestCase):
         self.assertEqual((config["GooseBrakeMs"], config["GooseBrakeFalloff"],
                           config["GooseRestMinMs"], config["GooseRestMaxMs"]), (1500, 145, 4000, 7000))
 
+    def test_drag_radius_is_independent_of_stop_mode_and_other_edits(self):
+        from evetech.ui.goose import GoosePage
+
+        key = "desktop_goose_drag_reach_px"
+        settings = {"desktop_goose_stock_stop": "1", "desktop_goose_enabled": "1"}
+        save = Mock(return_value=True)
+        changed = Mock()
+        page = GoosePage(settings, save, changed)
+        self.addCleanup(page.deleteLater)
+        controller = DesktopGoose(settings, lambda: AIConfig("", ""))
+        self.addCleanup(controller.deleteLater)
+        self.assertEqual(page.drag_reach.value(), 36)
+        page.goose_enabled.setChecked(False)
+        page.drag_reach.setValue(43)
+        self.assertTrue(page.save_drag_reach())
+        save.assert_called_once_with({key: "43"})
+        changed.assert_called_once_with({key: "43"})
+        self.assertEqual(controller._configuration()["GooseDragReachPx"], 43)
+        self.assertTrue(controller._configuration()["GooseStockStop"])
+        self.assertTrue(page.restore_goose_motion())
+        self.assertEqual(settings[key], "43")
+        save.return_value = False
+        changed.reset_mock()
+        page.drag_reach.setValue(22)
+        self.assertFalse(page.save_drag_reach())
+        changed.assert_not_called()
+        self.assertEqual(settings[key], "43")
+        for value, expected in [("17", 18), ("49", 48), ("bad", 36), (None, 36)]:
+            settings[key] = value
+            self.assertEqual(controller._configuration()["GooseDragReachPx"], expected)
+
     def test_mod_confirms_motion_and_disconnect_clears_status(self):
         controller = DesktopGoose({"desktop_goose_enabled": "1"}, lambda: AIConfig("", ""))
         self.addCleanup(controller.deleteLater)

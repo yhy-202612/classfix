@@ -232,11 +232,16 @@ class MainWindow(QMainWindow):
         self.stack.present(viewport, 1 if forward else -1)
         self.stack.setAccessibleName(dict(NAV)[key])
         self.current_key = key
-        if "transfer" in (previous, key) and "settings" in self.pages:
-            self.pages["settings"][0].select_surface()
         self.nav_buttons[key].setChecked(True)
         self.nav_lens.select(self.nav_buttons[key] if key in HEADER_ROUTES else None)
         self.rail_lens.select(self.rail_buttons.get(key) if key in self.rail_modules else None)
+        if "transfer" in (previous, key) and "settings" in self.pages:
+            switching_to_native = key == "transfer" and self.surfaces.currentIndex() != 0
+            self.pages["settings"][0].select_surface()
+            if switching_to_native:
+                # Flush the complete Qt surface as soon as the glass HWND hides,
+                # before the deferred transfer session creates its own HWND.
+                self.surfaces.currentWidget().repaint()
         if hasattr(page, "refresh_on_open"):
             page.refresh_on_open()
         self.sync_workspace()

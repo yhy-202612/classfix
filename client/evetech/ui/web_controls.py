@@ -72,7 +72,7 @@ class SettingsBridge(QObject):
         self.workspace = Workspace(p.window(), self.schedule)
         self.last_payload = None
         for item in (p.event_log_status, p.update_status, p.ai_status, p.ollama_status, p.detected,
-                     g.goose_status, g.goose_availability, g.goose_motion_status, g.wander_status, w.wallpaper_status):
+                     g.goose_status, g.goose_availability, g.drag_status, g.goose_motion_status, g.wander_status, w.wallpaper_status):
             item.textChanged.connect(self.schedule)
         for item in (g.goose_enabled, g.goose_debug, g.goose_weekends, g.goose_stock_stop,
                      g.touch_keyboard, w.bing_at_login, p.monitor):
@@ -80,7 +80,7 @@ class SettingsBridge(QObject):
         for item in (g.goose_controls, g.goose_choose, w.aurora_apply, p.ollama_refresh,
                      p.update_button, p.local_button):
             item.installEventFilter(self)
-        for item in (g.goose_progress, *(c for c, scale in g.goose_motion.values())):
+        for item in (g.goose_progress, g.drag_reach, *(c for c, scale in g.goose_motion.values())):
             item.valueChanged.connect(self.schedule)
         p.update_progress.valueChanged.connect(self.schedule)
         g.goose_folder.textChanged.connect(self.schedule)

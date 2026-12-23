@@ -7,7 +7,14 @@ namespace ClassroomGoose
     internal sealed class DragFeet
     {
         // Distance from the actual body centre, including the vertical leg length.
-        internal const float MaxReach = 26f;
+        private const int DefaultReach = 36;
+        private float maxReach = DefaultReach;
+
+        internal void Configure(int? pixels)
+        {
+            maxReach = Math.Max(18, Math.Min(48, pixels ?? DefaultReach));
+        }
+
         private Vector2 last, trail, left, right;
         private float lastTime, phase;
 
@@ -20,11 +27,11 @@ namespace ClassroomGoose
             lastTime = phase = 0f;
         }
 
-        internal static Vector2 Limit(Vector2 point, Vector2 center)
+        internal Vector2 Limit(Vector2 point, Vector2 center)
         {
             Vector2 offset = point - center;
             float distance = Vector2.Magnitude(offset);
-            return distance > MaxReach ? center + offset * (MaxReach / distance) : point;
+            return distance > maxReach ? center + offset * (maxReach / distance) : point;
         }
 
         internal void Update(ProceduralFeets feet, Vector2 position, Vector2 center, float direction, float now)

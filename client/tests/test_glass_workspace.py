@@ -42,6 +42,21 @@ class GlassWorkspaceTest(unittest.TestCase):
         self.app.processEvents()
         self.page = self.window.pages["settings"][0]
 
+    def test_goose_drag_distance_saves_through_glass_controls(self):
+        self.page.using_web = lambda: True
+        self.page.controls_bridge = Mock()
+        self.page.controls_view = QWidget()
+        self.window.surfaces.addWidget(self.page.controls_view)
+        goose = self.window.navigate("goose")
+        goose.goose_controls.setEnabled(True)
+        goose.goose_stock_stop.setChecked(True)
+        view = Workspace(self.window, lambda *_: None)
+        view.snapshot()
+        self.assertTrue(view.perform("goose", goose.drag_reach._workspace_key, "input", "42"))
+        self.assertTrue(view.perform("goose", goose.apply_drag._workspace_key, "press", ""))
+        self.assertEqual(self.store.settings()["desktop_goose_drag_reach_px"], "42")
+        self.assertIn("42", goose.drag_status.text())
+
     def test_popup_seconds_persist_in_both_modes_and_reject_bad_values(self):
         import json
         from evetech.ui.weblayer import JsApi

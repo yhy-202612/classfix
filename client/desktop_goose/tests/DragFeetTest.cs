@@ -26,6 +26,7 @@ namespace ClassroomGoose
             var home = new Vector2(1530, 800);
             const float angle = 180f;
             WanderStop.Stand(feet, home, angle);
+            motion.Configure(26);
             motion.Begin(feet, home);
             float now = 0f;
             // Fast pull up and left, pause and reverse between successive paints.
@@ -56,6 +57,7 @@ namespace ClassroomGoose
             Vector2 side = Vector2.GetFromAngleDegrees(angle + 90f) * feet.feetDistanceApart;
             Vector2 offset = new Vector2(0, -14);
             WanderStop.Stand(feet, home, angle);
+            motion.Configure(26);
             motion.Begin(feet, home);
             feet.lFootMoveTimeStart = feet.rFootMoveTimeStart = 1f;
             float low = 0, high = 0, lag = 0;
@@ -89,12 +91,21 @@ namespace ClassroomGoose
         {
             var center = new Vector2(120, -50);
             var near = center + new Vector2(12, 16);
-            Check(Vector2.Distance(DragFeet.Limit(near, center), near) == 0, "In-range foot changed");
+            var motion = new DragFeet();
+            Check(Vector2.Distance(motion.Limit(near, center), near) == 0, "In-range foot changed");
             var far = center + new Vector2(30, 40);
-            Check(Vector2.Distance(DragFeet.Limit(far, center), center + new Vector2(15.6f, 20.8f)) < 0.001f,
+            foreach (int? limit in new int?[] { null, -1, 18, 26, 36, 42, 48, 999 })
+            {
+                motion.Configure(limit);
+                float expected = Math.Max(18, Math.Min(48, limit ?? 36));
+                Check(Math.Abs(Vector2.Distance(motion.Limit(far, center), center) - expected) < 0.001f,
+                      "Changed setting not applied");
+            }
+            motion.Configure(26);
+            Check(Vector2.Distance(motion.Limit(far, center), center + new Vector2(15.6f, 20.8f)) < 0.001f,
                   "Radial clamp changed direction");
             CheckReversal();
-            int cases = 3;
+            int cases = 11;
             foreach (int fps in new[] { 15, 24, 30, 60, 120, 144 })
             foreach (float angle in new[] { -179f, -90f, -35f, 0f, 63f, 90f, 180f })
             {
