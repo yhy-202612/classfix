@@ -134,7 +134,7 @@ namespace ClassroomGoose
             {
                 if (allowClicks || !shown) return;
                 var head = goose.rig.neckHeadPoint;
-                canvas.Invalidate(new Rectangle((int)head.x - 24, (int)head.y - 38, 48, 54));
+                canvas.Invalidate(new Rectangle((int)head.x - 28, (int)head.y - 40, 56, 56));
             });
             goose.render = (entity, graphics) =>
             {
