@@ -1,0 +1,175 @@
+name: Build and verify EveTech 1.9.41
+on:
+  push:
+    branches: [release/assemble-1.9.41]
+permissions:
+  contents: read
+env:
+  SOURCE: f30877c2e72020059b92c1db2deeb7b484c0224c
+  PYTHONUTF8: '1'
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: client
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f30877c2e72020059b92c1db2deeb7b484c0224c
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.4'
+          architecture: x64
+      - name: Check release code and install pinned dependencies
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE) { throw 'Unexpected checkout' }
+          python -m pip install --disable-pip-version-check -r requirements-build.txt
+      - name: Compile the helper and the plugin with the verified Goose 0.31 SDK
+        run: |
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'goose-sdk'
+          python -c "from evetech.goose_install import install_goose; print(install_goose())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $folder = Join-Path $env:EVETECH_DATA_DIR 'desktop-goose\v0.31'
+          .\desktop_goose\build.ps1 -DesktopGooseFolder $folder
+          Copy-Item "$folder\GooseModdingAPI.dll" .\desktop_goose\dist
+          & .\desktop_goose\dist\Smoke.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash .\desktop_goose\dist\EveTechGoose.exe,.\desktop_goose\dist\EveTechGooseMod.dll | Format-List
+      - name: Compile EveTech.exe with the repository build steps up through PyInstaller
+        run: |
+          $script = Get-Content -Raw .\build-exe.ps1
+          $end = $script.IndexOf('$output = Join-Path $Destination')
+          if ($end -lt 1) { throw 'Could not identify the end of the freeze step' }
+          $script.Substring(0,$end) | Set-Content -Encoding UTF8 .\freeze-1941.ps1
+          .\freeze-1941.ps1 -Python (Get-Command python).Source -Destination "$PWD\frozen"
+          if (!(Test-Path frozen\EveTech\EveTech.exe)) { throw 'Missing EXE' }
+      - name: Verify the three official baselines and APO sources
+        shell: python
+        run: |
+          import hashlib, subprocess, zipfile, shutil
+          from pathlib import Path
+          def fetch(v, name, digest):
+              dst = Path('bases') / name
+              dst.parent.mkdir(exist_ok=True)
+              subprocess.run(['curl.exe','-fsSL','--retry','3','-o',str(dst),
+                              f'https://github.com/yhy-202612/classfix/releases/download/v{v}/{name}'], check=True)
+              assert hashlib.sha256(dst.read_bytes()).hexdigest() == digest, name
+              print('Verified', name, digest, flush=True)
+              return dst
+          for v,digest in {
+              '1.9.40':'fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5',
+              '1.9.38':'b7898c2925242373446111d7a5cb326d3844df7fe07b56e3dbe9fb5bef0552d6',
+              '1.9.37':'e882e75f0835218142a81ba21087b6d7c0c37676f390360591b829134fdeed14'
+          }.items():
+              with zipfile.ZipFile(fetch(v,f'EveTech-{v}-Windows-x64.zip',digest)) as z:
+                  z.extractall(Path('bases') / v)
+          fetch('1.9.40','EqualizerAPO-src-1.4.2.zip','bacd5c78be71f3aaab010684ab39f0e5c1bbb45fcd75cbb92c103a145a731dc4')
+          dest = Path('dist/EveTech')
+          shutil.copytree('bases/1.9.40/EveTech', dest)
+          shutil.copy2('frozen/EveTech/EveTech.exe',dest)
+          for name in ('EveTechGoose.exe','EveTechGooseMod.dll'):
+              shutil.copy2(Path('desktop_goose/dist') / name, dest / 'tools')
+      - name: Build the full ZIP, incremental packages and downloader
+        shell: python
+        run: |
+          import json, sys, subprocess, shutil, zipfile, hashlib
+          from pathlib import Path
+          def run(script,*args):
+              subprocess.run([sys.executable, 'tools/'+script+'.py',*args],check=True)
+          versions = ['1.9.40','1.9.38','1.9.37']
+          dist = Path('dist/EveTech')
+          release = Path('release')
+          run('ship','package','--dist',dist,'--base-dir','bases/1.9.40/EveTech','--previous',versions[0],
+              '--notes','release-notes-1.9.41.md')
+          full = release/'EveTech-1.9.41-Windows-x64.zip'
+          with zipfile.ZipFile(full) as z:
+              z.extractall('actual')
+          for v in versions:
+              base = f'bases/{v}/EveTech'
+              name = f'{v}-to-1.9.41.zip'
+              if v != versions[0]:
+                  run('make_delta','--old',base,'--new',dist,'--out','delta','--full-size',str(full.stat().st_size),
+                      '--update-json','release/update.json','--patch-url',
+                      f'https://github.com/yhy-202612/classfix/releases/download/v1.9.41/{name}')
+              shutil.copy2(Path('delta')/name, release)
+              with zipfile.ZipFile(release/name) as z:
+                  meta = json.loads(z.read('patch.json'))
+                  assert meta['from']==v and meta['to']=='1.9.41'
+                  if v==versions[0]:
+                      assert set(meta['files'])=={'EveTech.exe','README.md','evetech-package.json','tools/EveTechGoose.exe','tools/EveTechGooseMod.dll'}
+                      assert not meta['deletes']
+              run('verify_delta','--old',base,'--new','actual/EveTech','--patch',release/name)
+          shutil.copy2('bases/EqualizerAPO-src-1.4.2.zip', release)
+          run('build_setup',release)
+          manifest = json.loads((release/'update.json').read_bytes())
+          assert [p['from'] for p in manifest['patches']]==versions
+          for item in [manifest,*manifest['patches']]:
+              file = release/item['url'].split('/')[-1]
+              assert file.stat().st_size == item['size'] and hashlib.sha256(file.read_bytes()).hexdigest()==item['sha256']
+          assert len(list(release.iterdir()))==9
+          (release/'sha256.txt').write_text(''.join(f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n'
+                for f in sorted(release.iterdir()) if f.name!='sha256.txt'),encoding='utf-8',newline='\n')
+          for f in sorted(release.iterdir()):
+              print(f.name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
+      - name: Test the packed Windows app, settings, transfer SDK and installer window
+        run: |
+          $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'eve-smoke'
+          $report = Join-Path $env:RUNNER_TEMP 'smoke-result.json'
+          $p = Start-Process '.\actual\EveTech\EveTech.exe' -ArgumentList '--quick-smoke-test',"`"$report`"" -PassThru
+          if (!$p.WaitForExit(90000)) { throw 'Application timeout' }
+          Get-Content $report
+          $r = Get-Content -Raw $report | ConvertFrom-Json
+          if ($p.ExitCode -or !$r.window -or !$r.transfer_sdk -or $r.version -ne '1.9.41') { throw 'Client failed smoke' }
+          $setup = Start-Process '.\release\EveTechSetup.exe' -PassThru
+          for ($i=0; $i -lt 60 -and !$setup.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $setup.Refresh() }
+          if (!$setup.MainWindowHandle) { throw 'Missing setup window' }
+          $setup.MainWindowTitle
+          if (!$setup.CloseMainWindow() -or !$setup.WaitForExit(15000) -or $setup.ExitCode) { throw 'Setup exit failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-1941
+          path: client/release/
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patch-1941
+          path: |
+            client/release/1.9.40-to-1.9.41.zip
+            client/release/update.json
+            client/release/sha256.txt
+          retention-days: 7
+          if-no-files-found: error
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f30877c2e72020059b92c1db2deeb7b484c0224c
+          persist-credentials: false
+          sparse-checkout: client/release-notes-1.9.41.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-1941
+          path: checked
+      - name: Stage the nine verified assets as a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd checked
+          sha256sum -c sha256.txt
+          test "$(find . -type f | wc -l)" = 9
+          gh release create v1.9.41 --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --draft \
+            --title 'EveTech 1.9.41 · 桌鹅圣诞帽贴合与眨眼修正' \
+            --notes-file ../client/release-notes-1.9.41.md ./*
