@@ -115,6 +115,15 @@ jobs:
                 for f in sorted(release.iterdir()) if f.name!='sha256.txt'),encoding='utf-8',newline='\n')
           for f in sorted(release.iterdir()):
               print(f.name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patch-1941
+          path: |
+            client/release/1.9.40-to-1.9.41.zip
+            client/release/update.json
+            client/release/sha256.txt
+          retention-days: 7
+          if-no-files-found: error
       - name: Test the packed Windows app, settings, transfer SDK and installer window
         run: |
           $env:EVETECH_DATA_DIR = Join-Path $env:RUNNER_TEMP 'eve-smoke'
@@ -125,8 +134,13 @@ jobs:
           $r = Get-Content -Raw $report | ConvertFrom-Json
           if ($p.ExitCode -or !$r.window -or !$r.transfer_sdk -or $r.version -ne '1.9.41') { throw 'Client failed smoke' }
           $setup = Start-Process '.\release\EveTechSetup.exe' -PassThru
-          for ($i=0; $i -lt 60 -and !$setup.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $setup.Refresh() }
-          if (!$setup.MainWindowHandle) { throw 'Missing setup window' }
+          if (!$setup.WaitForInputIdle(30000)) { throw 'Setup not ready' }
+          for ($i=0; $i -lt 80; $i++) {
+            Start-Sleep -Milliseconds 250
+            $setup.Refresh()
+            if ($setup.MainWindowHandle -ne [IntPtr]::Zero -and $setup.MainWindowTitle -like '*EveTech*') { break }
+          }
+          if ($setup.MainWindowHandle -eq [IntPtr]::Zero -or $setup.MainWindowTitle -notlike '*EveTech*') { throw 'Missing setup window' }
           $setup.MainWindowTitle
           if (!$setup.CloseMainWindow() -or !$setup.WaitForExit(15000) -or $setup.ExitCode) { throw 'Setup exit failed' }
       - uses: actions/upload-artifact@v4
@@ -135,15 +149,6 @@ jobs:
           path: client/release/
           compression-level: 0
           retention-days: 5
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: patch-1941
-          path: |
-            client/release/1.9.40-to-1.9.41.zip
-            client/release/update.json
-            client/release/sha256.txt
-          retention-days: 7
           if-no-files-found: error
   draft:
     needs: verify
