@@ -2,9 +2,12 @@
 
 EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint 与 WPS 演示。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 的文件级诊断、打包和加载已接入；放映自动化按 WPS 版本能力尝试，目标教室的多版本真机验收仍待完成。
 
-## 1.9.40 后续开发 · 桌鹅圣诞帽（未发布）
+## 1.9.41 桌鹅圣诞帽
 
-- 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。没有改动拖动、截图隐藏、更新源及版本号。
+- 发布分支 `release/1.9.41` 直接接续 `feat/goose-santa-angles-1940` 的 3c59a98，包含 1.9.40 正式版及贴合修正 f7c23d2。发布状态以 GitHub Latest Release 和 update.json 为准。
+- 计划从 1.9.40、1.9.38、1.9.37 各提供直升补丁，沿用 1.9.40 已校验的运行库和配套文件，重建主程序、桌鹅助手、Mod 和统一下载器。旧试用 ZIP 不能用作线上增量包。
+
+- 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。保留拖动、截图隐藏和启动动画。
 - 12 月 24 日调整帽檐贴合和遮挡。桌面和窝内都先画眼睑，最后画帽子，取消将眼睛重绘到绒边上的逻辑。沿头部朝向调整帽檐高度与前后位置，侧面遮住远眼，转身时遮住眼睛和部分喙。收拢帽尖过中线时的轮廓，修正约 128° 和 308° 的转向突变。
 - `client/desktop_goose/tools/BakeSantaHat.cs` 离线输出 96 个方向的手绘帽子，每格 54×48。修改图稿后重新生成 `assets/santa-hat.png` 并通过 `desktop_goose/build.ps1` 重新嵌入助手、Mod 和 Smoke。
 - Mono C# 5 独立测试了日期、96 个朝向、冬青遮挡、帽檐与头部重叠范围和首尾环绕。用官方 v0.31 UpdateRig、RenderGoose 和测试画笔离屏核查 8,640 组姿势，未出现正面眼睛被挡、背面眼睛透出或喙穿过帽顶。[Windows 构建和完整 Smoke](https://github.com/yhy-202612/classfix/actions/runs/51461746087) 通过。
