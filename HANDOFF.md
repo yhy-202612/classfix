@@ -4,16 +4,16 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 1.9.41 桌鹅圣诞帽
 
-- 发布分支 `release/1.9.41` 直接接续 `feat/goose-santa-angles-1940` 的 3c59a98，包含 1.9.40 正式版及贴合修正 f7c23d2。发布状态以 GitHub Latest Release 和 update.json 为准。
-- 计划从 1.9.40、1.9.38、1.9.37 各提供直升补丁，沿用 1.9.40 已校验的运行库和配套文件，重建主程序、桌鹅助手、Mod 和统一下载器。旧试用 ZIP 不能用作线上增量包。
-
-- 基于 `feat/evetech-splash-goose-motion` 8192032。保留 2026 年 12 月 23 至 25 日本地日期和窝内跨日刷新。保留拖动、截图隐藏和启动动画。
+- [v1.9.41](https://github.com/yhy-202612/classfix/releases/tag/v1.9.41) 已正式发布并确认 Latest。标签指向 `release/1.9.41` 的 f30877c，接续 `feat/goose-santa-angles-1940` 的 3c59a98，包含 1.9.40 正式版及贴合修正 f7c23d2。保留 2026 年 12 月 23 日至 25 日的本地日期限制、窝内跨日刷新、拖动惯性、截图隐藏和启动动画。
+- [Windows 构建](https://github.com/yhy-202612/classfix/actions/runs/51485546366) 在辅助分支 `release/assemble-1.9.41` 检出同一提交，沿用 1.9.40 运行库和配套文件。重建主程序、桌鹅助手、Mod 和统一下载器。完整包共 120870833 字节，SHA-256 为 `ab91e47a357ae7ccbb93c6d161577bd50a5d5afb2df7022cb1b9f5a126045989`。1.9.40 直升补丁共 4184033 字节，SHA-256 为 `f929832a058556ffb1a9d60b6bfd99d5c06762b270dde4c3fc0309bf2f954853`。
+- 75 项更新和安装测试、Windows 桌鹅 Smoke、主窗口、设置页、传输 SDK 与下载器启动退出测试通过。核验 9 个发布附件。1.9.40、1.9.38、1.9.37 三条直升路径均更新 5 个文件，保留 415 个。用三个旧版的更新模块通过公开主清单选包、下载、校验、离线识别和暂存，按替换清单应用后与完整包逐文件一致。
+- 确认正式补丁的两个桌鹅文件都内嵌新版图稿。加载补丁中的 DLL 复核了 96 个方向、480 帧眨眼和 6,480 组眨眼与窝内平移姿势。升级后应通过 EveTech 重启桌鹅，使临时运行目录载入新 DLL。旧试用 ZIP 不可用作线上增量包。
 - 12 月 24 日调整帽檐贴合和遮挡。桌面和窝内都先画眼睑，最后画帽子，取消将眼睛重绘到绒边上的逻辑。沿头部朝向调整帽檐高度与前后位置，侧面遮住远眼，转身时遮住眼睛和部分喙。收拢帽尖过中线时的轮廓，修正约 128° 和 308° 的转向突变。
 - `client/desktop_goose/tools/BakeSantaHat.cs` 离线输出 96 个方向的手绘帽子，每格 54×48。修改图稿后重新生成 `assets/santa-hat.png` 并通过 `desktop_goose/build.ps1` 重新嵌入助手、Mod 和 Smoke。
 - Mono C# 5 独立测试了日期、96 个朝向、冬青遮挡、帽檐与头部重叠范围和首尾环绕。用官方 v0.31 UpdateRig、RenderGoose 和测试画笔离屏核查 8,640 组姿势，未出现正面眼睛被挡、背面眼睛透出或喙穿过帽顶。[Windows 构建和完整 Smoke](https://github.com/yhy-202612/classfix/actions/runs/51461746087) 通过。
 - 试用 ZIP 的 SHA-256 为 `ec39635117b0dcfb2967539e9373e6e916a1b2a9cb92edcca0653425ed2640cb`。包内助手和 Mod 的校验值与构建记录一致，Mono 离屏载入成品 DLL 复核 6,480 组眨眼与窝内平移姿势，96 个朝向的头部图像与源码绘制结果逐像素一致。Windows 高 DPI、真实入窝动画和午夜切换仍需实机检查。
 
-## 当前基线
+## 历史发布基线
 
 - 已由 ltxfish 发布 [GitHub 正式版 v1.9.40](https://github.com/yhy-202612/classfix/releases/tag/v1.9.40)（575e371），发布后已确认 Latest。源码分支为 `feat/evetech-splash-goose-motion`，从 1.9.38 交接提交 0a879b3 接续，包含 1.9.39 的改动。选择性合入 `feat/goose-santa-2026` 的 63dc5df，保留新版鼠标捕获、惯性和截图时隐藏桌鹅的逻辑。上游 main 的 AI 设置和 DPAPI 变更仍单独维护。完整 ZIP 的 SHA-256 为 `fff124872175d8500bc93362524e808d58b0b59935c21443942cfd649bebe3d5`。
 - 1.9.39 为离线测试版，未正式发布。
