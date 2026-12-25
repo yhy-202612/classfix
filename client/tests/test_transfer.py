@@ -296,6 +296,7 @@ class TransferPageTest(unittest.TestCase):
         glass = QWidget()
         self.win.surfaces.addWidget(glass)
         self.enterContext(patch.object(prefs, "using_web", return_value=True))
+        self.enterContext(patch.object(prefs, "controls_painted", True))
         self.enterContext(patch.object(prefs, "controls_view", glass))
         self.enterContext(patch.object(prefs, "controls_bridge", Mock()))
         prefs.select_surface()

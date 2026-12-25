@@ -340,6 +340,69 @@ class GlassWorkspaceTest(unittest.TestCase):
             self.assertEqual(glass_enabled(), material == "glass")
             self.assertEqual(self.store.settings()["ui_material"], material)
 
+    def test_glass_surface_waits_for_first_paint(self):
+        p = self.page
+        view = QWidget()
+        self.window.surfaces.addWidget(view)
+        p.controls_view = view
+        p.controls_ready = True
+        p.controls_painted = False
+        p.select_surface()
+        self.assertEqual(self.window.surfaces.currentIndex(), 0)
+        SettingsBridge(view, p).painted("light")
+        self.assertTrue(p.controls_painted)
+        self.assertIs(self.window.surfaces.currentWidget(), view)
+
+    def test_glass_publishes_state_before_first_paint_without_switching(self):
+        p = self.page
+
+        class View(QWidget):
+            def page(self):
+                return self
+
+            def setBackgroundColor(self, _color):
+                pass
+
+        p.controls_view = View()
+        p.controls_bridge = Mock()
+        p.controls_ready = True
+        p.controls_painted = False
+        p.sync_controls()
+        p.controls_bridge.publish.assert_called_once()
+        self.assertEqual(self.window.surfaces.currentIndex(), 0)
+
+    def test_controls_wait_for_window_to_be_shown(self):
+        p = self.page
+        self.window.hide()
+        QTest.qWait(1)
+        with patch("evetech.ui.preferences.load_settings_controls",
+                   return_value=(None, None)) as loader:
+            p.start_controls()
+            loader.assert_not_called()
+            self.assertTrue(p._window_show_filter)
+            self.window.show()
+            QTest.qWait(50)
+            loader.assert_called()
+
+    def test_switching_to_classic_releases_glass_view(self):
+        p = self.page
+        view = QWidget()
+        view.stop = Mock()
+        self.window.surfaces.addWidget(view)
+        self.window.surfaces.setCurrentWidget(view)
+        p.controls_view = view
+        p.controls_bridge = Mock()
+        p.controls_ready = True
+        p.controls_painted = True
+        p.values["ui_material"] = "classic"
+        p.start_controls()
+        view.stop.assert_called_once()
+        self.assertIsNone(p.controls_view)
+        self.assertIsNone(p.controls_bridge)
+        self.assertFalse(p.controls_ready)
+        self.assertFalse(p.controls_painted)
+        self.assertEqual(self.window.surfaces.currentIndex(), 0)
+
     def test_bridge_validates_commands_and_does_not_persist_api_secret(self):
         bridge = SettingsBridge(self.page, self.page)
         bridge.watch()

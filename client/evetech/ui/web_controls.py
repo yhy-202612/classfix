@@ -204,6 +204,9 @@ class SettingsBridge(QObject):
         transition = self.page.theme_transition
         if transition is not None and theme == self.page.values.get("theme"):
             transition.painted()
+        if not self.page.controls_painted and self.page.using_web():
+            self.page.controls_painted = True
+            self.page.select_surface()
 
     @Slot()
     def prepareSweep(self):

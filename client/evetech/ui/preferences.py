@@ -2,7 +2,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea,
@@ -315,6 +315,7 @@ class SettingsPage(QWidget):
         layout.addWidget(self.sections, 1)
         self.controls_view = self.controls_bridge = None
         self.controls_ready = False
+        self.controls_painted = False
         self.controls_start = QTimer(self, singleShot=True)
         self.controls_start.timeout.connect(self.start_controls)
         self.controls_start.start(0)
@@ -329,7 +330,22 @@ class SettingsPage(QWidget):
         surfaces = getattr(self.window(), "surfaces", None)
         if surfaces is None:
             return
-        if self.controls_view is None and self.values.get("ui_material") != "classic":
+        if self.values.get("ui_material") == "classic":
+            self.release_controls()
+            self.sync_controls()
+            return
+        window = self.window()
+        if window is not None and not window.isVisible():
+            # Autostart/background launches never show the window. Construct the
+            # native controllers, but do not keep a hidden WebView2 renderer
+            # resident until the window is opened from the tray.
+            if not getattr(self, "_window_show_filter", False):
+                window.installEventFilter(self)
+                self._window_show_filter = True
+            return
+        if self.controls_view is None:
+            self.controls_ready = False
+            self.controls_painted = False
             self.controls_view, self.controls_bridge = load_settings_controls(
                 surfaces, install_root() / "examples" / "controls.html", self,
             )
@@ -346,6 +362,27 @@ class SettingsPage(QWidget):
                     self.controls_available()
         self.sync_controls()
 
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Show and watched is self.window():
+            QTimer.singleShot(0, self.start_controls)
+        return super().eventFilter(watched, event)
+
+    def release_controls(self):
+        """Free the WebView2 runtime after switching back to the native UI."""
+        view = self.controls_view
+        if view is not None:
+            surfaces = getattr(self.window(), "surfaces", None)
+            if surfaces is not None:
+                surfaces.removeWidget(view)
+                surfaces.setCurrentIndex(0)
+            stop = getattr(view, "stop", None)
+            if callable(stop):
+                stop()
+            view.deleteLater()
+        self.controls_view = self.controls_bridge = None
+        self.controls_ready = False
+        self.controls_painted = False
+
     def controls_available(self):
         self.controls_ready = True
         self.controls_bridge.watch()
@@ -353,6 +390,7 @@ class SettingsPage(QWidget):
 
     def controls_terminated(self, _status, _code):
         self.controls_ready = False
+        self.controls_painted = False
         self.sync_controls()
 
     def using_web(self):
@@ -360,8 +398,11 @@ class SettingsPage(QWidget):
 
     def select_surface(self):
         # Keep network content out of the local workbench and its JS bridge.
+        # The bridge announces readiness before React has painted the first
+        # frame; keep the native page visible until that frame is on screen so
+        # a cold WebView2/WebGL start never exposes a blank window.
         window = self.window()
-        if self.using_web() and window.current_key != "transfer":
+        if self.using_web() and self.controls_painted and window.current_key != "transfer":
             window.surfaces.setCurrentWidget(self.controls_view)
         else:
             window.surfaces.setCurrentIndex(0)
@@ -370,6 +411,8 @@ class SettingsPage(QWidget):
         if self.using_web():
             self.controls_view.page().setBackgroundColor(self.app.palette().window().color())
             self.controls_bridge.publish()
+            if not self.controls_painted:
+                self.show_native(self.active_section if self.active_section in self.section_widgets else "appearance")
             self.select_surface()
         else:
             if self.controls_bridge is not None and hasattr(self.controls_bridge, "rescan"):
