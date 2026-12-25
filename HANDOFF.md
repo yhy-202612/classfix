@@ -2,6 +2,15 @@
 
 EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint 与 WPS 演示。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 的文件级诊断、打包和加载已接入；放映自动化按 WPS 版本能力尝试，目标教室的多版本真机验收仍待完成。
 
+## 1.9.43 性能优化
+
+- [v1.9.43](https://github.com/yhy-202612/classfix/releases/tag/v1.9.43) 已正式发布并确认 Latest。发布提交 `3d344fb`（`release: EveTech 1.9.43`），标签 `v1.9.43`。包含 `ad576d5` 的三项性能改动：玻璃首帧前保留原生设置页、`--background` 且窗口未显示时不创建 WebView2、显式切回经典后释放 WebView2。实现和测量见下方「性能与内存诊断（2026-12-25，随 1.9.43 发布）」。
+- 使用 Windows Python 3.13.15、PySide6 6.8.3、PyInstaller 6.22.3。`ship.py test` 门槛通过。完整包 120177843 字节，SHA-256 `7725d9e8eba70c2ea1232608a94f5e28d04b2222e8678c1f80098c55f625f7f3`；上版增量 `1.9.42-to-1.9.43.zip` 4220517 字节，SHA-256 `f78f3b092c943b5ffdf059db5ba9c92091c96b726a9a4e195a9ea86a7fd2ae71`。完整包由 [GitHub Actions 组包任务](https://github.com/yhy-202612/classfix/actions/runs/51788962491) 用 1.9.42 完整包与增量重建并校验。
+- 本版共 7 个发布资产：完整包、`1.9.42-to-1.9.43.zip`、`EveTechSetup.exe`（28672 字节，SHA-256 `c4f33ce31fd5445d5b34c28ca1f0dc24196503af118c70dd909030f76c7178b2`）、`EqualizerAPO-src-1.4.2.zip`（37939831 字节，SHA-256 `bacd5c78be71f3aaab010684ab39f0e5c1bbb45fcd75cbb92c103a145a731dc4`）、`update.json`、`sha256.txt`、`zip-recipe.json`。公开主清单已核对为 1.9.43。
+- `update.json` 仅为 1.9.42 提供增量；1.9.42 客户端选 `patch`，1.9.41 客户端无对应补丁并回退 `full`。`verify_delta.py` 核对 1.9.42→1.9.43：4 个文件变化、428 个沿用、0 个删除，覆盖后与全量目录逐文件一致。
+- 本次按精简流程发布：只跑 `ship.py test`、打包版和安装版 `--quick-smoke-test`，未重跑全量回归（性能改动的 669 项全量回归记录见性能小节）。构建时 `ship.py build` 仍因 `C:\Users\seanx\.cache\evetech` 不可写停在组件阶段，改用手工 `bundle_components.py --cache C:\Users\seanx\Desktop\何意味\_build\evetech-cache` 并 `write_package_meta.py` 补齐；`build_setup.py` 使用可写 `TEMP/TMP`。`ship.py publish` 仍然只上传增量、recipe、update.json 和 sha256.txt，本次沿用临时脚本补传下载器与 APO 源码并在云端组包成功后发布，发布工具本身未改。
+- 本机安装：原 1.9.42 备份到 `%LOCALAPPDATA%\Programs\EveTech-1.9.42-backup-20261225-210307`，已安装 1.9.43 到 `%LOCALAPPDATA%\Programs\EveTech`；安装版快速冒烟输出 `version: 1.9.43`、`window: true`、`sections` 四项、`transfer_sdk: true`，退出码 0，耗时约 3.2 秒。工作区归档在 `EveTech-1.9.43-Windows-x64\EveTech`。用户数据目录未覆盖。
+
 ## 1.9.42 AI 模型配置与 API key 保存
 
 - [v1.9.42](https://github.com/yhy-202612/classfix/releases/tag/v1.9.42) 已正式发布并确认 Latest。发布提交 `cb6e035`（`release: EveTech 1.9.42`），标签 `v1.9.42`。本版基于合并后的 `main`（`aa07258`），包含 1.9.34–1.9.41 发布线以及 AI 模型配置、DPAPI API key 保存。
@@ -25,8 +34,8 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线（2026-12-25 合并后）
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.42](https://github.com/yhy-202612/classfix/releases/tag/v1.9.42)。本机已安装 `1.9.42`（`%LOCALAPPDATA%\Programs\EveTech`）；原 1.9.33 备份为 `EveTech-1.9.33-backup-20261225-123009`。发布后 `main` 另有未发布的性能改动：玻璃界面等待首帧后才切换、窗口隐藏时不创建 WebView2、切回经典时释放 WebView2（见下方「性能与内存诊断（2026-12-25，未发布）」），尚未进入安装包。
-- 2026-12-25 已将 `origin/release/1.9.41`（53389ad）合入 `main`，保留 1.9.34–1.9.41 发布线和 main 上原有的 AI 模型配置、DPAPI API key 保存及 Python 3.13.15 开发环境改动；随后发布为 1.9.42。源码 `VERSION` 为 **1.9.42**。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.43](https://github.com/yhy-202612/classfix/releases/tag/v1.9.43)。本机已安装 `1.9.43`（`%LOCALAPPDATA%\Programs\EveTech`）；1.9.42 备份为 `EveTech-1.9.42-backup-20261225-210307`。
+- 2026-12-25 已将 `origin/release/1.9.41`（53389ad）合入 `main`，保留 1.9.34–1.9.41 发布线和 main 上原有的 AI 模型配置、DPAPI API key 保存及 Python 3.13.15 开发环境改动；随后发布为 1.9.42，并发布 1.9.43 性能优化。源码 `VERSION` 为 **1.9.43**。
 - 合并时保留两边功能，解决了 `HANDOFF.md`、`client/.gitignore`、`client/evetech/ai.py`、`client/evetech/desktop_goose.py`、`client/examples/controls.html` 的冲突；`controls.html` 用合并后的源码重新生成。正式版 `v1.9.41` 的发布包不包含 AI 设置和 API key 保存。
 - 合并前 main 的 AI 设置/DPAPI 变更及验证记录见下方「AI 模型配置与 API key 保存（2026-12-20，随 1.9.42 发布）」。
 - 2026-12-25 合并后（1.9.42 发布前）验证：完整 `unittest discover` 为 `Ran 665 tests`，6 项跳过；`test_transfer.py` 补齐本机 WebView2 SDK 后 19 项通过。唯一失败是 `test_overlay.py::test_error_bottom_edge_moves_between_seconds_and_slides_out` 在整套满载时的 70ms 动画时序断言，单独运行及整个 `test_overlay.py` 模块重跑通过，未修改该测试。AI、桌鹅、截图、设置页和玻璃路由针对性回归通过；`tools/quick_check.py` 通过，源码 `--quick-smoke-test` 输出 `version: 1.9.41`、`window: true`、`sections` 四项。合并后的 `controls.html` 已核对包含发布线的 `repairs` 路由及 AI 设置/已保存密钥提示，无头浏览器预览无 JS 运行时错误。
@@ -170,15 +179,15 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 验证（2026-12-20）：Python 3.13.15 / PySide6 6.8.3 / PyInstaller 6.22.3（`client/.venv`）通过 `test_ai_profiles.py`（7 项）、`test_ai_settings.py`（11 项）、`test_ai_credentials.py`（4 项）及既有 `test_ai_storage.py`、`test_api_providers.py`、`test_ollama.py`、`test_deepseek_shortcut.py`、`test_desktop_goose.py`、`test_screenshot.py`、`test_glass_workspace.py`、`test_settings_layout.py`、`test_download_progress.py`、`test_shell.py`、`test_modules.py`、`test_performance.py`；`tools/quick_check.py` 通过。另用临时数据目录实际跑过“保存 → 关闭 → 新设置页读回”的默认 DPAPI 存储路径，并验证密钥文件不含明文；液态玻璃页用无头 Chrome + 真实设置状态快照预览了提供商列表、编辑卡片、已保存密钥提示/清除入口、模型选项和推理等级，无 JS 运行时错误；**尚未在真实 WebView2 和真实点击中验收，也未在目标教室机复测**。
 - 后续：为推理档位增加请求选择入口；把获取可用模型改成后台任务；在真实 WebView2 和经典界面验收。根 README、客户端 README、发布说明和 AI 使用说明已随 1.9.42 更新。
 
-### 性能与内存诊断（2026-12-25，未发布）
+### 性能与内存诊断（2026-12-25，随 1.9.43 发布）
 
 - **测量条件与结论。** 本机 Windows，WebView2 Runtime 159.0.4402.78，Python 3.13.15 / PySide6 6.8.3；源码用真实 Windows QPA 和隔离数据目录。原生窗口显示约 2.0–2.6 秒；液态玻璃的 JS 桥约 2.9–3.5 秒就绪，但真正首帧在全新的 WebView2 配置下要 8.4–10.1 秒，暖配置约 3.2–3.4 秒。首次玻璃首帧的额外成本与首屏 WebGL 初始化有关：临时用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-3d-apis` 时首帧约 4.3 秒。
-- **内存。** 安装版 1.9.42 的 45 秒隔离采样中，液态玻璃进程树总 RSS 约 698 MB、private 约 413 MB（主进程约 244 MB，另有 6 个 WebView2 子进程）；经典界面约 196 MB RSS、132 MB private。内存到峰值后 20–45 秒保持稳定，没有持续增长。主要额外占用来自 WebView2/玻璃渲染，而非页面 Python 对象；原生 `create_window` 页面构造对内存的增量为几十 MB 量级。
+- **内存。** 优化前安装版 1.9.42 的 45 秒隔离采样中，液态玻璃进程树总 RSS 约 698 MB、private 约 413 MB（主进程约 244 MB，另有 6 个 WebView2 子进程）；经典界面约 196 MB RSS、132 MB private。内存到峰值后 20–45 秒保持稳定，没有持续增长。主要额外占用来自 WebView2/玻璃渲染，而非页面 Python 对象；原生 `create_window` 页面构造对内存的增量为几十 MB 量级。
 - **首屏门控。** `SettingsPage.select_surface` 原先在 JS 桥发出 `available` 时立即切到 WebView；现在等 `SettingsBridge.painted`（React 首次 state 渲染并完成两帧 rAF）后才切换，等待期间保留可用的原生设置页并保持当前设置分区同步。桥接断连/渲染进程终止时重置首帧状态，下次重新显示玻璃仍经过门控。该改动不缩短 WebGL 首帧，而是消除了“桥接已就绪、首帧尚未出现”时呈现空白 WebView 的时间窗。
 - **后台启动按需加载。** `--background` 登录启动或窗口尚未显示时，原逻辑仍会因设置页的 0 ms 计时器创建 WebView2。现在 `start_controls` 发现主窗口不可见即不创建 WebView，安装 Show 事件过滤器；用户从托盘打开窗口后才启动，并继续经过首屏门控。源码实测：后台隐藏 4 秒时没有 WebView2 子进程，进程树 RSS 约 180 MB、private 约 109 MB；`showNormal()` 后 5 秒内 WebView2 载入（此时首帧仍待完成，原生界面保持可用）。
 - **释放 WebView2。** `SettingsPage.release_controls` 在显式切回经典控件样式时从 `QStackedWidget` 移除、停止并销毁玻璃视图，关闭 WebView2 子进程；重新选择液态玻璃时再创建。源码热态切换实测，切换后 5 秒进程树总 RSS 从 591.5 MB 降到 244.7 MB、private 从 390.5 MB 降到 157.9 MB，WebView2 子进程全部退出。
 - **验证。** 新增 `test_glass_surface_waits_for_first_paint`、`test_glass_publishes_state_before_first_paint_without_switching`、`test_controls_wait_for_window_to_be_shown` 与 `test_switching_to_classic_releases_glass_view`；`test_glass_workspace.py` 18 项通过，`test_transfer.py` 临时复制 WebView2 SDK 后 19 项通过，`test_download_progress.py` 7 项通过，`tools/quick_check.py` 通过。全量 `unittest discover` 为 669 项、6 项跳过；唯一失败仍是既有 `test_overlay.py::OverlayTest::test_error_bottom_edge_moves_between_seconds_and_slides_out` 在满载时的 70 ms 动画时序偶发断言，与本次改动无关，单独复跑通过。
-- **未解决。** 冷 WebGL/WebView2 首帧本身仍约 8.4–10.1 秒，当前通过原生界面兜底改善可用性，尚未预暖 WebView2 配置或压缩首屏玻璃组件。窗口隐藏到托盘后玻璃仍常驻内存（约 0.4–0.5 GB）；未做自动卸载，因为会丢失玻璃表单中尚未保存的编辑。以上性能改动未进入 1.9.42 安装包，也未发布新版本。
+- **未解决。** 冷 WebGL/WebView2 首帧本身仍约 8.4–10.1 秒，当前通过原生界面兜底改善可用性，尚未预暖 WebView2 配置或压缩首屏玻璃组件。窗口隐藏到托盘后玻璃仍常驻内存（约 0.4–0.5 GB）；未做自动卸载，因为会丢失玻璃表单中尚未保存的编辑。上述改动已随 1.9.43 发布并安装；冷首帧限制和常驻内存策略仍待后续处理。
 
 ### 性能与使用流畅度（2026-12-20）
 
@@ -268,7 +277,7 @@ Get-Content .\quick.json
 6. **1.9.32 真机验收。** 一键校准需在有麦克风的教室机上实测 12 个频点的录制、静音/权限失败提示、取消后无残留；轻量版安装器需实测完整包下载、删除清单、缺少 `examples` 时的启动与后续升级。触控键盘语音条需在真机验证位置、点击不抢焦点、中文识别结果注入与 Win+H 回退；桌鹅需实测拖动扑腾、右键停/继续、左键呼出对话前的站姿与草窝资源显示（当前只有构建与 `Smoke.exe` 通过）。
 7. **继续压缩总启动耗时。** 1.9.33 已将 `create_window` 核心成本压到约一半，但完整到窗口仍受 PySide6 固定导入约 0.8–1.0 秒限制；2026-12-25 又测得主要等待已转移到液态玻璃：原生窗口约 2.0–2.6 秒可见，冷 WebView2 配置的玻璃首帧约 8.4–10.1 秒，暖配置约 3.2–3.4 秒。若还要求总启动再降 50%，需要轻量首屏、预暖 WebView2、拆分首屏玻璃组件或延后导入非当前页面模块等架构改造，并先在目标教室机测量首次打开页面的容器创建成本。
 8. **合并后的全量回归。** `test_overlay.py` 的 70ms 动画时序断言在整套测试满载时偶发失败、单独运行通过；下次测试前先复测并确认是否属于既有 flaky。全量运行 `test_transfer.py` 需临时从完整安装包复制 `client/tools/transfer` 的 WebView2 SDK，测试后移除，不提交二进制。
-9. **发布工具补全。** `ship.py build` 不生成 DSP 模块；干净环境需先运行 `tools/build_dsp.py`（需要 x64 MinGW g++）或携带已验证的 `evetech/_dsp_binary.py`，否则打包版会缺少实时音效。`ship.py publish` 也不会上传 `EveTechSetup.exe` 与 `EqualizerAPO` 源码，构建下载器需要可写 `TEMP/TMP`，组件缓存也需要可写目录；1.9.42 已在本次发布中手动补齐这些步骤。
+9. **发布工具补全。** `ship.py build` 不生成 DSP 模块；干净环境需先运行 `tools/build_dsp.py`（需要 x64 MinGW g++）或携带已验证的 `evetech/_dsp_binary.py`，否则打包版会缺少实时音效。`ship.py publish` 也不会上传 `EveTechSetup.exe` 与 `EqualizerAPO` 源码，构建下载器需要可写 `TEMP/TMP`，组件缓存也需要可写目录；1.9.42 和 1.9.43 均在发布时手动补齐这些步骤。
 10. **玻璃模式的内存策略。** `--background` 启动且窗口从未显示时已不再加载 WebView2；窗口打开后液态玻璃仍常驻，约多占 0.4–0.5 GB。显式切回经典会释放，隐藏到托盘不会自动卸载，以免丢失未保存的玻璃表单草稿。若后续要做后台卸载，需要先定义草稿保护、延迟和恢复体验，再在低内存机器上实测。
 
 ## 后续维护
