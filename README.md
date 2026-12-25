@@ -4,8 +4,17 @@
 
 - 官网/下载页：https://aiclass.openplays.cn/classfix/
 - EEO 风格测试页：https://aiclass.openplays.cn/classfix-eeo/
-- 客户端源码版本：**1.9.41**
+- 客户端源码版本：**1.9.42**
 - 官网下载清单版本：**1.6.3**
+
+## 1.9.42 更新
+
+- 「设置 → AI 服务」改为模型配置页：可添加多个模型提供商，模板包括 DeepSeek、MiniMax 国内站、MiniMax 国际站和本机 Ollama，也可使用自定义 API；支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Ollama 本机协议。每个模型可设置上下文窗口、最大输出、图片输入和推理等级；页面顶部可以切换当前模型，模型目录支持获取可用模型和恢复默认模型。
+- 普通 API 密钥可在保存提供商时用 Windows 数据保护加密保存在本机；编辑页会显示“使用已保存的 API key”，并可清除密钥。修改 API 地址或协议、删除提供商会清除该提供商的旧密钥。
+- DeepSeek 官方接口的六位快捷码及其解锁出的密钥仍只保留在本次运行，不写入文件。
+- 本版包含 1.9.34–1.9.41 的声音、课件跟踪、文件传输、桌鹅和圣诞帽更新；运行库升级到 Python 3.13，旧版自动更新会改用完整包。
+
+使用入口和限制见[客户端 AI 服务说明](client/README.md#配置-ai-辅助分析)，完整变更见[1.9.42 发布说明](client/release-notes-1.9.42.md)。
 
 ## 1.9.41 更新
 

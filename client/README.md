@@ -1,6 +1,12 @@
-# EveTech 1.9.41
+# EveTech 1.9.42
 
 **Classroom Troubleshooting Assistant** · 面向教师与电教委员的 Windows 原生桌面工具。支持 Microsoft PowerPoint 与 WPS 演示；WPS 的自动化能力随版本不同，详见下方说明。
+
+## 1.9.42 更新
+
+- 「设置 → AI 服务」改为模型配置页：可添加多个模型提供商，模板包括 DeepSeek、MiniMax 国内站、MiniMax 国际站和本机 Ollama，也可使用自定义 API；支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Ollama 本机协议。每个模型可设置上下文窗口、最大输出、图片输入和推理等级；页面顶部可以切换当前模型，模型目录支持获取可用模型和恢复默认模型。
+- 普通 API 密钥可在保存提供商时用 Windows 数据保护（DPAPI）加密保存在本机数据目录，编辑页会显示“使用已保存的 API key”并可清除。修改 API 地址或协议、删除提供商会清除旧密钥。DeepSeek 六位快捷码解锁出的密钥仍只保留在本次运行，不写入文件。
+- 本版包含 1.9.34–1.9.41 的声音、课件跟踪、文件传输、桌鹅和圣诞帽更新；运行库升级到 Python 3.13，旧版自动更新会改用完整包。详细的模型配置和密钥行为见下方[配置 AI 辅助分析](#配置-ai-辅助分析)。
 
 ## 1.9.41 更新
 
@@ -69,9 +75,9 @@
 
 ## DeepSeek 快捷码与桌鹅停步
 
-专用包在「设置 → AI 服务」选择 DeepSeek，保留官方地址。在「API 密钥」里输入随专用包约定的六位快捷码，点击「保存 AI 设置」即可使用。首次运行不需要登记或粘贴完整密钥。退出后需要重新输入快捷码。通用安装包不包含任何人的专用密钥，仍支持直接输入个人 API 密钥。
+专用包在「设置 → AI 服务」中编辑 DeepSeek 提供商，保留官方地址。在「API 密钥」里输入随专用包约定的六位快捷码，点击提供商编辑页的「保存」即可使用。首次运行不需要登记或粘贴完整密钥。六位快捷码解锁出的密钥只保留在本次运行，退出后需要重新输入快捷码。通用安装包不包含任何人的专用密钥，仍支持直接输入个人 API 密钥。
 
-专用配置仅限 DeepSeek 官方接口。应用不会将快捷码或解锁后的密钥写入设置数据库或 Windows 凭据管理器。旧版中曾保存的凭据仍可在 Windows 凭据管理器里手动删除。
+专用配置仅限 DeepSeek 官方接口。快捷码及解锁后的密钥只保存在当前进程内存，不写入设置数据库、Windows 凭据管理器或任何文件。普通 API 密钥的保存、清除和换地址行为见下方[配置 AI 辅助分析](#配置-ai-辅助分析)。
 
 请像保管密钥一样保管专用包和安装目录。六位码可以被离线穷举，同一设备的其他使用者也可能访问已解锁的会话。请为共享设备使用单独限额的密钥，勿将专用包转发或上传。构建通用包请使用干净目录。
 
@@ -204,10 +210,12 @@ py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheels
 
 ### 配置 AI 辅助分析
 
-1. 已经下载 Ollama 模型时，先运行 Ollama，再在「设置 → AI 服务」选择「本机 Ollama」。使用默认地址 `http://127.0.0.1:11434`，点击「刷新模型」，选中模型后点「保存 AI 设置」。本机模式可以直接调用已下载的模型，无需登录或填写 API 密钥。首次加载可能较慢。 [Ollama Windows 文档](https://docs.ollama.com/windows)
-2. 打开「设置 → AI 服务」，选择 DeepSeek、[MiniMax 国内站](https://platform.minimax.cn/docs/api-reference/text-openai-api) 或 [MiniMax 国际站](https://platform.minimax.io/docs/api-reference/text-openai-api)。地址和模型会自动填写。MiniMax 默认使用 `MiniMax-M4`，按账号权限更换模型，填写同一站点的密钥，点「保存 AI 设置」。使用「自定义 API」可填写服务商的完整 Chat Completions、Responses 或 Anthropic Messages 地址，也可填 OpenAI 兼容的 `/v1` 基址。密钥只在本次运行有效，也可由启动时的 `EVETECH_AI_KEY` 提供。换地址后请重新填写密钥。
-3. 在诊断结果页点「分析复杂情况」。选择通道和已执行的操作，检查预览，再点「确认发送并分析」。请求包括列入允许清单的检测状态、编码枚举、数值、选择题回答和少数错误码。课件、视频、路径、设备名和原始日志留在本机。
-4. AI 回复以纯文本建议显示。按建议处理后可回到结果页复测。未配置 AI 时仍可完成本地诊断。
+1. 已经下载 Ollama 模型时，先运行 Ollama，再打开「设置 → AI 服务」，点「添加模型提供商」，模板选「Ollama 本机」。确认地址 `http://127.0.0.1:11434`，展开「自定义设置」，在「模型目录」点「获取可用模型」后保存；在页面顶部「当前使用」选择模型。本机模式可以直接调用已下载的模型，无需登录或填写 API 密钥。首次加载可能较慢。 [Ollama Windows 文档](https://docs.ollama.com/windows)
+2. 配置云端或自定义 API 时，点「添加模型提供商」，选择 DeepSeek、[MiniMax 国内站](https://platform.minimax.cn/docs/api-reference/text-openai-api) 或 [MiniMax 国际站](https://platform.minimax.io/docs/api-reference/text-openai-api)，或选择「自定义 API」。模板会填入显示名称、地址和默认模型。自定义提供商可选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Ollama 本机协议；地址可填完整接口地址，也可填对应基址。填写同一站点的 API 密钥后保存，并在页面顶部选择当前模型。
+3. 模型目录可逐个编辑模型 ID、显示名称、上下文窗口、最大输出 token 数、输入类型和推理等级；输入类型决定该模型能否用于截图或图片问答。页面顶部「当前使用」用于切换当前模型。支持模型列表接口的服务可在模型目录点「获取可用模型」追加模型，也可改回模板默认模型；不支持列表接口的服务可手动添加模型。
+4. API 密钥可在编辑页输入并随提供商保存。普通密钥会用 Windows 数据保护（DPAPI）加密存放在当前用户的数据目录，重启程序后仍可使用；已保存的密钥只显示掩码，编辑页提供「清除已保存的 API 密钥」。修改 API 地址或协议、删除提供商会清除该提供商的旧密钥。DeepSeek 官方地址没有已保存密钥时，也可由启动时的 `EVETECH_AI_KEY` 提供；六位快捷码解锁的密钥仍只保留本次运行。
+5. 在诊断结果页点「分析复杂情况」。选择通道和已执行的操作，检查预览，再点「确认发送并分析」。请求包括列入允许清单的检测状态、编码枚举、数值、选择题回答和少数错误码。课件、视频、路径、设备名和原始日志留在本机。
+6. AI 回复以纯文本建议显示。按建议处理后可回到结果页复测。未配置 AI 时仍可完成本地诊断。
 
 EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置执行。
 
@@ -217,7 +225,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 2. 在指针所在的显示器上拖出范围。拖动选区内部可移动，拖动四角可调整大小。确认选区后再圈画，可撤销、清空圈画或重新截图。
 3. 输入问题，点「发送截图和问题」。确认预览、服务地址和模型后发送，回答会留在窗口里。
 
-圈屏需要支持图片输入的模型。选择「本机 Ollama」时，选择已下载的视觉模型。使用官方 DeepSeek 时，地址填 `https://api.deepseek.com/chat/completions`，模型填 `deepseek-flash`，再填 API 密钥并保存。截图在确认前保留于内存中。 [Ollama 图片输入文档](https://docs.ollama.com/capabilities/vision) · [DeepSeek 图片输入文档](https://api-docs.deepseek.com/guides/vision/)
+圈屏需要支持图片输入的模型。在「设置 → AI 服务」的模型选项中勾选「图片」输入类型，并选择支持视觉的 DeepSeek、Ollama 或其他服务模型。使用官方 DeepSeek 时可保留默认地址和模型，填写并保存 API 密钥；六位快捷码解锁的密钥只在本次运行有效。截图在确认前保留于内存中。 [Ollama 图片输入文档](https://docs.ollama.com/capabilities/vision) · [DeepSeek 图片输入文档](https://api-docs.deepseek.com/guides/vision/)
 
 ### Desktop Goose and touch keyboard
 
@@ -228,7 +236,7 @@ EveTech 的检测为只读。修复由教师通过 PowerPoint 或 Windows 设置
 - The goose roams quietly during school breaks, eye exercises, group exercises, and lunch break. It walks offscreen when the next class starts. The schedule applies on weekdays by default. **Debug mode: ignore the school schedule** lets the goose roam any time, including weekends.
 - Select **Preview Goose** in **Desktop Pet** to see it for 30 seconds on the display with the Settings window. The status below the button shows whether the helper answered and reports any pause, full-screen, or setup issue.
 - When a PowerPoint slideshow starts, the goose walks to its straw nest and crouches with its feet tucked in. Drag the nest to move the resting goose with it. Click to wake the goose without taking keyboard focus from PowerPoint. After 30 seconds without interacting with the goose or nest, the goose walks back to the nest's current position. **Pause Desktop Goose** hides the nest and the goose.
-- Choose a provider under AI settings. The desktop app handles custom API requests and only sends the final answer back to the Mod. Custom services have separate local histories per endpoint. The selected service receives the current question and relevant prior exchanges for that endpoint. Web search remains available with the default DeepSeek profile. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
+- Choose a provider and current model under AI settings. The desktop app handles custom API requests and only sends the final answer back to the Mod. Custom services have separate local histories per endpoint. The selected service receives the current question and relevant prior exchanges for that endpoint. Web search remains available with the default DeepSeek profile. Click the goose, select **Ask Goose** in the tray, or press `Ctrl+Alt+G` to open the bubble. Choose **Type Question** for a text answer delivered in Goose Not-epad, or **Circle Screen** to capture a region and read the answer there. If the goose is hidden, the text answer stays in the bubble. [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
 - **Show the touch keyboard when editing text** works with Desktop Goose turned off. EveTech requests the native Windows touch keyboard as soon as it detects a foreground text caret. For custom editors it also checks UI Automation for an editable field. EveTech never requests dismissal when focus changes, monitoring stops, or the app exits. Windows and the user control dismissal. [Windows touch keyboard](https://support.microsoft.com/en-us/windows/hardware/input-devices/enable-and-disable-the-touch-keyboard-in-windows)
 
 ### 桌面壁纸
