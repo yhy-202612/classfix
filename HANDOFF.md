@@ -15,7 +15,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线（2026-12-25 合并后）
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.41](https://github.com/yhy-202612/classfix/releases/tag/v1.9.41)。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.41](https://github.com/yhy-202612/classfix/releases/tag/v1.9.41)。本机已安装 `1.9.33`（`%LOCALAPPDATA%\Programs\EveTech`）；2026-12-25 只合并推送源码，尚未发布或重装。
 - 2026-12-25 已将 `origin/release/1.9.41`（53389ad）合入 `main`：保留 1.9.34–1.9.41 发布线，同时保留原先单独维护的 AI 模型配置、DPAPI API key 保存和本机 Python 3.13.15 开发环境改动。源码 `VERSION` 为 **1.9.41**；带 AI 改动和合并后代码的下一正式版尚未发布，需提升版本号并更新 README/发布说明。
 - 合并时保留两边功能，解决了 `HANDOFF.md`、`client/.gitignore`、`client/evetech/ai.py`、`client/evetech/desktop_goose.py`、`client/examples/controls.html` 的冲突；`controls.html` 用合并后的源码重新生成。正式版 `v1.9.41` 的发布包不包含 AI 设置和 API key 保存。
 - 合并前 main 的 AI 设置/DPAPI 变更及验证记录见下方「AI 模型配置与 API key 保存（2026-12-20，未发布）」。
