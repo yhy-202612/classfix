@@ -12,6 +12,7 @@ from PySide6.QtNetwork import QLocalServer
 
 from .ai import AIConfig, AIError, ollama_base, validate_config
 from .goose_api import GooseAPI
+from .ui.goose_screenshots import GooseScreenshots
 from .providers import DEEPSEEK_MODEL, DEEPSEEK_URL, api_address, api_endpoint
 from .goose_install import GooseInstallError, original_goose_available, prepare_classroom_goose
 from .storage import data_directory
@@ -69,7 +70,6 @@ def deepseek_token(config):
 class DesktopGoose(QObject):
     status = Signal(str)
     wander_status = Signal(str)
-    circle_requested = Signal()
 
     def __init__(self, settings, ai_config, parent=None, executable=None):
         super().__init__(parent)
@@ -87,6 +87,7 @@ class DesktopGoose(QObject):
         self._runtime = None
         self._last_config = None
         self.api = GooseAPI(self, self._send)
+        self.shots = GooseScreenshots(self._send)
         self._output = bytearray()
         self._reported_error = False
         self._pipe = QLocalServer(self)
@@ -161,6 +162,7 @@ class DesktopGoose(QObject):
                 except (AIError, ValueError):
                     pass
         self.api.configure(custom, packet)
+        self.shots.configure(config if goose else None, packet)
         return packet
 
     def refresh(self):
@@ -291,6 +293,7 @@ class DesktopGoose(QObject):
     def _close_pipe(self):
         self.wander_status.emit("Mod 尚未连接")
         self.api.configure(None, {})
+        self.shots.configure(None, {})
         self._pipe.close()
         if self._connection is not None:
             connection, self._connection = self._connection, None
@@ -349,8 +352,9 @@ class DesktopGoose(QObject):
             elif (result.get("kind") == "visibility" and self._preview_window is None
                   and self.goose_enabled() and isinstance(result.get("message"), str)):
                 self.status.emit(result["message"])
-            elif result.get("kind") == "circle_screen" and self.goose_enabled():
-                self.circle_requested.emit()
+            elif result.get("kind") in ("circle_screen", "remove_shot", "clear_shots", "ask_shots",
+                                        "cancel_shots") and self.goose_enabled():
+                self.shots.handle(result)
         if len(self._output) > 256 * 1024:
             self._output.clear()
 

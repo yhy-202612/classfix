@@ -80,6 +80,7 @@ namespace ClassroomGoose
         void Show();
         void Hide();
         void AllowClicks(bool value);
+        void SetCapturing(bool value);
         void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose);
         void BringNotepad(string answer, Rectangle work);
         bool IsBringingNotepad { get; }
@@ -94,7 +95,7 @@ namespace ClassroomGoose
         private readonly Control canvas;
         private readonly GooseBlink blink;
         private readonly EventHandler stockIdle;
-        private readonly DesktopWindow desktopWindow;
+        private readonly GooseInput input;
         private readonly GooseEntity.RenderFunction draw;
         private readonly int classroomWalk;
         private readonly GooseEntity.TickFunction stockTick;
@@ -103,22 +104,13 @@ namespace ClassroomGoose
         private NotepadDelivery notepad;
         private bool audioOpen;
         private bool shown;
-        private bool clickThrough = true;
         private bool allowClicks = true;
-        private bool pressed;
-        private bool dragging;
-        private Point pressCursor;
+        private bool capturing;
         private Point pressPosition;
+        private Vector2 dragTarget;
         private Point origin;
-        private readonly System.Windows.Forms.Timer dragTimer = new System.Windows.Forms.Timer { Interval = 30 };
         private readonly Stopwatch dragClock = new Stopwatch();
-        private Point dragLastCursor;
-        private Vector2 dragDirection = Vector2.zero;
-        private float dragSpeed;
-        private float dragPhase;
-        private float dragLastSample;
-        private float dragTickSample;
-        private float dragLastMove;
+        private readonly DragFeet dragFeet = new DragFeet();
         private bool resting;
         public event Action<Point> Tapped;
         public event Action Frame;
@@ -142,25 +134,31 @@ namespace ClassroomGoose
             {
                 if (allowClicks || !shown) return;
                 var head = goose.rig.neckHeadPoint;
-                canvas.Invalidate(new Rectangle((int)head.x - 16, (int)head.y - 16, 32, 32));
+                canvas.Invalidate(new Rectangle((int)head.x - 28, (int)head.y - 40, 56, 56));
             });
             goose.render = (entity, graphics) =>
             {
-                if (!shown) return;
+                if (!shown || capturing) return;
                 draw(entity, graphics);
-                GooseBlink.Draw(entity, graphics, blink.Current);
+                DrawFace(entity, graphics, blink.Current);
             };
-            // Capture the press on the goose so a moving body can still be clicked or dragged.
-            canvas.MouseDown += Click;
-            canvas.MouseMove += Drag;
-            canvas.MouseUp += Release;
-            canvas.MouseCaptureChanged += CaptureChanged;
-            dragTimer.Tick += DragTick;
-            desktopWindow = new DesktopWindow();
             form.ShowInTaskbar = false;
             form.Text = "EveTech · Desktop Goose";
-            Native.SetGooseWindowStyle(form.Handle, true);
-            desktopWindow.AssignHandle(form.Handle);
+            input = new GooseInput(form);
+            input.Tap += Tap;
+            input.ToggleRest += ToggleRest;
+            input.Press += delegate
+            {
+                if (dragFeet.Gliding) SettleToStand();
+                dragClock.Restart();
+            };
+            input.StartDrag += StartDrag;
+            input.MoveDrag += MoveDrag;
+            input.Drop += released =>
+            {
+                if (released) UpdateDragFeet();
+                if (!released || !dragFeet.Release()) SettleToStand();
+            };
             InjectionPoints.PostUpdateRigEvent += RenderFrame;
         }
 
@@ -192,6 +190,7 @@ namespace ClassroomGoose
 
         public void Relocate(Point point)
         {
+            dragFeet.Stop();
             goose.position = LocalPoint(point);
             goose.velocity = Vector2.zero;
             // Clear a step that was in progress before moving between monitors or starting a preview.
@@ -219,26 +218,36 @@ namespace ClassroomGoose
             API.Goose.setTaskRoaming(goose);
         }
         public string ConfigureWander(HostMessage value) { return wanderPause.Configure(value); }
-        public void Show() { shown = true; blink.Start(); }
+        public void Show()
+        {
+            shown = true;
+            input.SetMode(shown, allowClicks);
+            blink.Start();
+        }
+
         public void Hide()
         {
             shown = false;
             blink.Stop();
-            pressed = false;
-            dragging = false;
             resting = false;
-            dragTimer.Stop();
-            dragSpeed = 0f;
-            canvas.Capture = false;
+            dragClock.Reset();
+            dragFeet.Stop();
             goose.velocity = Vector2.zero;
-            SetClickThrough(true);
+            input.SetMode(shown, allowClicks);
+        }
+
+        public void SetCapturing(bool value)
+        {
+            if (capturing == value) return;
+            capturing = value;
+            canvas.Refresh();
         }
 
         public void AllowClicks(bool value)
         {
             if (allowClicks == value) return;
             allowClicks = value;
-            desktopWindow.ChatOpen = !value;
+            input.SetMode(shown, allowClicks);
             if (!value)
             {
                 // Finish the stop in a standing pose instead of freezing the
@@ -248,10 +257,8 @@ namespace ClassroomGoose
                 Application.Idle -= stockIdle;
                 // Exclude the time spent chatting from stock task and footstep timers.
                 Time.timeStopwatch.Stop();
-                SetClickThrough(true);
             }
-            // WS_EX_TRANSPARENT controls hit testing, but a disabled overlay also
-            // cannot become the foreground window while the user edits the chat.
+            // Keep the stock window from taking focus while editing the chat.
             form.Enabled = value;
             if (value)
             {
@@ -264,40 +271,27 @@ namespace ClassroomGoose
         private void RenderFrame(GooseEntity entity)
         {
             if (!allowClicks) return;
-            if (!dragging && Frame != null) Frame();
-            Point center = ScreenPoint(entity.rig.bodyCenter);
-            Point beak = Beak;
-            var body = Rectangle.FromLTRB(Math.Min(center.X, beak.X) - 19, Math.Min(center.Y, beak.Y) - 12,
-                Math.Max(center.X, beak.X) + 19, Position.Y + 7);
-            SetClickThrough(!shown || (!pressed && !body.Contains(Cursor.Position)));
+            input.FollowPress();
+            if (input.Dragging || dragFeet.Gliding) UpdateDragFeet();
+            if (!input.Pressed && !dragFeet.Gliding && Frame != null) Frame();
+            if (shown)
+                input.Place(ScreenPoint(entity.rig.bodyCenter), ScreenPoint(entity.rig.neckBase),
+                    ScreenPoint(entity.rig.neckHeadPoint), Beak);
         }
 
         private void Tick(GooseEntity entity)
         {
             // Windows can still repaint the canvas while the chat owns input.
             if (!allowClicks) return;
-            if (resting || (pressed && dragging)) return;
+            if (resting || input.Pressed || dragFeet.Gliding) return;
             if (shown) wanderPause.Tick(entity, stockTick);
             else stockTick(entity);
         }
 
-        private void SetClickThrough(bool value)
-        {
-            if (value != clickThrough)
-            {
-                clickThrough = value;
-                Native.SetGooseWindowStyle(form.Handle, value);
-            }
-        }
-
         private void SettleToStand()
         {
-            dragTimer.Stop();
-            pressed = false;
-            dragging = false;
-            canvas.Capture = false;
-            dragSpeed = 0f;
-            dragDirection = Vector2.zero;
+            dragFeet.Stop();
+            dragClock.Reset();
             goose.velocity = Vector2.zero;
             goose.targetPos = goose.position;
             wanderPause.Interrupt();
@@ -310,139 +304,53 @@ namespace ClassroomGoose
             }
         }
 
-        private void UpdateDragFeet(float dt)
+        private void UpdateDragFeet()
         {
-            float now = (float)dragClock.Elapsed.TotalSeconds;
-            if (now - dragLastMove > 0.18f) dragSpeed = 0f;
-            ProceduralFeets feet = goose.rig.feets;
-            if (dragSpeed > 30f && (dragDirection.x != 0f || dragDirection.y != 0f))
-            {
-                float rate = 8f + Math.Min(14f, dragSpeed / 90f);
-                dragPhase += dt * rate;
-                float amplitude = 8f + Math.Min(22f, dragSpeed * 0.03f);
-                float wave = (float)Math.Sin(dragPhase);
-                float px = -dragDirection.y;
-                float py = dragDirection.x;
-                float left = amplitude * (0.55f + 0.45f * wave);
-                float right = amplitude * (0.55f - 0.45f * wave);
-                feet.lFootPos = goose.position + new Vector2(
-                    dragDirection.x * left + px * 4f, dragDirection.y * left + py * 4f);
-                feet.rFootPos = goose.position + new Vector2(
-                    dragDirection.x * right - px * 4f, dragDirection.y * right - py * 4f);
-            }
-            else
-            {
-                WanderStop.Stand(feet, goose.position, goose.direction);
-            }
+            bool sliding = dragFeet.Gliding;
+            dragFeet.Update(goose.rig.feets, dragTarget, goose.direction, (float)dragClock.Elapsed.TotalSeconds);
+            goose.position = dragFeet.Position;
             goose.velocity = Vector2.zero;
+            if (sliding && !dragFeet.Gliding)
+            {
+                dragClock.Reset();
+                goose.targetPos = goose.position;
+                WanderStop.Stand(goose.rig.feets, goose.position, goose.direction);
+            }
             goose.updateRig(goose.rig, goose.position, goose.direction);
-            canvas.Invalidate();
         }
 
-        private void DragTick(object sender, EventArgs e)
+        private void ToggleRest()
         {
-            if (!dragging)
-            {
-                dragTimer.Stop();
-                return;
-            }
-            float now = (float)dragClock.Elapsed.TotalSeconds;
-            float dt = Math.Max(0.01f, Math.Min(0.1f, now - dragTickSample));
-            dragTickSample = now;
-            UpdateDragFeet(dt);
-            if (dragSpeed <= 30f && now - dragLastMove > 0.25f) dragTimer.Stop();
+            resting = !resting;
+            if (resting) SettleToStand();
+            else Wander();
         }
 
-        private void Click(object sender, MouseEventArgs e)
+        private void StartDrag(Point cursor)
         {
-            if (!allowClicks || !shown || clickThrough) return;
-            if (e.Button == MouseButtons.Right)
-            {
-                if (resting)
-                {
-                    resting = false;
-                    Wander();
-                }
-                else
-                {
-                    resting = true;
-                    SettleToStand();
-                }
-                return;
-            }
-            if (e.Button != MouseButtons.Left) return;
-            pressed = true;
-            dragging = false;
-            pressCursor = Cursor.Position;
             pressPosition = Position;
-            canvas.Capture = true;
+            resting = false;
+            wanderPause.Interrupt();
+            dragFeet.Begin(goose.rig.feets, goose.position, form.Width, form.Height);
         }
 
-        private void Drag(object sender, MouseEventArgs e)
+        private void MoveDrag(Point cursor, int dx, int dy)
         {
-            if (!pressed) return;
-            Point cursor = Cursor.Position;
-            int dx = cursor.X - pressCursor.X;
-            int dy = cursor.Y - pressCursor.Y;
-            if (!dragging && Math.Abs(dx) < SystemInformation.DragSize.Width / 2 &&
-                Math.Abs(dy) < SystemInformation.DragSize.Height / 2) return;
-            if (!dragging)
-            {
-                dragging = true;
-                resting = false;
-                dragPhase = 0f;
-                dragSpeed = 0f;
-                dragDirection = Vector2.zero;
-                dragClock.Restart();
-                dragLastSample = 0f;
-                dragTickSample = 0f;
-                dragLastMove = 0f;
-                dragLastCursor = cursor;
-                dragTimer.Start();
-            }
-            Rectangle area = form.Bounds;
-            Point next = new Point(
-                Math.Max(area.Left + 35, Math.Min(area.Right - 35, pressPosition.X + dx)),
-                Math.Max(area.Top + 50, Math.Min(area.Bottom - 10, pressPosition.Y + dy)));
-            float now = (float)dragClock.Elapsed.TotalSeconds;
-            float elapsed = now - dragLastSample;
-            if (elapsed > 0.002f &&
-                (cursor.X != dragLastCursor.X || cursor.Y != dragLastCursor.Y))
-            {
-                float vx = (cursor.X - dragLastCursor.X) / elapsed;
-                float vy = (cursor.Y - dragLastCursor.Y) / elapsed;
-                float speed = (float)Math.Sqrt(vx * vx + vy * vy);
-                if (speed > 1f)
-                {
-                    dragSpeed = Math.Min(2400f, speed);
-                    dragDirection = new Vector2(-vx / speed, -vy / speed);
-                    dragLastMove = now;
-                }
-                dragLastSample = now;
-                dragLastCursor = cursor;
-            }
-            goose.position = LocalPoint(next);
-            goose.velocity = Vector2.zero;
-            if (!dragTimer.Enabled)
-            {
-                dragTickSample = now;
-                dragTimer.Start();
-            }
-            canvas.Invalidate();
+            Vector2 before = goose.position;
+            dragTarget = LocalPoint(new Point(pressPosition.X + dx, pressPosition.Y + dy));
+            UpdateDragFeet();
+            // A pointer burst only dirties the old and new sprite bounds.
+            InvalidateGoose(before);
+            InvalidateGoose(goose.position);
         }
 
-        private void Release(object sender, MouseEventArgs e)
+        private void InvalidateGoose(Vector2 position)
         {
-            if (!pressed || e.Button != MouseButtons.Left) return;
-            bool wasDragging = dragging;
-            pressed = false;
-            canvas.Capture = false;
-            dragging = false;
-            if (wasDragging)
-            {
-                SettleToStand();
-                return;
-            }
+            canvas.Invalidate(new Rectangle((int)position.x - 96, (int)position.y - 96, 192, 192));
+        }
+
+        private void Tap()
+        {
             Point beak = Beak;
             form.BeginInvoke(new MethodInvoker(delegate
             {
@@ -450,14 +358,13 @@ namespace ClassroomGoose
             }));
         }
 
-        private void CaptureChanged(object sender, EventArgs e)
+        private static void DrawFace(GooseEntity entity, Graphics graphics, GooseBlink.Pose pose)
         {
-            if (!canvas.Capture)
-            {
-                if (dragging) SettleToStand();
-                pressed = false;
-                dragging = false;
-            }
+            // Eyelids and the far eye sit behind the cuff, including in the nest.
+            GooseBlink.Draw(entity, graphics, pose);
+            if (!SantaHat.VisibleOn(DateTime.Today)) return;
+            var head = entity.rig.neckHeadPoint;
+            SantaHat.Draw(graphics, head.x, head.y, entity.direction);
         }
 
         public void DrawNestPose(Graphics graphics, bool hideFeet, GooseBlink.Pose pose)
@@ -480,7 +387,7 @@ namespace ClassroomGoose
                         goose.rig.feets.rFootPos = offscreen;
                     }
                     draw(goose, graphics);
-                    GooseBlink.Draw(goose, graphics, pose);
+                    DrawFace(goose, graphics, pose);
                 }
                 finally
                 {
@@ -536,37 +443,14 @@ namespace ClassroomGoose
         {
             AllowClicks(true);
             CloseNotepad();
-            dragTimer.Stop();
-            dragTimer.Tick -= DragTick;
-            dragTimer.Dispose();
             blink.Dispose();
             goose.render = draw;
             goose.tick = stockTick;
             InjectionPoints.PostUpdateRigEvent -= RenderFrame;
-            canvas.MouseDown -= Click;
-            canvas.MouseMove -= Drag;
-            canvas.MouseUp -= Release;
-            canvas.MouseCaptureChanged -= CaptureChanged;
-            desktopWindow.ReleaseHandle();
+            input.Dispose();
             if (audioOpen) Native.mciSendString("close evetechDelivery", null, 0, IntPtr.Zero);
         }
 
-        private sealed class DesktopWindow : NativeWindow
-        {
-            internal bool ChatOpen;
-
-            protected override void WndProc(ref Message message)
-            {
-                if (message.Msg == 0x0021) // WM_MOUSEACTIVATE
-                {
-                    message.Result = new IntPtr(3); // MA_NOACTIVATE
-                    return;
-                }
-                if (ChatOpen && message.Msg == Native.WindowPositionChanging && message.LParam != IntPtr.Zero)
-                    Native.KeepWindowBehindChat(message.LParam);
-                base.WndProc(ref message);
-            }
-        }
     }
 
     internal sealed class StockWanderPause
@@ -653,10 +537,11 @@ namespace ClassroomGoose
 
             if (brakingTime > 0f)
             {
-                float elapsed = (Time.time - start) / brakingTime;
-                if (elapsed < 1f)
+                float ratio = WanderStop.SpeedRatio(Time.time - start, brakingTime, activeFalloff,
+                                                   Vector2.Magnitude(arrivalVelocity));
+                if (ratio > 0f)
                 {
-                    entity.velocity = arrivalVelocity * WanderStop.SpeedRatio(elapsed, activeFalloff);
+                    entity.velocity = arrivalVelocity * ratio;
                     KeepWanderUntil(data, Time.time);
                     BrakeWithStockSteps(entity, stockTick, data, start);
                     return;

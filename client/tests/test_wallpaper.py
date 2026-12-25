@@ -115,11 +115,103 @@ class WallpaperManagerTests(unittest.TestCase):
             exe.touch()
             with patch.object(wallpaper, "_windows_user_data", return_value=local), \
                  patch.object(wallpaper, "lively_executable", return_value=exe), \
-                 patch.object(wallpaper, "_process_running", return_value=True), \
+                 patch.object(wallpaper, "_running_lively", return_value=(True, None)), \
                  patch.object(wallpaper, "_bing_store_installed", return_value=False):
                 state = wallpaper.dependency_state("lively")
             self.assertEqual((state["installed"], state["running"], state["path"]),
                              (True, True, exe))
+
+    def test_running_lively_uses_its_path_instead_of_stale_registration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "自定义 安装" / "Lively.exe"
+            exe.parent.mkdir()
+            exe.touch()
+            process = Mock(pid=302, info={"name": "LIVELY.EXE"})
+            process.exe.return_value = str(exe)
+            process.username.return_value = "test"
+            with (patch.object(wallpaper, "_windows_user_data", return_value=root),
+                  patch.object(wallpaper, "_session_id", return_value=2),
+                  patch.object(wallpaper.psutil, "Process", return_value=process),
+                  patch.object(wallpaper.psutil, "process_iter", return_value=[process]),
+                  patch.object(wallpaper, "lively_executable") as registry,
+                  patch.object(wallpaper, "_launch") as launch):
+                state = wallpaper.dependency_state("lively")
+                self.assertTrue(state["installed"] and state["running"])
+                self.assertEqual(state["path"], exe)
+                wallpaper.set_lively_playback(False)
+                launch.assert_called_once_with(exe, "app", "--play", "false")
+                registry.assert_not_called()
+
+    def test_other_sessions_and_users_are_ignored(self):
+        other = Mock(pid=1, info={"name": "lively.exe"})
+        foreign = Mock(pid=2, info={"name": "Lively.exe"})
+        foreign.username.return_value = "different"
+        with (patch.object(wallpaper, "_session_id", side_effect=[3, 2, 2, 2]),
+              patch.object(wallpaper.psutil, "Process", return_value=Mock(username=lambda: "local")),
+              patch.object(wallpaper.psutil, "process_iter", return_value=[other, foreign])):
+            self.assertEqual(wallpaper._running_lively(), (False, None))
+        other.exe.assert_not_called()
+        foreign.exe.assert_not_called()
+
+    def test_denied_exe_path_never_requests_a_download(self):
+        process = Mock(pid=302, info={"name": "Lively.exe"})
+        process.username.return_value = "local"
+        process.exe.side_effect = wallpaper.psutil.AccessDenied(302)
+        with (patch.object(wallpaper, "_windows_user_data", return_value=Path("local")),
+              patch.object(wallpaper.psutil, "process_iter", return_value=[process]),
+              patch.object(wallpaper, "_session_id", return_value=1),
+              patch.object(wallpaper.psutil, "Process", return_value=process),
+              patch.object(wallpaper, "lively_executable", return_value=None),
+              patch.object(wallpaper, "_lively_store_installed", return_value=False)):
+            state = wallpaper.dependency_state("lively")
+            self.assertTrue(state["installed"] and state["running"])
+            self.assertFalse(state["available"])
+            with self.assertRaisesRegex(wallpaper.WallpaperError, "权限"):
+                wallpaper.open_lively()
+
+    def test_install_only_when_genuinely_missing(self):
+        with (patch.object(wallpaper, "_windows_user_data", return_value=Path("local")),
+              patch.object(wallpaper, "lively_executable", return_value=None),
+              patch.object(wallpaper, "_lively_store_installed", return_value=False)):
+            with patch.object(wallpaper.psutil, "process_iter", side_effect=OSError):
+                with self.assertRaisesRegex(wallpaper.WallpaperError, "无法检查"):
+                    wallpaper.open_lively()
+            with patch.object(wallpaper.psutil, "process_iter", return_value=[]):
+                with self.assertRaises(wallpaper.WallpaperDependencyMissing):
+                    wallpaper.open_lively()
+
+    def test_store_uses_registered_app_and_its_own_library(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp)
+            exe = (local / "WindowsApps" /
+                   "12030rocksdanister.LivelyWallpaper_2.2.1.0_x64__97hta09mmv6hy" / "Build" / "Lively.exe")
+            data = local / "Packages" / wallpaper.LIVELY_FAMILY / "LocalCache" / "Local" / "Lively Wallpaper"
+            data.mkdir(parents=True)
+            for process in ((False, None), (True, exe)):
+                with (self.subTest(process=process),
+                      patch.object(wallpaper, "_windows_user_data", return_value=local),
+                      patch.object(wallpaper, "_running_lively", return_value=process),
+                      patch.object(wallpaper, "lively_executable", return_value=None),
+                      patch.object(wallpaper, "_lively_store_installed", return_value=True),
+                      patch.object(wallpaper, "_activate_store_lively") as activate,
+                      patch.object(wallpaper.subprocess, "Popen") as launch):
+                    self.assertTrue(wallpaper.dependency_state("lively")["installed"])
+                    self.assertEqual(wallpaper._lively_host(), (wallpaper.LIVELY_APP_ID, data))
+                    wallpaper.open_lively()
+                    activate.assert_called_once_with(("app", "--showApp", "true"))
+                    launch.assert_not_called()
+            settings = data / "Settings.json"
+            for configured, expected in ((local / "Lively Wallpaper" / "Library", data / "Library"),
+                                         (local / "custom", local / "custom")):
+                settings.write_text(json.dumps({"WallpaperDir": str(configured)}), encoding="utf-8")
+                self.assertEqual(wallpaper.lively_library(data), expected / "wallpapers")
+                folder = expected / "wallpapers" / "中文 壁纸"
+                folder.mkdir(parents=True)
+                (folder / "LivelyInfo.json").write_text("{}", encoding="utf-8")
+                with patch.object(wallpaper, "_activate_store_lively") as activate:
+                    wallpaper.apply_lively_wallpaper(folder, host=(wallpaper.LIVELY_APP_ID, data))
+                activate.assert_called_once_with(("setwp", "--file", configured / "wallpapers" / "中文 壁纸"))
 
     def test_bing_registry_fast_path_avoids_powershell(self):
         class Key:
@@ -252,6 +344,20 @@ class WallpaperPageTest(unittest.TestCase):
             page = WallpaperPage({}, lambda values: True, defer_load=defer)
         self.addCleanup(delete, page)
         return page
+
+    def test_unreadable_active_host_hides_installer_and_blocks_stale_click(self):
+        page = self.page()
+        state = dict(page.states["lively"], running=True, installed=True, available=False)
+        bing = page.states["bing"]
+        with (patch.object(wallpaper, "dependency_state", side_effect=lambda k: state if k == "lively" else bing),
+              patch.object(wallpaper, "lively_wallpapers", return_value=[]),
+              patch("evetech.ui.wallpaper.QMessageBox.question") as question):
+            page.install_host("lively")
+        question.assert_not_called()
+        label, install, open_button, uninstall = page.host_rows["lively"]
+        self.assertIn("无法读取路径", label.text())
+        self.assertTrue(install.isHidden() and uninstall.isHidden())
+        self.assertFalse(open_button.isEnabled())
 
     def test_page_lists_wallpapers_and_hosts(self):
         page = self.page()

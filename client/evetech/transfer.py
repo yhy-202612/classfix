@@ -7,7 +7,9 @@ login check returns only a state code, never page text or credentials.
 import ctypes
 import json
 import os
+from functools import cache
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -61,6 +63,10 @@ def official_url(url):
     return official_origin(url) is not None
 
 
+_sdk_lock = Lock()
+
+
+@cache
 def load_sdk():
     import comtypes.client as client
     import comtypes.stream  # Imported by the generated type library in frozen builds.
@@ -79,6 +85,24 @@ def load_sdk():
                        ctypes.POINTER(sdk.ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler))
     create.restype = ctypes.HRESULT
     return sdk, loader
+
+
+def prepare_sdk():
+    # The first GetModule generates Python bindings for the entire type library.
+    # Serialize cold loads (including a quick close/reopen) on worker threads.
+    # Only the bindings and DLL are shared, never a COM object or user profile.
+    import comtypes
+
+    comtypes.CoInitialize()
+    try:
+        with _sdk_lock:
+            return load_sdk()
+    finally:
+        comtypes.CoUninitialize()
+
+
+def sdk_enabled():
+    return os.name == "nt" and os.environ.get("EVETECH_DISABLE_WEBVIEW2") != "1"
 
 
 class TransferSession:
@@ -149,12 +173,26 @@ class TransferSession:
             self.report(self, "retry_failed")
 
     def start(self):
-        if os.name != "nt" or os.environ.get("EVETECH_DISABLE_WEBVIEW2") == "1":
+        if not sdk_enabled():
             raise OSError("WebView2 unavailable")
-        self.sdk, self.loader = load_sdk()
-        root = Path(os.environ["LOCALAPPDATA"]) / "EveTech" / "TransferWebView2"
-        callback = self._handler("CreateCoreWebView2EnvironmentCompletedHandler", self._environment)
-        self.loader.CreateCoreWebView2EnvironmentWithOptions(None, str(root), None, callback)
+        from .ui.jobs import run_job
+        run_job(prepare_sdk, self._sdk_ready, self._sdk_failed)
+
+    def _sdk_failed(self, _error):
+        if not self.closed:
+            self.report(self, "runtime")
+
+    def _sdk_ready(self, bindings):
+        # run_job delivers on the Qt thread, which owns the HWND and WebView2.
+        if self.closed:
+            return
+        try:
+            self.sdk, self.loader = bindings
+            root = Path(os.environ["LOCALAPPDATA"]) / "EveTech" / "TransferWebView2"
+            callback = self._handler("CreateCoreWebView2EnvironmentCompletedHandler", self._environment)
+            self.loader.CreateCoreWebView2EnvironmentWithOptions(None, str(root), None, callback)
+        except Exception:
+            self._sdk_failed(None)
 
     def _handler(self, name, fn):
         from comtypes import COMObject

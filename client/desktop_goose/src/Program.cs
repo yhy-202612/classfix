@@ -17,6 +17,10 @@ namespace ClassroomGoose
         public string Token { get; set; }
         public string ApiSession { get; set; }
         public string ApiHost { get; set; }
+        public string ShotSession { get; set; }
+        public string[] Thumbnails { get; set; }
+        public double[] Source { get; set; }
+        public bool Resume { get; set; }
         public string HistoryScope { get; set; }
         public string ReplyId { get; set; }
         public string Answer { get; set; }
@@ -146,7 +150,6 @@ namespace ClassroomGoose
                     using (var dispatcher = new Control())
                     {
                         app.Provider.Send += packet => output.WriteLine(json.Serialize(packet));
-                        app.CircleRequested += () => Send(output, json, "circle_screen", "");
                         app.VisibilityChanged += message => Send(output, json, "visibility", message);
                         var ignored = dispatcher.Handle;
                         Action<HostMessage> preview = command =>
@@ -208,7 +211,6 @@ namespace ClassroomGoose
                 {
                     var context = new GooseApplication(goose, settings);
                     context.Provider.Send += packet => output.WriteLine(json.Serialize(packet));
-                    context.CircleRequested += () => Send(output, json, "circle_screen", "");
                     context.VisibilityChanged += message => Send(output, json, "visibility", message);
                     context.WanderChanged += message => Send(output, json, "wander", message);
                     form.FormClosed += delegate { context.Dispose(); };
@@ -251,6 +253,11 @@ namespace ClassroomGoose
                     {
                         HostMessage current = command;
                         dispatcher.BeginInvoke(new MethodInvoker(() => app.Configure(current)));
+                    }
+                    else if (command.Action == "shots")
+                    {
+                        HostMessage current = command;
+                        dispatcher.BeginInvoke(new MethodInvoker(() => app.ReceiveShots(current)));
                     }
                     else if (command.Action == "chat_reply")
                     {

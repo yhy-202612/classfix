@@ -7,5 +7,6 @@ release/
 delta/
 *.spec
 tools/transfer/
+evetech/_dsp_binary.py
 ai-credentials.dat
 .ai-credentials-*.tmp

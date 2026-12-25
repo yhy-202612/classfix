@@ -474,16 +474,23 @@ class WallpaperPage(Page):
         self.states = states
         self.loaded = True
         parts = []
-        for key, state in states.items():
-            parts.append(f"{state['name']} · " + (
-                "运行中" if state["running"] else "已安装" if state["installed"] else "未安装"))
-        self.summary.setText(" · ".join(parts))
         for key, (state_label, install, open_button, uninstall) in self.host_rows.items():
             state = states[key]
-            state_label.setText("运行中" if state["running"] else "已安装" if state["installed"] else "未安装")
-            install.setVisible(not state["installed"])
-            uninstall.setVisible(state["installed"])
-            open_button.setEnabled(state["installed"])
+            available = state.get("available", state["installed"])
+            unknown = state["running"] is None and not available
+            status = "运行中" if state["running"] else "已安装" if state["installed"] else "未安装"
+            if unknown:
+                status = "检测失败，请刷新"
+            elif state["running"] and not available:
+                status = "运行中，无法读取路径"
+            elif state.get("store"):
+                status += "（商店版）"
+            parts.append(f"{state['name']} · {status}")
+            state_label.setText(status)
+            install.setVisible(not state["installed"] and not unknown)
+            uninstall.setVisible(available and not state.get("store"))
+            open_button.setEnabled(available)
+        self.summary.setText(" · ".join(parts))
         self.refresh_wallpapers()
         self.content_changed.emit()
 
@@ -565,6 +572,12 @@ class WallpaperPage(Page):
         self.run_wallpaper(lambda: wallpaper.apply_lively_wallpaper(path))
 
     def install_host(self, key):
+        if key == "lively":
+            # The player may have started since this page was opened.
+            self.refresh()
+            if self.states[key]["installed"] or self.states[key]["running"] is None:
+                self.wallpaper_status.setText("已刷新 Lively 状态，请查看「壁纸软件」。")
+                return
         name = wallpaper.dependency_name(key)
         answer = QMessageBox.question(
             self, "安装壁纸软件",

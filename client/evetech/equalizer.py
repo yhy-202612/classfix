@@ -20,6 +20,9 @@ PRESETS = {
 GUID = re.compile(r"\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}", re.I)
 FORMAT = "EveTech.EQ/1"
 SPEAKER_FORMAT = "EveTech.EQ/2"
+REALTIME_FORMAT = "EveTech.EQ/3"
+REALTIME_FIELDS = ("realtime", "depth", "clarity", "dynamics")
+DSP_LIBRARY = "EveTechDSP1.dll"
 SPEAKER_FIELDS = ("speaker", "warmth", "presence")
 PLOT_HZ = tuple(20 * 10**(i/80) for i in range(241))
 
@@ -58,6 +61,10 @@ class Profile:
     speaker: bool = False
     warmth: float = 3.
     presence: float = 1.5
+    realtime: bool = False
+    depth: int = 55
+    clarity: int = 40
+    dynamics: int = 50
 
     def __post_init__(self):
         def within(value, low, high, scale):
@@ -71,6 +78,9 @@ class Profile:
                 or (self.protect and self.gain > 0)
                 or not within(self.warmth, -3, 5, 2)
                 or not within(self.presence, -3, 4, 2)
+                or type(self.realtime) is not bool
+                or any(type(n) is not int or not 0 <= n <= 100
+                       for n in (self.depth, self.clarity, self.dynamics))
                 or type(self.speaker) is not bool
                 or type(self.bass_on) is not bool or type(self.protect) is not bool):
             raise ValueError("调节参数超出范围或精度不正确。")
@@ -82,7 +92,8 @@ class Profile:
         # Keep excursion out of the sub-bass, add weight to kick/bass harmonics,
         # tame boxiness and leave room around consonants. No stereo assumptions.
         return (
-            Filter("HPQ", 88, 0.7071),
+            # Keep the original bass available for harmonic synthesis.
+            *((Filter("HPQ", 88, 0.7071),) if not self.realtime else ()),
             Filter("PK", 175, 0.95, self.warmth),
             Filter("PK", 430, 1.15, -2.0),
             Filter("PK", 2050, 0.85, self.presence),
@@ -136,11 +147,16 @@ class Profile:
 
     def dumps(self):
         fields = asdict(self)
-        legacy = not self.speaker and self.warmth == 3 and self.presence == 1.5
-        if legacy:
-            for name in SPEAKER_FIELDS:
+        version = REALTIME_FORMAT
+        if not self.realtime and (self.depth, self.clarity, self.dynamics) == (55, 40, 50):
+            version = SPEAKER_FORMAT
+            for name in REALTIME_FIELDS:
                 fields.pop(name)
-        return json.dumps({"format": FORMAT if legacy else SPEAKER_FORMAT, **fields},
+            if not self.speaker and self.warmth == 3 and self.presence == 1.5:
+                version = FORMAT
+                for name in SPEAKER_FIELDS:
+                    fields.pop(name)
+        return json.dumps({"format": version, **fields},
                           separators=(",", ":"))
 
     @classmethod
@@ -149,9 +165,11 @@ class Profile:
             obj = json.loads(raw)
             version = obj.pop("format") if isinstance(obj, dict) else None
             keys = cls.__dataclass_fields__.keys()
+            if version != REALTIME_FORMAT:
+                keys = keys - set(REALTIME_FIELDS)
             if version == FORMAT:
                 keys = keys - set(SPEAKER_FIELDS)
-            if (version not in (FORMAT, SPEAKER_FORMAT) or obj.keys() != keys
+            if (version not in (FORMAT, SPEAKER_FORMAT, REALTIME_FORMAT) or obj.keys() != keys
                     or not isinstance(obj["bands"], list)):
                 raise ValueError
             return cls(**{**obj, "bands": tuple(obj["bands"])})
@@ -168,6 +186,13 @@ class Profile:
         if self.bass_on and self.bass:
             lines.append(f"Filter: ON LSC Fc 120 Hz Gain {self.bass:.1f} dB Q 0.7071")
         lines.extend(stage.command() for stage in self.stages)
+        if self.realtime:
+            # The dynamics link both channels. Never process a surround pair
+            # as if it were the entire programme (especially center and LFE).
+            lines += ["If: outputChannelCount == 2",
+                      f"VSTPlugin: Library {DSP_LIBRARY} Depth {self.depth/100:.2f} "
+                      f"Clarity {self.clarity/100:.2f} Control {self.dynamics/100:.2f}",
+                      "EndIf:"]
         if self.balance:
             left = 1 - max(0, self.balance) / 100
             right = 1 + min(0, self.balance) / 100

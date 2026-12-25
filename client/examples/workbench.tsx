@@ -24,10 +24,11 @@ export type Commands = {
   navigate:(route:string)=>void, capture:()=>void,
   interact:(route:string,id:string,verb:string,value:string,done:(ok:boolean)=>void)=>void
 }
-const order = ['settings','modules','home','history','aid','video','audio','check','ppt_track','goose','wallpaper','transfer','account']
+const order = ['settings','modules','home','history','aid','video','repairs','audio','check','ppt_track','goose','wallpaper','transfer','account']
 const glyphs:Record<string,string>={
   logo:'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3zM8 21h8m-4-5v5M6 10h3l2-4 2 7 2-4h3',
   aid:'M13 2 3 14h8l-1 8 11-12h-8z',video:'M3 5h18v14H3zM10 9l5 3-5 3z',
+  repairs:'M21.6 6.4a6 6 0 0 1-7.8 7.8l-7.4 7.3a2.8 2.8 0 0 1-4-4l7.4-7.3a6 6 0 0 1 7.8-7.8L14 6l4 4z',
   audio:'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   check:'M8 5H4v16h16V5h-4M8 3h8v4H8zm0 10 3 3 5-5',
   ppt_track:'M3 4h18v12H3zM12 16v5M8 21h8M11 7l4 3-4 3z',
@@ -64,6 +65,9 @@ function markerMoving(tabs:Element|null){
 function extend(trip:Trip,id:string,node:ReactNode,sequence:string[],preview:(key:string)=>ReactNode):Trip{
   const cells=trip.cells.slice()
   const from=sequence.indexOf(trip.id), to=sequence.indexOf(id)
+  // A new host module can arrive before its animation order is bundled.
+  // Show its controls immediately instead of leaving the last route inert.
+  if(from<0 || to<0)return {id,cells:[{id,node,slot:0}]}
   const step=to>from?1:-1
   const first=cells[0], last=cells[cells.length-1]
   // Keep every already visible panel in its existing slot on reversal.

@@ -312,6 +312,6 @@ def apply(scene):
                 with ZipFile(handle) as archive:
                     archive.extractall(Path(temp) / "project")
                 (Path(temp) / "project").rename(folder)
-        return wallpaper.apply_lively_wallpaper(folder)
+        return wallpaper.apply_lively_wallpaper(folder, host=(exe, data))
     wallpaper._launch(exe, "setwp", "--file", scene.path())
     return f"已请求 Lively 应用「{scene.name}」。"

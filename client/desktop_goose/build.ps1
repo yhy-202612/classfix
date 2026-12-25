@@ -27,7 +27,7 @@ if (-not (Test-Path -LiteralPath $speech -PathType Leaf)) {
 if (-not $speech) { throw 'System.Speech.dll was not found; install the .NET Framework 4 speech component.' }
 $refs += '/r:' + $speech
 $resources = @()
-foreach ($asset in @('nest-back.png', 'nest-front.png')) {
+foreach ($asset in @('nest-back.png', 'nest-front.png', 'santa-hat.png')) {
     $file = Join-Path $PSScriptRoot ('assets\' + $asset)
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw ('Missing desktop goose asset: ' + $asset) }
     $resources += '/resource:' + $file

@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPlainTextEdit
+from .. import ppt_menu
 from ..windows_events import recent_powerpoint_log
 from .jobs import run_job
 
@@ -40,6 +41,8 @@ class PptTrackPage(Page):
         content.addLayout(row)
         content.addWidget(label("后台监视负责捕获报错。关闭跟踪只隐藏本页信息。", "muted"))
         self.track_switch.toggled.connect(self.set_enabled)
+        self.menu_button = button("设置课件右键跟踪", self.configure_menu, "link")
+        content.addWidget(self.menu_button)
         self.body.addWidget(switch_card)
 
         deck_card, content = panel()
@@ -87,6 +90,24 @@ class PptTrackPage(Page):
         self.refresh()
 
     # ------------------------------------------------------------------ 外部信号
+    def configure_menu(self):
+        try:
+            enable = not ppt_menu.installed()
+            prompt = ("为当前用户添加或更新课件右键菜单「用 PowerPoint 打开并跟踪」？"
+                      "默认打开方式保持不变。跟踪时仅在本机保存路径和错误原文。"
+                      if enable else "移除当前用户的课件右键跟踪菜单？已有日志会保留。")
+            if QMessageBox.question(self, "课件右键跟踪", prompt,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            ppt_menu.configure(enable)
+        except (OSError, ImportError, ValueError) as error:
+            QMessageBox.warning(self, "右键菜单设置失败", str(error))
+            return
+        QMessageBox.information(self, "课件右键跟踪",
+                                "已添加。Windows 11 请右键课件，选择「显示更多选项」。"
+                                if enable else "已移除右键菜单。")
+
     def note(self, text):
         self.transitions.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S  ") + text)
         self.transitions = self.transitions[-80:]
