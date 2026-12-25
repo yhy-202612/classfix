@@ -2,6 +2,16 @@
 
 EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Microsoft PowerPoint 与 WPS 演示。核心目标是在不打断授课的情况下发现问题，并留下课后能复查的证据。优先考虑 i5、8 GB 内存和触屏环境。WPS 的文件级诊断、打包和加载已接入；放映自动化按 WPS 版本能力尝试，目标教室的多版本真机验收仍待完成。
 
+## 1.9.42 AI 模型配置与 API key 保存
+
+- [v1.9.42](https://github.com/yhy-202612/classfix/releases/tag/v1.9.42) 已正式发布并确认 Latest。发布提交 `cb6e035`（`release: EveTech 1.9.42`），标签 `v1.9.42`。本版基于合并后的 `main`（`aa07258`），包含 1.9.34–1.9.41 发布线以及 AI 模型配置、DPAPI API key 保存。
+- 使用 Windows Python 3.13.15、PySide6 6.8.3、PyInstaller 6.22.3 构建。完整包 120176613 字节，SHA-256 `2e8a634e220ad2f142da853db0c12d1b091b7721d03da01f526b322c12b82fdb`；上个版本增量 `1.9.41-to-1.9.42.zip` 15518321 字节，SHA-256 `4bbd5dfdb408b20542fd26d69e6752ad55786817d25309c4f2b6705c39de8793`；`update.json`、`sha256.txt` 和 `zip-recipe.json` 随包发布。完整包由 [GitHub Actions 组包任务](https://github.com/yhy-202612/classfix/actions/runs/51724156842) 用 1.9.41 完整包与增量重建并校验。
+- 本版共 7 个发布资产：完整包、`1.9.41-to-1.9.42.zip`、`EveTechSetup.exe`（28672 字节，SHA-256 `a4d7982de9e168ba6873e24eee8bf5bfeba3ef1c721e5a369e1a034e0b834f5b`）、`EqualizerAPO-src-1.4.2.zip`（37939831 字节，SHA-256 `bacd5c78be71f3aaab010684ab39f0e5c1bbb45fcd75cbb92c103a145a731dc4`）、`update.json`、`sha256.txt`、`zip-recipe.json`。
+- 本版运行库从 3.11.4 升级到 3.13.15。`update.json` 只为 1.9.41 提供一条增量条目，且该增量的运行库标记为 3.13。用 v1.9.41 标签源码读取公开 [releases/latest/download/update.json](https://github.com/yhy-202612/classfix/releases/latest/download/update.json) 后，`delta.choose` 对 1.9.41 返回 `full`（Python 不一致），对 1.9.33 备份目录也返回 `full`（无对应补丁）。
+- 打包版和安装版 `--quick-smoke-test` 均通过：`version: 1.9.42`、`window: true`、`transfer_sdk: true`、四个设置分区；安装版退出耗时约 3.3 秒。
+- 本机安装：原 1.9.33 备份到 `%LOCALAPPDATA%\Programs\EveTech-1.9.33-backup-20261225-123009`，已安装 1.9.42 到 `%LOCALAPPDATA%\Programs\EveTech`；工作区归档在 `EveTech-1.9.42-Windows-x64\EveTech`。用户数据目录未覆盖。
+- 本次发布的额外步骤与工具缺口：`ship.py build` 没有运行 `tools/build_dsp.py`，本机没有 g++，因此从 1.9.41 包的 PYZ 中提取并重建了 `client/evetech/_dsp_binary.py`（该文件被 gitignore；随后确认新包包含 `evetech._dsp_binary`）。组件缓存改用工作区目录；`build_setup.py` 需要把 `TEMP/TMP` 指向可写工作区，否则 .NET csc 会报 CS1567。`ship.py publish` 只上传增量、recipe、update.json 和 sha256.txt，不生成/上传下载器和 APO 源码；本次用临时发布脚本补传并在云端组包成功后发布。后续应把这部分并回工具，避免发布资产不全。
+
 ## 1.9.41 桌鹅圣诞帽
 
 - [v1.9.41](https://github.com/yhy-202612/classfix/releases/tag/v1.9.41) 已正式发布并确认 Latest。标签指向 `release/1.9.41` 的 f30877c，接续 `feat/goose-santa-angles-1940` 的 3c59a98，包含 1.9.40 正式版及贴合修正 f7c23d2。保留 2026 年 12 月 23 日至 25 日的本地日期限制、窝内跨日刷新、拖动惯性、截图隐藏和启动动画。
@@ -15,11 +25,11 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 
 ## 当前基线（2026-12-25 合并后）
 
-- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.41](https://github.com/yhy-202612/classfix/releases/tag/v1.9.41)。本机已安装 `1.9.33`（`%LOCALAPPDATA%\Programs\EveTech`）；2026-12-25 只合并推送源码，尚未发布或重装。
-- 2026-12-25 已将 `origin/release/1.9.41`（53389ad）合入 `main`：保留 1.9.34–1.9.41 发布线，同时保留原先单独维护的 AI 模型配置、DPAPI API key 保存和本机 Python 3.13.15 开发环境改动。源码 `VERSION` 为 **1.9.41**；带 AI 改动和合并后代码的下一正式版尚未发布，需提升版本号并更新 README/发布说明。
+- 仓库 [yhy-202612/classfix](https://github.com/yhy-202612/classfix)，当前开发分支 `main`，跟踪 `origin/main`。最近正式版为 [v1.9.42](https://github.com/yhy-202612/classfix/releases/tag/v1.9.42)。本机已安装 `1.9.42`（`%LOCALAPPDATA%\Programs\EveTech`）；原 1.9.33 备份为 `EveTech-1.9.33-backup-20261225-123009`。
+- 2026-12-25 已将 `origin/release/1.9.41`（53389ad）合入 `main`，保留 1.9.34–1.9.41 发布线和 main 上原有的 AI 模型配置、DPAPI API key 保存及 Python 3.13.15 开发环境改动；随后发布为 1.9.42。源码 `VERSION` 为 **1.9.42**。
 - 合并时保留两边功能，解决了 `HANDOFF.md`、`client/.gitignore`、`client/evetech/ai.py`、`client/evetech/desktop_goose.py`、`client/examples/controls.html` 的冲突；`controls.html` 用合并后的源码重新生成。正式版 `v1.9.41` 的发布包不包含 AI 设置和 API key 保存。
-- 合并前 main 的 AI 设置/DPAPI 变更及验证记录见下方「AI 模型配置与 API key 保存（2026-12-20，未发布）」。
-- 2026-12-25 合并后验证：完整 `unittest discover` 为 `Ran 665 tests`，6 项跳过；`test_transfer.py` 补齐本机 WebView2 SDK 后 19 项通过。唯一失败是 `test_overlay.py::test_error_bottom_edge_moves_between_seconds_and_slides_out` 在整套满载时的 70ms 动画时序断言，单独运行及整个 `test_overlay.py` 模块重跑通过，未修改该测试。AI、桌鹅、截图、设置页和玻璃路由针对性回归通过；`tools/quick_check.py` 通过，源码 `--quick-smoke-test` 输出 `version: 1.9.41`、`window: true`、`sections` 四项。合并后的 `controls.html` 已核对包含发布线的 `repairs` 路由及 AI 设置/已保存密钥提示，无头浏览器预览无 JS 运行时错误。
+- 合并前 main 的 AI 设置/DPAPI 变更及验证记录见下方「AI 模型配置与 API key 保存（2026-12-20，随 1.9.42 发布）」。
+- 2026-12-25 合并后（1.9.42 发布前）验证：完整 `unittest discover` 为 `Ran 665 tests`，6 项跳过；`test_transfer.py` 补齐本机 WebView2 SDK 后 19 项通过。唯一失败是 `test_overlay.py::test_error_bottom_edge_moves_between_seconds_and_slides_out` 在整套满载时的 70ms 动画时序断言，单独运行及整个 `test_overlay.py` 模块重跑通过，未修改该测试。AI、桌鹅、截图、设置页和玻璃路由针对性回归通过；`tools/quick_check.py` 通过，源码 `--quick-smoke-test` 输出 `version: 1.9.41`、`window: true`、`sections` 四项。合并后的 `controls.html` 已核对包含发布线的 `repairs` 路由及 AI 设置/已保存密钥提示，无头浏览器预览无 JS 运行时错误。
 
 ## 历史发布基线
 
@@ -150,7 +160,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - 声音测试默认播放 `client/assets/sound-test-music.wav`（RADIO HUMMINGBIRD《true feelings》开头 10 秒，CC0，来源和许可见同目录 `sound-test-music.txt`），带淡入淡出；也可用环境变量 `EVETECH_SOUND_TEST_MUSIC` 或界面「选择音频文件…」覆盖。资产缺失时回退生成的提示音。`build-exe.ps1` 会把 `assets` 目录复制进发布包。
 - AI 服务按地址隔离配置，诊断只发送用户确认的允许字段。课件、原始日志和私人部署文件留在本机。源码、发布目录和增量包均不得混入个人配置或凭据。
 
-### AI 模型配置与 API key 保存（2026-12-20，未发布）
+### AI 模型配置与 API key 保存（2026-12-20，随 1.9.42 发布）
 
 - 「设置 → AI 服务」改为多提供商模型配置页。提供商保存在设置键 `ai_profiles`，当前选择保存在 `ai_current`；旧版 `ai_url`/`ai_model`/`ai_provider`/`ollama_*` 在没有 `ai_profiles` 时仍走原读取路径，首次进入新页面会把旧设置迁移成等价的 DeepSeek、MiniMax、Ollama 或自定义提供商。数据、迁移、规范化、校验和地址解析在 `client/evetech/ai_profiles.py`。
 - 每个提供商可编辑显示名称、API 地址、API 协议（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Ollama 本机）、重试策略和多个模型。模型可编辑 ID、显示名称、上下文窗口、最大输出 token 数、输入类型（文本/图片）、推理等级开关及档位到 API 参数值的映射。列表支持添加、从模板新建、编辑、删除、上下移动、恢复默认模型和获取可用模型。当前使用的模型在页面顶部切换。
@@ -158,7 +168,7 @@ EveTech（原 ClassFix）服务于教室里的 Windows 大屏，优先支持 Mic
 - API 密钥可由用户保存：提供商编辑页点击“保存”后，普通 API 密钥经 Windows DPAPI（当前用户范围）加密写入数据目录的 `ai-credentials.dat`，不经明文写入设置数据库、日志、源码或发布包；应用启动时解密加载，界面只接收掩码和来源 `saved`/`session`/`env`。编辑页提供“清除已保存的 API 密钥”，保存时生效；删除提供商或修改 API 地址时会清除旧密钥。存储实现在 `client/evetech/ai_credentials.py`，密钥文件已加入根和 `client/` 的 `.gitignore`。DeepSeek 六位快捷码解锁的密钥**仍只保留本次会话**，旧隐藏 `saveAI` 路径也保持会话内，以保留专用包的快捷码约定。
 - 运行时接入：`AIConfig` 增加 `protocol`、`max_output`、`image_input`、`reasoning_effort`、`retry`。`providers.api_endpoint` / `models_address` 按协议解析地址；Chat / Responses / Messages 分别使用 `max_tokens` / `max_output_tokens` / `max_tokens`；模型输入类型不含图片时圈屏问答（含合并自 1.9.38 的多截图/上下文入口）会明确拒绝；`retry=transient` 只对 429、5xx 和网络错误重试；`desktop_goose` 与 `GooseAPI` 保留协议。`reasoning_effort` 字段已预留但页面尚没有选择当前推理档位的入口，推理等级和上下文窗口目前只保存/展示。获取可用模型使用同步请求，网络慢时会阻塞界面。
 - 验证（2026-12-20）：Python 3.13.15 / PySide6 6.8.3 / PyInstaller 6.22.3（`client/.venv`）通过 `test_ai_profiles.py`（7 项）、`test_ai_settings.py`（11 项）、`test_ai_credentials.py`（4 项）及既有 `test_ai_storage.py`、`test_api_providers.py`、`test_ollama.py`、`test_deepseek_shortcut.py`、`test_desktop_goose.py`、`test_screenshot.py`、`test_glass_workspace.py`、`test_settings_layout.py`、`test_download_progress.py`、`test_shell.py`、`test_modules.py`、`test_performance.py`；`tools/quick_check.py` 通过。另用临时数据目录实际跑过“保存 → 关闭 → 新设置页读回”的默认 DPAPI 存储路径，并验证密钥文件不含明文；液态玻璃页用无头 Chrome + 真实设置状态快照预览了提供商列表、编辑卡片、已保存密钥提示/清除入口、模型选项和推理等级，无 JS 运行时错误；**尚未在真实 WebView2 和真实点击中验收，也未在目标教室机复测**。
-- 下一步：下一版发布前提升版本号，更新根 README、客户端 README（其中“密钥不持久化”的旧说明必须改为 DPAPI 文件存储与快捷码例外）和发布说明中已过时的「保存 AI 设置」「选择服务提供方」入口；为推理档位增加请求入口；把获取可用模型改成后台任务，并做真实 WebView2 和经典界面验收。最新正式版 1.9.41 不包含这个页面和 API key 保存；当前 main 已将其与 1.9.41 合并。
+- 后续：为推理档位增加请求选择入口；把获取可用模型改成后台任务；在真实 WebView2 和经典界面验收。根 README、客户端 README、发布说明和 AI 使用说明已随 1.9.42 更新。
 
 ### 性能与使用流畅度（2026-12-20）
 
@@ -204,7 +214,7 @@ $env:EVETECH_DATA_DIR = Join-Path $env:TEMP ("EveTech-test-" + [guid]::NewGuid()
 & $py main.py
 ```
 
-- **本机构建环境（2026-12-20）。** 已升级到 Python 3.13.15（`%LOCALAPPDATA%\Programs\Python\Python313`，`py` 默认选择 3.13.15，3.11.4 保留可用）；项目虚拟环境 `client\.venv` 使用 3.13.15、PySide6 6.8.3 和 PyInstaller 6.22.3。官方安装器在本机静默安装时挂起，本次通过 python.org 的 NuGet 包解压并写入 `PythonCore\3.13` 注册键完成；Python313 和 Python313\Scripts 已加入用户 PATH 最前，新终端中的 `python`、`pip`、`py` 均解析到 3.13.15（旧终端需重开，`py -3.11` 仍可用）。在 3.13.15 下核心测试模块及 `quick_check.py` 通过，PyInstaller 构建和冻结版 `--quick-smoke-test` 通过。1.9.33 正式发布包仍由 3.11.4 构建；下一次发布应提升版本号并用 3.13.15 构建。
+- **本机构建环境（2026-12-20）。** 已升级到 Python 3.13.15（`%LOCALAPPDATA%\Programs\Python\Python313`，`py` 默认选择 3.13.15，3.11.4 保留可用）；项目虚拟环境 `client\.venv` 使用 3.13.15、PySide6 6.8.3 和 PyInstaller 6.22.3。官方安装器在本机静默安装时挂起，本次通过 python.org 的 NuGet 包解压并写入 `PythonCore\3.13` 注册键完成；Python313 和 Python313\Scripts 已加入用户 PATH 最前，新终端中的 `python`、`pip`、`py` 均解析到 3.13.15（旧终端需重开，`py -3.11` 仍可用）。在 3.13.15 下核心测试模块及 `quick_check.py` 通过，PyInstaller 构建和冻结版 `--quick-smoke-test` 通过。1.9.33–1.9.41 发布线由 3.11.4 构建；1.9.42 已用 3.13.15 构建并发布。
 - 小改动先跑针对性测试，例如在 `client/` 运行 `& $py -X utf8 -m unittest discover -s tests -p 'test_ppt_track.py' -v`。文件传输同时覆盖 `test_native_transfer.py` 与 `test_transfer.py`（后者显式切到微信模式）；`test_transfer.py` 的 `test_sdk_callbacks_and_late_environment` 在源码快照缺少 `client/tools/transfer/WebView2.tlb` 时报错，可从完整安装包/构建产物复制该 SDK 目录作本地测试依赖，不要提交二进制。原生传输改动后曾测得 `test_native_transfer.py` 12 项通过，本轮文件增至 15 项并随下方 79 项回归通过；临时复制 WebView2 SDK 后 `test_transfer.py` 16 项全部通过，随后已移除临时目录；`quick_check.py` 通过。课件搬运包新增 `test_transport_package.py`（5 项）；课件加载和后台打包界面由 `test_video_page.py` 覆盖；WPS 兼容由 `test_wps_compat.py` 与既有 `test_office_detect.py`、`test_probe_verdict.py`、`test_opencheck.py` 覆盖；声音测试由 `test_sound_test.py` 覆盖（含默认音乐资产检查）；本机修复中心、恢复保护与批量重链由 `test_repairs.py` 覆盖。PPT 回归再覆盖 `test_track_log.py`、`test_powerpoint_errors.py`、`test_layered.py` 和 `test_monitor.py`。测试目录也兼容旧变量 `CLASSFIX_DATA_DIR`。冻结版 `--quick-smoke-test` 的报告路径要放在 Python 子进程可写的独立目录；系统 TEMP 下由 PowerShell 创建的目录在本机曾导致写入失败和进程不退出。
 - **下载进度（本轮）回归。** 在 `client/` 下用离屏 Qt 运行以下 7 个测试模块，当前针对性结果为 `Ran 81 tests ... OK`：
 
@@ -248,6 +258,7 @@ Get-Content .\quick.json
 6. **1.9.32 真机验收。** 一键校准需在有麦克风的教室机上实测 12 个频点的录制、静音/权限失败提示、取消后无残留；轻量版安装器需实测完整包下载、删除清单、缺少 `examples` 时的启动与后续升级。触控键盘语音条需在真机验证位置、点击不抢焦点、中文识别结果注入与 Win+H 回退；桌鹅需实测拖动扑腾、右键停/继续、左键呼出对话前的站姿与草窝资源显示（当前只有构建与 `Smoke.exe` 通过）。
 7. **继续压缩总启动耗时。** 1.9.33 已将 `create_window` 核心成本压到约一半，但完整到窗口仍受 PySide6 固定导入约 0.8–1.0 秒限制；若还要求总启动再降 50%，需要轻量首屏、延后导入非当前页面模块等启动架构改造，并先在目标教室机测量首次打开页面的容器创建成本。
 8. **合并后的全量回归。** `test_overlay.py` 的 70ms 动画时序断言在整套测试满载时偶发失败、单独运行通过；下次测试前先复测并确认是否属于既有 flaky。全量运行 `test_transfer.py` 需临时从完整安装包复制 `client/tools/transfer` 的 WebView2 SDK，测试后移除，不提交二进制。
+9. **发布工具补全。** `ship.py build` 不生成 DSP 模块；干净环境需先运行 `tools/build_dsp.py`（需要 x64 MinGW g++）或携带已验证的 `evetech/_dsp_binary.py`，否则打包版会缺少实时音效。`ship.py publish` 也不会上传 `EveTechSetup.exe` 与 `EqualizerAPO` 源码，构建下载器需要可写 `TEMP/TMP`，组件缓存也需要可写目录；1.9.42 已在本次发布中手动补齐这些步骤。
 
 ## 后续维护
 
